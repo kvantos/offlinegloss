@@ -6,6 +6,7 @@ use offlinegloss_core::dict::registry;
 use offlinegloss_core::dict::render::entry_to_text;
 use offlinegloss_core::dict::{LookupQuery, LookupResult, MatchKind};
 use offlinegloss_core::lang::Lang;
+use offlinegloss_core::userdata::history;
 
 use super::Ctx;
 use crate::output::{CliError, CliResult, exit};
@@ -58,6 +59,16 @@ pub fn run_lookup(ctx: &Ctx, args: &LookupArgs) -> CliResult {
         dicts: args.dicts.clone(),
     };
     let result = lookup::lookup(&dicts, &query)?;
+    if !result.hits.is_empty() && !ctx.no_history && ctx.settings.history.enabled {
+        let lang = args
+            .lang
+            .or(result.detected_lang)
+            .map_or("und", |l| l.as_str());
+        // History is a convenience: a failure to record must not fail the lookup.
+        if let Err(e) = history::record(&db, &args.query, lang) {
+            eprintln!("warning: could not record history: {e}");
+        }
+    }
     if ctx.out.json {
         ctx.out.print_json(&result);
     } else {

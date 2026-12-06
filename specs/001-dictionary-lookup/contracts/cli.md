@@ -143,6 +143,24 @@ offlinegloss config set <KEY> <VALUE>          # e.g. history.enabled false
 `history list --json`: `{"items":[{"query","lang","first_at","last_at","count"}]}`.
 `fav list --json`: `{"items":[{"query","lang","dict_id","headword","added_at","dict_installed":true}]}`.
 
+Only lookups with at least one hit are recorded, under the forced `--lang` or the detected
+language (`und` if unknown); the same normalized query + language is one entry with a count.
+History timestamps are RFC 3339 UTC with milliseconds. `history list` (human):
+`LAST  LANG  COUNT  QUERY` table, newest first; `--search` matches a substring of the
+normalized query. `history delete <QUERY>` without `--lang` deletes it in every language;
+not in history → exit 1 (`not_found`); `--json`: `{"deleted":N}`. `history clear` asks on a
+TTY, otherwise requires `--yes` (exit 2); `--json`: `{"cleared":N}`.
+
+`fav add|remove` use `--lang` or the language detected from the word's script; `--dict` and
+`--headword` must be given together. `fav add --json`: `{"added":true|false,"query","lang"}`
+(`false` = already a favorite); `fav remove --json`: `{"removed":"<query>","lang"}`; removing
+a non-favorite → exit 1.
+
+`config get <KEY>` prints the effective value (default `catalog_url`, resolved `data_dir`);
+`config set <KEY> ""` resets `catalog_url`/`data_dir`. Keys: `history.enabled` (true|false),
+`catalog_url` (https://, or http:// for localhost), `output.color` (auto|always|never),
+`data_dir` (absolute path). Unknown key or invalid value → exit 2. `--json`: `{"key","value"}`.
+
 ## Stability
 
 The JSON shapes above are the stable contract for scripting; fields may be added, never

@@ -159,17 +159,17 @@ independently.
 
 ### Tests for User Story 4 ⚠️
 
-- [ ] T055 [P] [US4] History tests in `crates/core/tests/history.rs`: record dedups on History.query_key (normalized query + lang), increments History.count, updates History.last_at, keeps History.first_at; list newest first; search substring; delete one; clear all; two processes recording the same query concurrently end with History.count = 2 (data-model.md §2 History)
-- [ ] T056 [P] [US4] Favorites tests in `crates/core/tests/favorites.rs`: add/remove/list; uniqueness on (Favorites.query, Favorites.lang, Favorites.dict_id, Favorites.headword); survive history clear; `dict_installed = false` when the dictionary was removed (data-model.md §2 Favorites)
-- [ ] T057 [P] [US4] CLI tests in `crates/cli/tests/history.rs`: quickstart.md §6 sequence end-to-end; `--no-history` and `config set history.enabled false` record nothing; JSON shapes per contracts/cli.md
+- [X] T055 [P] [US4] History tests in `crates/core/tests/history.rs`: record dedups on History.query_key (normalized query + lang), increments History.count, updates History.last_at, keeps History.first_at; list newest first; search substring; delete one; clear all; two processes recording the same query concurrently end with History.count = 2 (data-model.md §2 History)
+- [X] T056 [P] [US4] Favorites tests in `crates/core/tests/favorites.rs`: add/remove/list; uniqueness on (Favorites.query, Favorites.lang, Favorites.dict_id, Favorites.headword); survive history clear; `dict_installed = false` when the dictionary was removed (data-model.md §2 Favorites)
+- [X] T057 [P] [US4] CLI tests in `crates/cli/tests/history.rs`: quickstart.md §6 sequence end-to-end; `--no-history` and `config set history.enabled false` record nothing; JSON shapes per contracts/cli.md
 
 ### Implementation for User Story 4
 
-- [ ] T058 [P] [US4] Implement history store in `crates/core/src/userdata/history.rs` (record, list(search, limit), delete(query, lang), clear): upsert on History.query_key, set History.query/History.lang, keep History.first_at, update History.last_at, increment History.count (data-model.md §2)
-- [ ] T059 [P] [US4] Implement favorites store in `crates/core/src/userdata/favorites.rs` (add, remove, list with `dict_installed` flag) storing Favorites.query, Favorites.lang, optional Favorites.dict_id + Favorites.headword, Favorites.added_at (data-model.md §2)
-- [ ] T060 [US4] Record successful lookups in `crates/cli/src/cmd/lookup.rs` unless `--no-history` or Settings `history.enabled = false` (only when ≥ 1 hit)
-- [ ] T061 [US4] Implement `history list|delete|clear` in `crates/cli/src/cmd/history.rs` and `fav add|remove|list` in `crates/cli/src/cmd/fav.rs` (contracts/cli.md "History & favorites"; `clear` asks unless `--yes`)
-- [ ] T062 [US4] Implement `config get|set` for known keys (`history.enabled`, `catalog_url`, `output.color`, `data_dir`) with validation in `crates/cli/src/cmd/config.rs`
+- [X] T058 [P] [US4] Implement history store in `crates/core/src/userdata/history.rs` (record, list(search, limit), delete(query, lang), clear): upsert on History.query_key, set History.query/History.lang, keep History.first_at, update History.last_at, increment History.count (data-model.md §2)
+- [X] T059 [P] [US4] Implement favorites store in `crates/core/src/userdata/favorites.rs` (add, remove, list with `dict_installed` flag) storing Favorites.query, Favorites.lang, optional Favorites.dict_id + Favorites.headword, Favorites.added_at (data-model.md §2)
+- [X] T060 [US4] Record successful lookups in `crates/cli/src/cmd/lookup.rs` unless `--no-history` or Settings `history.enabled = false` (only when ≥ 1 hit)
+- [X] T061 [US4] Implement `history list|delete|clear` in `crates/cli/src/cmd/history.rs` and `fav add|remove|list` in `crates/cli/src/cmd/fav.rs` (contracts/cli.md "History & favorites"; `clear` asks unless `--yes`)
+- [X] T062 [US4] Implement `config get|set` for known keys (`history.enabled`, `catalog_url`, `output.color`, `data_dir`) with validation in `crates/cli/src/cmd/config.rs`
 
 **Checkpoint**: All four stories complete and independently testable
 

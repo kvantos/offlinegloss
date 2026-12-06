@@ -1,6 +1,6 @@
 //! `dict` commands (contracts/cli.md "Dictionaries").
 
-use std::io::{BufRead, IsTerminal, Write};
+use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -15,7 +15,7 @@ use offlinegloss_remote::catalog_fetch::{self, FetchedCatalog};
 use offlinegloss_remote::download::{Progress, download};
 use serde_json::{Value, json};
 
-use super::Ctx;
+use super::{Ctx, confirm, print_table};
 use crate::output::{CliError, CliResult, exit};
 
 /// A cached catalog younger than this is used by `dict catalog` without --refresh.
@@ -512,15 +512,6 @@ fn report_one(ctx: &Ctx, id: &str, message: &str) -> CliResult {
     Ok(exit::OK)
 }
 
-/// Asks a yes/no question on stderr; `false` unless the answer is yes.
-fn confirm(question: &str) -> bool {
-    eprint!("{question} [y/N] ");
-    let _ = std::io::stderr().flush();
-    let mut answer = String::new();
-    let _ = std::io::stdin().lock().read_line(&mut answer);
-    matches!(answer.trim(), "y" | "Y" | "yes" | "Yes")
-}
-
 fn interactive() -> bool {
     std::io::stdin().is_terminal() && std::io::stderr().is_terminal()
 }
@@ -610,36 +601,6 @@ fn remove(ctx: &Ctx, id: &str, yes: bool) -> CliResult {
 }
 
 // ---------------------------------------------------------------- helpers
-
-fn print_table<const N: usize>(ctx: &Ctx, header: [&str; N], rows: &[[String; N]]) {
-    let mut widths = header.map(|h| h.chars().count());
-    for r in rows {
-        for (w, c) in widths.iter_mut().zip(r) {
-            *w = (*w).max(c.chars().count());
-        }
-    }
-    let line = |cells: Vec<String>| {
-        let mut s = String::new();
-        for (i, c) in cells.iter().enumerate() {
-            if i + 1 == N {
-                s.push_str(c);
-            } else {
-                let pad = widths[i] - c.chars().count();
-                s.push_str(c);
-                s.push_str(&" ".repeat(pad + 2));
-            }
-        }
-        s
-    };
-    println!(
-        "{}",
-        ctx.out
-            .dim(&line(header.iter().map(|h| h.to_string()).collect()))
-    );
-    for r in rows {
-        println!("{}", line(r.to_vec()));
-    }
-}
 
 pub fn human_bytes(n: u64) -> String {
     const UNITS: [&str; 4] = ["B", "KB", "MB", "GB"];

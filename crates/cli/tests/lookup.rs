@@ -130,14 +130,6 @@ fn no_dictionaries_hint() {
 }
 
 #[test]
-fn unimplemented_groups_are_usage_errors() {
-    let t = TestData::new();
-    let (code, _, err) = run(&t, &["history", "list"]);
-    assert_eq!(code, 2);
-    assert!(err.contains("not implemented yet"), "{err}");
-}
-
-#[test]
 fn unwritable_data_dir_names_path() {
     let t = TestData::new();
     let file = t.dir.path().join("not-a-dir");

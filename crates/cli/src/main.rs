@@ -62,11 +62,11 @@ enum Command {
     /// Install and manage dictionaries
     Dict(cmd::dict::DictArgs),
     /// Show or clear the lookup history
-    History(cmd::NotYet),
+    History(cmd::history::HistoryArgs),
     /// Manage favorites
-    Fav(cmd::NotYet),
+    Fav(cmd::fav::FavArgs),
     /// Read or change settings
-    Config(cmd::NotYet),
+    Config(cmd::config::ConfigArgs),
     #[cfg(feature = "dev-fixtures")]
     #[command(hide = true)]
     Dev(cmd::dev::DevArgs),
@@ -99,9 +99,9 @@ fn run(cli: &Cli, out: &mut Output) -> CliResult {
         Command::Lookup(a) => cmd::lookup::run_lookup(&ctx, a),
         Command::Suggest(a) => cmd::lookup::run_suggest(&ctx, a),
         Command::Dict(a) => cmd::dict::run(&ctx, a),
-        Command::History(_) => cmd::not_yet("history", "user story 4"),
-        Command::Fav(_) => cmd::not_yet("fav", "user story 4"),
-        Command::Config(_) => cmd::not_yet("config", "user story 4"),
+        Command::History(a) => cmd::history::run(&ctx, a),
+        Command::Fav(a) => cmd::fav::run(&ctx, a),
+        Command::Config(a) => cmd::config::run(&ctx, a),
         #[cfg(feature = "dev-fixtures")]
         Command::Dev(a) => cmd::dev::run(&ctx, a),
     }
