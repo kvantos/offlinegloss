@@ -22,6 +22,8 @@ directories.workspace = true
 time.workspace = true
 sha2.workspace = true
 ruzstd.workspace = true
+flate2.workspace = true
+html2text.workspace = true
 tempfile = { workspace = true, optional = true }
 
 [dev-dependencies]

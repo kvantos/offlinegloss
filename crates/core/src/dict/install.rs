@@ -104,7 +104,7 @@ fn decompress(src: &Path, dst: &Path, cancel: &CancelFlag) -> Result<()> {
     file.sync_all().map_err(|e| CoreError::io(dst, e))
 }
 
-fn map_create_err(path: &Path, e: std::io::Error) -> CoreError {
+pub(crate) fn map_create_err(path: &Path, e: std::io::Error) -> CoreError {
     if e.kind() == std::io::ErrorKind::PermissionDenied {
         CoreError::NotWritable {
             path: path.parent().unwrap_or(path).to_path_buf(),

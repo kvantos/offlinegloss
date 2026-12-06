@@ -136,16 +136,16 @@ independently.
 
 ### Tests for User Story 3 ⚠️
 
-- [ ] T048 [P] [US3] StarDict fixture writer in `crates/core/src/test_util.rs` (`test-util`): writes `.ifo` (2.4.2 and 3.0.0 with `idxoffsetbits=64`), `.idx`, `.dict` or dictzip-compatible `.dict.dz`, optional `.syn`, with and without `sametypesequence`, HTML (`h`) and plain (`m`) articles
-- [ ] T049 [P] [US3] Parser/import tests in `crates/core/tests/stardict.rs`: all fixture variants import with correct word count and synonyms as keys (kind 1); unsupported types are skipped and counted; missing `.idx` / truncated `.dict` → error naming the file, nothing registered; unwritable data dir → error, no tmp left; id slug from `bookname`, `--id` override (data-model.md Meta.id pattern, Meta.origin = `stardict`, Entries.body_format html|text)
-- [ ] T050 [P] [US3] CLI tests in `crates/cli/tests/import.rs`: import then lookup shows HTML rendered as plain text; duplicate import without TTY exits 5; `--replace` replaces
+- [X] T048 [P] [US3] StarDict fixture writer in `crates/core/src/test_util.rs` (`test-util`): writes `.ifo` (2.4.2 and 3.0.0 with `idxoffsetbits=64`), `.idx`, `.dict` or dictzip-compatible `.dict.dz`, optional `.syn`, with and without `sametypesequence`, HTML (`h`) and plain (`m`) articles
+- [X] T049 [P] [US3] Parser/import tests in `crates/core/tests/stardict.rs`: all fixture variants import with correct word count and synonyms as keys (kind 1); unsupported types are skipped and counted; missing `.idx` / truncated `.dict` → error naming the file, nothing registered; unwritable data dir → error, no tmp left; id slug from `bookname`, `--id` override (data-model.md Meta.id pattern, Meta.origin = `stardict`, Entries.body_format html|text)
+- [X] T050 [P] [US3] CLI tests in `crates/cli/tests/import.rs`: import then lookup shows HTML rendered as plain text; duplicate import without TTY exits 5; `--replace` replaces
 
 ### Implementation for User Story 3
 
-- [ ] T051 [US3] Implement StarDict parser in `crates/core/src/dict/stardict.rs`: `.ifo` key=value parsing (version, bookname, wordcount, synwordcount, idxfilesize, idxoffsetbits, sametypesequence), `.idx` records (NUL-terminated word + u32/u64 BE offset + u32 BE size), `.syn` (word + u32 index), `.dict.dz` via `flate2` full decompression, article type handling per research.md R5
-- [ ] T052 [US3] Implement import pipeline in `crates/core/src/dict/stardict.rs`: write `.partial/<id>.ogdict.tmp` (Meta.origin = `stardict`, Meta.name = `bookname`, Meta.version = `imported-<date>`, Meta.source_langs/Meta.target_langs = `und` unless given), checking the cancel token between articles, then `activate(tmp, None, replace, cancel)` from `crates/core/src/dict/activate.rs` (data-model.md §5 "StarDict import")
-- [ ] T053 [P] [US3] Extend `crates/core/src/dict/render.rs` with `html` → plain text via `html2text` (keep line breaks) and `text` passthrough
-- [ ] T054 [US3] Implement `dict import <PATH.ifo> [--id] [--replace]` in `crates/cli/src/cmd/dict.rs`: TTY confirmation prompt, exit 5 in non-interactive conflict, Ctrl-C → cancel token (tmp removed), summary `imported <name>: N entries (M skipped)`
+- [X] T051 [US3] Implement StarDict parser in `crates/core/src/dict/stardict.rs`: `.ifo` key=value parsing (version, bookname, wordcount, synwordcount, idxfilesize, idxoffsetbits, sametypesequence), `.idx` records (NUL-terminated word + u32/u64 BE offset + u32 BE size), `.syn` (word + u32 index), `.dict.dz` via `flate2` full decompression, article type handling per research.md R5
+- [X] T052 [US3] Implement import pipeline in `crates/core/src/dict/stardict.rs`: write `.partial/<id>.ogdict.tmp` (Meta.origin = `stardict`, Meta.name = `bookname`, Meta.version = `imported-<date>`, Meta.source_langs/Meta.target_langs = `und` unless given), checking the cancel token between articles, then `activate(tmp, None, replace, cancel)` from `crates/core/src/dict/activate.rs` (data-model.md §5 "StarDict import")
+- [X] T053 [P] [US3] Extend `crates/core/src/dict/render.rs` with `html` → plain text via `html2text` (keep line breaks) and `text` passthrough
+- [X] T054 [US3] Implement `dict import <PATH.ifo> [--id] [--replace]` in `crates/cli/src/cmd/dict.rs`: TTY confirmation prompt, exit 5 in non-interactive conflict, Ctrl-C → cancel token (tmp removed), summary `imported <name>: N entries (M skipped)`
 
 **Checkpoint**: US1–US3 work independently
 

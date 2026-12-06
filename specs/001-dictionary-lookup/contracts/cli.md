@@ -119,7 +119,13 @@ prints `{"removed":"<id>"}`; `dict info --json` prints the `dict list` item plus
 `installed_at`, `license`, `attribution`, `source_url`, `built_at`.
 
 `dict import` duplicate id: on a TTY asks `Replace existing dictionary 'x'? [y/N]`; otherwise
-exit 5 unless `--replace`.
+exit 5 unless `--replace`. The id defaults to an ASCII slug of the `.ifo` `bookname`
+(`stardict-<8 hex>` for names without enough ASCII letters). Human output (stdout):
+`Imported <name>: N entries (M skipped) as '<id>'.` — M counts articles with no supported field
+type (research.md R5). `--json`: `{"id","name","entries","skipped","synonyms"}`. A missing or
+corrupt file is exit 4 with the file named in the message; Ctrl-C exits 130 and leaves nothing
+installed. Imported dictionaries have `source_langs`/`target_langs` = `["und"]`, so they are
+used for every query language.
 
 ## History & favorites
 

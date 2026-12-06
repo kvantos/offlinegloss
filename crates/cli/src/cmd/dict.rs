@@ -1,6 +1,7 @@
 //! `dict` commands (contracts/cli.md "Dictionaries").
 
 use std::io::{BufRead, IsTerminal, Write};
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use clap::{Args, Subcommand};
@@ -9,6 +10,7 @@ use offlinegloss_core::cancel::CancelFlag;
 use offlinegloss_core::dict::catalog::{self, CatalogItem, ItemStatus};
 use offlinegloss_core::dict::install::install_from_part;
 use offlinegloss_core::dict::registry::{self, InstalledDict};
+use offlinegloss_core::dict::stardict::{self, Ifo, ImportOptions};
 use offlinegloss_remote::catalog_fetch::{self, FetchedCatalog};
 use offlinegloss_remote::download::{Progress, download};
 use serde_json::{Value, json};
@@ -57,6 +59,18 @@ enum DictCmd {
         #[arg(long, value_name = "POSITION")]
         to: usize,
     },
+    /// Import a StarDict dictionary (.ifo + .idx + .dict[.dz], optional .syn)
+    Import {
+        /// Path of the .ifo file
+        #[arg(value_name = "PATH.ifo")]
+        path: PathBuf,
+        /// Dictionary id (default: derived from the dictionary name)
+        #[arg(long)]
+        id: Option<String>,
+        /// Replace an installed dictionary with the same id without asking
+        #[arg(long)]
+        replace: bool,
+    },
     /// Uninstall a dictionary and delete its data
     Remove {
         id: String,
@@ -79,14 +93,23 @@ pub fn run(ctx: &Ctx, args: &DictArgs) -> CliResult {
             registry::move_to(&ctx.db()?, id, *to)?;
             report_one(ctx, id, &format!("Moved {id} to position {to}."))
         }
+        DictCmd::Import { path, id, replace } => import(ctx, path, id.clone(), *replace),
         DictCmd::Remove { id, yes } => remove(ctx, id, *yes),
     }
 }
 
-/// Runs `f` inside a multi-threaded tokio runtime (only network commands need one).
+/// Runs `f` inside a multi-threaded tokio runtime (needed for network I/O
+/// and Ctrl-C handling).
 fn with_runtime<F>(f: impl FnOnce() -> F) -> CliResult
 where
     F: Future<Output = CliResult>,
+{
+    with_runtime_value(f)
+}
+
+fn with_runtime_value<T, F>(f: impl FnOnce() -> F) -> CliResult<T>
+where
+    F: Future<Output = CliResult<T>>,
 {
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -489,6 +512,77 @@ fn report_one(ctx: &Ctx, id: &str, message: &str) -> CliResult {
     Ok(exit::OK)
 }
 
+/// Asks a yes/no question on stderr; `false` unless the answer is yes.
+fn confirm(question: &str) -> bool {
+    eprint!("{question} [y/N] ");
+    let _ = std::io::stderr().flush();
+    let mut answer = String::new();
+    let _ = std::io::stdin().lock().read_line(&mut answer);
+    matches!(answer.trim(), "y" | "Y" | "yes" | "Yes")
+}
+
+fn interactive() -> bool {
+    std::io::stdin().is_terminal() && std::io::stderr().is_terminal()
+}
+
+fn import(ctx: &Ctx, path: &Path, id: Option<String>, mut replace: bool) -> CliResult {
+    let ifo = Ifo::read(path)?;
+    let mut opts = ImportOptions {
+        id,
+        replace,
+        ..Default::default()
+    };
+    let id = stardict::import_id(&ifo, &opts)?;
+    if !replace && registry::exists(&ctx.db()?, &id)? && interactive() && !ctx.out.json {
+        if !confirm(&format!("Replace existing dictionary '{id}'?")) {
+            eprintln!("Not imported.");
+            return Ok(exit::OK);
+        }
+        replace = true;
+    }
+    opts.replace = replace;
+    if !ctx.out.json {
+        eprintln!("Importing {}…", ifo.bookname);
+    }
+
+    let cancel = CancelFlag::new();
+    let (paths, path) = (ctx.paths.clone(), path.to_path_buf());
+    let report = with_runtime_value(|| async {
+        {
+            let cancel = cancel.clone();
+            tokio::spawn(async move {
+                if tokio::signal::ctrl_c().await.is_ok() {
+                    cancel.cancel();
+                }
+            });
+        }
+        let cancel = cancel.clone();
+        tokio::task::spawn_blocking(move || {
+            let db = offlinegloss_core::userdata::db::UserDb::open(&paths.user_db())?;
+            stardict::import(&db, &paths, &path, &opts, &cancel)
+        })
+        .await
+        .map_err(|e| CliError::Usage(format!("import task failed: {e}")))?
+        .map_err(CliError::from)
+    })?;
+
+    if ctx.out.json {
+        ctx.out.print_json(&json!({
+            "id": report.meta.id,
+            "name": report.meta.name,
+            "entries": report.imported,
+            "skipped": report.skipped,
+            "synonyms": report.synonyms,
+        }));
+    } else {
+        println!(
+            "Imported {}: {} entries ({} skipped) as '{}'.",
+            report.meta.name, report.imported, report.skipped, report.meta.id
+        );
+    }
+    Ok(exit::OK)
+}
+
 fn remove(ctx: &Ctx, id: &str, yes: bool) -> CliResult {
     let db = ctx.db()?;
     let d = registry::get(&db, &ctx.paths, id)?;
@@ -498,14 +592,10 @@ fn remove(ctx: &Ctx, id: &str, yes: bool) -> CliResult {
                 "refusing to remove '{id}' without confirmation; pass --yes"
             )));
         }
-        eprint!(
-            "Remove dictionary '{id}' ({}) and delete its data? [y/N] ",
+        if !confirm(&format!(
+            "Remove dictionary '{id}' ({}) and delete its data?",
             d.meta.name
-        );
-        let _ = std::io::stderr().flush();
-        let mut answer = String::new();
-        let _ = std::io::stdin().lock().read_line(&mut answer);
-        if !matches!(answer.trim(), "y" | "Y" | "yes") {
+        )) {
             eprintln!("Not removed.");
             return Ok(exit::OK);
         }

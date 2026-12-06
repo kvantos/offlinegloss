@@ -21,6 +21,7 @@ thiserror = "2"
 unicode-normalization = "0.1"
 directories = "6"
 sha2 = "0.11"
+html2text = "0.17"
 ruzstd = "0.9"
 flate2 = "1"
 time = { version = "0.3", features = ["formatting", "parsing", "macros"] }

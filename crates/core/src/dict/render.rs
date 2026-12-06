@@ -49,14 +49,36 @@ pub fn body_to_text(body: &EntryBody) -> String {
                 let _ = writeln!(out, "  {notes}");
             }
         }
-        // HTML is converted to plain text in US3 (T053); until then show it as-is.
-        EntryBody::Html { content } | EntryBody::Text { content } => {
-            for line in content.lines() {
-                let _ = writeln!(out, "  {line}");
-            }
-        }
+        EntryBody::Html { content } => indent(&mut out, &html_to_text(content)),
+        EntryBody::Text { content } => indent(&mut out, content),
     }
     out
+}
+
+/// Line width used when converting HTML; long lines are wrapped by the terminal.
+const HTML_WIDTH: usize = 100;
+
+/// Converts an HTML article to plain text: markup removed, line breaks kept,
+/// no link footnotes. Unparseable markup falls back to the raw content.
+pub fn html_to_text(html: &str) -> String {
+    let text = html2text::config::with_decorator(html2text::render::TrivialDecorator::new())
+        .link_footnotes(false)
+        .string_from_read(html.as_bytes(), HTML_WIDTH)
+        .unwrap_or_else(|_| html.to_owned());
+    // Trailing spaces from table/line padding and surplus blank lines.
+    let mut lines: Vec<&str> = text.lines().map(str::trim_end).collect();
+    lines.dedup_by(|a, b| a.is_empty() && b.is_empty());
+    lines.join("\n").trim_matches('\n').to_owned()
+}
+
+fn indent(out: &mut String, text: &str) {
+    for line in text.lines() {
+        if line.is_empty() {
+            out.push('\n');
+        } else {
+            let _ = writeln!(out, "  {line}");
+        }
+    }
 }
 
 #[cfg(test)]
@@ -86,6 +108,24 @@ mod tests {
         assert_eq!(
             entry_to_text(&e),
             "книга  кни́га  noun\n  1. book\n     Я читаю книгу. — I am reading a book.\n"
+        );
+    }
+
+    #[test]
+    fn html_is_plain_text_with_line_breaks() {
+        let t = html_to_text(
+            "<b>книга</b> <i>ж.</i><br>1) book<br/>2) <a href=\"bword://том\">volume</a>\n<p>&laquo;x&raquo;</p>",
+        );
+        assert_eq!(t, "книга ж.\n1) book\n2) volume\n\n«x»");
+    }
+
+    #[test]
+    fn text_passthrough_is_indented() {
+        assert_eq!(
+            body_to_text(&EntryBody::Text {
+                content: "a\n\nb".into()
+            }),
+            "  a\n\n  b\n"
         );
     }
 }

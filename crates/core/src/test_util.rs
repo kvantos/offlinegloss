@@ -357,3 +357,162 @@ pub fn catalog_json(items: &[CatalogItem]) -> String {
     })
     .expect("catalog serializes")
 }
+
+/// One StarDict article field: type byte and raw data.
+pub type SdField = (u8, Vec<u8>);
+
+/// A StarDict dictionary to write with [`write_stardict`]. Articles are lists
+/// of `(type, bytes)` fields (`b'h'` HTML, `b'm'` text, `b't'` phonetic, …).
+#[derive(Debug, Clone)]
+pub struct StardictSpec {
+    pub bookname: String,
+    /// `3.0.0` with `idxoffsetbits=64` instead of `2.4.2` with 32-bit offsets.
+    pub offsets64: bool,
+    pub same_type: Option<String>,
+    /// Write `.dict.dz` (gzip, dictzip-compatible) instead of `.dict`.
+    pub dz: bool,
+    pub articles: Vec<(String, Vec<SdField>)>,
+    /// `(synonym, index into articles)`; written to `.syn` if not empty.
+    pub synonyms: Vec<(String, u32)>,
+    pub author: Option<String>,
+    pub website: Option<String>,
+}
+
+impl StardictSpec {
+    /// Russian → English with HTML articles, `sametypesequence=h`, a synonym.
+    pub fn html() -> Self {
+        let h = |s: &str| vec![(b'h', s.as_bytes().to_vec())];
+        StardictSpec {
+            bookname: "Test StarDict Russian-English".into(),
+            offsets64: false,
+            same_type: Some("h".into()),
+            dz: false,
+            articles: vec![
+                (
+                    "библиотека".into(),
+                    h("<b>библиотека</b> <i>ж.</i><br>library"),
+                ),
+                (
+                    "книга".into(),
+                    h("<b>книга</b> <i>ж.</i><br>1) book<br>2) <a href=\"bword://том\">volume</a>"),
+                ),
+                ("том".into(), h("<b>том</b> <i>м.</i><br>volume")),
+            ],
+            synonyms: vec![("книжица".into(), 1)],
+            author: Some("OfflineGloss test fixture".into()),
+            website: Some("https://example.invalid/stardict".into()),
+        }
+    }
+
+    /// English monolingual, plain text (`m`) articles without
+    /// `sametypesequence`, one picture-only article that must be skipped.
+    pub fn text() -> Self {
+        let m = |s: &str| vec![(b'm', s.as_bytes().to_vec())];
+        StardictSpec {
+            bookname: "Test StarDict Plain".into(),
+            offsets64: false,
+            same_type: None,
+            dz: false,
+            articles: vec![
+                ("apple".into(), m("A round fruit.\nIt grows on trees.")),
+                ("logo".into(), vec![(b'P', vec![0x89, b'P', b'N', b'G'])]),
+                (
+                    "zebra".into(),
+                    vec![
+                        (b't', b"zi:bra".to_vec()),
+                        (b'm', b"A striped animal.".to_vec()),
+                    ],
+                ),
+            ],
+            synonyms: vec![],
+            author: None,
+            website: None,
+        }
+    }
+}
+
+/// Writes `<dir>/<stem>.ifo/.idx/.dict[.dz][/.syn]` and returns the `.ifo` path.
+pub fn write_stardict(dir: &Path, stem: &str, spec: &StardictSpec) -> std::path::PathBuf {
+    use std::io::Write;
+    let encode = |fields: &[SdField]| -> Vec<u8> {
+        let mut out = Vec::new();
+        for (i, (t, data)) in fields.iter().enumerate() {
+            let last = i + 1 == fields.len();
+            if spec.same_type.is_none() {
+                out.push(*t);
+            } else if last {
+                out.extend_from_slice(data);
+                continue;
+            }
+            if t.is_ascii_uppercase() {
+                out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+                out.extend_from_slice(data);
+            } else {
+                out.extend_from_slice(data);
+                out.push(0);
+            }
+        }
+        out
+    };
+    let (mut dict, mut idx) = (Vec::new(), Vec::new());
+    for (word, fields) in &spec.articles {
+        let data = encode(fields);
+        idx.extend_from_slice(word.as_bytes());
+        idx.push(0);
+        if spec.offsets64 {
+            idx.extend_from_slice(&(dict.len() as u64).to_be_bytes());
+        } else {
+            idx.extend_from_slice(&(dict.len() as u32).to_be_bytes());
+        }
+        idx.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        dict.extend_from_slice(&data);
+    }
+    let base = dir.join(stem);
+    let with = |ext: &str| base.with_extension(ext);
+    // Rewriting a fixture must not leave files of an earlier variant behind.
+    for ext in ["syn", "dict", "dict.dz"] {
+        let _ = std::fs::remove_file(with(ext));
+    }
+    let mut ifo = format!(
+        "StarDict's dict ifo file\nversion={}\nbookname={}\nwordcount={}\nidxfilesize={}\n",
+        if spec.offsets64 { "3.0.0" } else { "2.4.2" },
+        spec.bookname,
+        spec.articles.len(),
+        idx.len()
+    );
+    if spec.offsets64 {
+        ifo.push_str("idxoffsetbits=64\n");
+    }
+    if let Some(s) = &spec.same_type {
+        ifo.push_str(&format!("sametypesequence={s}\n"));
+    }
+    if let Some(a) = &spec.author {
+        ifo.push_str(&format!("author={a}\n"));
+    }
+    if let Some(w) = &spec.website {
+        ifo.push_str(&format!("website={w}\n"));
+    }
+    if !spec.synonyms.is_empty() {
+        ifo.push_str(&format!("synwordcount={}\n", spec.synonyms.len()));
+        let mut syn = Vec::new();
+        for (w, i) in &spec.synonyms {
+            syn.extend_from_slice(w.as_bytes());
+            syn.push(0);
+            syn.extend_from_slice(&i.to_be_bytes());
+        }
+        std::fs::write(with("syn"), syn).expect("write .syn");
+    }
+    std::fs::write(with("ifo"), ifo).expect("write .ifo");
+    std::fs::write(with("idx"), idx).expect("write .idx");
+    if spec.dz {
+        let mut gz = flate2::write::GzEncoder::new(
+            std::fs::File::create(with("dict.dz")).expect("create .dict.dz"),
+            flate2::Compression::default(),
+        );
+        gz.write_all(&dict).expect("write .dict.dz");
+        gz.finish().expect("finish .dict.dz");
+    } else {
+        std::fs::write(with("dict"), dict).expect("write .dict");
+    }
+    with("ifo")
+}
