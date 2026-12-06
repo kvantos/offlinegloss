@@ -7,6 +7,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::{CoreError, Result};
 
+/// Catalog of the latest published dictionary release (see tools/dictbuild/README.md).
+pub const DEFAULT_CATALOG_URL: &str =
+    "https://github.com/kvantos/offlinegloss/releases/download/dicts-latest/catalog.json";
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
@@ -48,6 +52,11 @@ pub enum ColorMode {
 }
 
 impl Settings {
+    /// The configured catalog URL or [`DEFAULT_CATALOG_URL`].
+    pub fn catalog_url(&self) -> &str {
+        self.catalog_url.as_deref().unwrap_or(DEFAULT_CATALOG_URL)
+    }
+
     /// Loads settings; a missing file yields defaults.
     pub fn load(path: &Path) -> Result<Self> {
         match fs::read_to_string(path) {

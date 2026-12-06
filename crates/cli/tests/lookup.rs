@@ -132,7 +132,7 @@ fn no_dictionaries_hint() {
 #[test]
 fn unimplemented_groups_are_usage_errors() {
     let t = TestData::new();
-    let (code, _, err) = run(&t, &["dict", "list"]);
+    let (code, _, err) = run(&t, &["history", "list"]);
     assert_eq!(code, 2);
     assert!(err.contains("not implemented yet"), "{err}");
 }

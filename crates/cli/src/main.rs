@@ -60,7 +60,7 @@ enum Command {
     /// List headwords starting with a prefix
     Suggest(cmd::lookup::SuggestArgs),
     /// Install and manage dictionaries
-    Dict(cmd::NotYet),
+    Dict(cmd::dict::DictArgs),
     /// Show or clear the lookup history
     History(cmd::NotYet),
     /// Manage favorites
@@ -98,7 +98,7 @@ fn run(cli: &Cli, out: &mut Output) -> CliResult {
     match &cli.command {
         Command::Lookup(a) => cmd::lookup::run_lookup(&ctx, a),
         Command::Suggest(a) => cmd::lookup::run_suggest(&ctx, a),
-        Command::Dict(_) => cmd::not_yet("dict", "user story 2"),
+        Command::Dict(a) => cmd::dict::run(&ctx, a),
         Command::History(_) => cmd::not_yet("history", "user story 4"),
         Command::Fav(_) => cmd::not_yet("fav", "user story 4"),
         Command::Config(_) => cmd::not_yet("config", "user story 4"),

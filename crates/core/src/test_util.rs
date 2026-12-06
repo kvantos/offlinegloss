@@ -6,8 +6,11 @@ use std::path::Path;
 use crate::Result;
 use crate::cancel::CancelFlag;
 use crate::dict::activate::activate;
+use crate::dict::catalog::{CATALOG_FORMAT, Catalog, CatalogItem};
+use crate::dict::install::sha256_file;
 use crate::dict::ogdict::{KeySpec, MetaInput, OgdictWriter, Origin};
 use crate::dict::{Entry, EntryBody, Example, Sense};
+use crate::lang::Lang;
 use crate::paths::Paths;
 use crate::userdata::db::UserDb;
 
@@ -296,4 +299,61 @@ pub fn install_all_fixtures(paths: &Paths) -> Result<()> {
     fixture_zh_en(paths)?;
     fixture_ru_en(paths)?;
     fixture_en(paths)
+}
+
+/// Builds a small zh-en dictionary with the given `id`/`version`, compresses
+/// it to `<dir>/<id>-<version>.ogdict.zst` and returns its catalog item with
+/// `url = <base_url>/<file name>`.
+pub fn publish_fixture(dir: &Path, base_url: &str, id: &str, version: &str) -> CatalogItem {
+    let mut meta = test_meta(id, &format!("Fixture {id}"), "zh", "en");
+    meta.version = version.into();
+    let entries = [
+        zh(
+            "图书馆",
+            "圖書館",
+            "tú shū guǎn",
+            "tu2 shu1 guan3",
+            "noun",
+            "library",
+        ),
+        zh("书", "書", "shū", "shu1", "noun", "book"),
+    ];
+    let raw = dir.join(format!("{id}-{version}.ogdict"));
+    let _ = std::fs::remove_file(&raw);
+    write_dict(&raw, meta, &entries).expect("write fixture dictionary");
+    let file_name = format!("{id}-{version}.ogdict.zst");
+    let zst = dir.join(&file_name);
+    let compressed = ruzstd::encoding::compress_to_vec(
+        std::fs::File::open(&raw).expect("open fixture"),
+        ruzstd::encoding::CompressionLevel::Fastest,
+    );
+    std::fs::write(&zst, &compressed).expect("write fixture zst");
+    let installed_size = std::fs::metadata(&raw).expect("stat").len();
+    std::fs::remove_file(&raw).expect("remove raw fixture");
+    CatalogItem {
+        id: id.into(),
+        name: format!("Fixture {id}"),
+        version: version.into(),
+        source_langs: vec![Lang::Zh],
+        target_langs: vec![Lang::En],
+        entries: entries.len() as u64,
+        download_size: compressed.len() as u64,
+        installed_size,
+        sha256: sha256_file(&zst, &CancelFlag::new()).expect("hash fixture"),
+        url: format!("{}/{file_name}", base_url.trim_end_matches('/')),
+        license: "CC BY-SA 4.0".into(),
+        attribution: "OfflineGloss test fixture".into(),
+        source_url: "https://example.invalid/fixture".into(),
+        description: None,
+    }
+}
+
+/// A catalog document for `items`.
+pub fn catalog_json(items: &[CatalogItem]) -> String {
+    serde_json::to_string_pretty(&Catalog {
+        format: CATALOG_FORMAT,
+        generated_at: "2026-12-01T00:00:00Z".into(),
+        dictionaries: items.to_vec(),
+    })
+    .expect("catalog serializes")
 }

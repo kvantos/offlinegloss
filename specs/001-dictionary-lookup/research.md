@@ -120,8 +120,10 @@ checksums are sufficient for now; revisit if mirrors are added).
 **Decision**: GitHub Releases on the project repo, tag `dicts-YYYYMMDD`; assets ≤ 2 GiB each;
 `catalog.json` uploaded with them and also as `dicts-latest`.
 `tools/dictbuild` pins upstream snapshot URLs + sha256 in `tools/dictbuild/sources.toml`, and
-writes deterministic output (sorted inserts, fixed `built_at` = source date, `VACUUM`), so
-anyone can rebuild and compare checksums (FR-017).
+writes deterministic output (inserts in the pinned source's order, fixed `built_at` = source date, `VACUUM`), so
+anyone can rebuild and compare checksums (FR-017). `dictbuild pin` records the current upstream
+sha256 and date; because upstream files are replaced in place, each release also uploads the
+source files as `src-*` assets and `sources.toml` points `mirror_url` at them.
 
 **Alternatives**: Hugging Face datasets (good bandwidth, extra account/tooling); own server
 (maintenance).

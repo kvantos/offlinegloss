@@ -2,6 +2,7 @@
 
 #[cfg(feature = "dev-fixtures")]
 pub mod dev;
+pub mod dict;
 pub mod lookup;
 
 use clap::Args;
@@ -15,7 +16,6 @@ use crate::output::{CliError, CliResult, Output};
 pub struct Ctx {
     pub out: Output,
     pub paths: Paths,
-    #[expect(dead_code, reason = "read by history recording (US4, T060)")]
     pub settings: Settings,
     #[expect(dead_code, reason = "read by history recording (US4, T060)")]
     pub no_history: bool,

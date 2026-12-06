@@ -1,0 +1,66 @@
+# dictbuild
+
+Builds the curated OfflineGloss dictionary catalog from openly licensed upstream data
+(research.md R1, R7). Not shipped with the app. Run from the repository root.
+
+| Catalog id | Source | Direction |
+|---|---|---|
+| `cc-cedict` | CC-CEDICT (MDBG) | zh→en |
+| `wikt-en-ru`, `wikt-en-zh`, `wikt-en-en` | English Wiktionary (kaikki.org per-language extracts) | ru→en, zh→en, en→en |
+| `wikt-ru-ru`, `wikt-ru-en`, `wikt-ru-zh` | Russian Wiktionary (kaikki.org `ru-extract`) | ru→ru, en→ru, zh→ru |
+| `wikt-zh-zh`, `wikt-zh-en`, `wikt-zh-ru` | Chinese Wiktionary (kaikki.org `zh-extract`) | zh→zh, en→zh, ru→zh |
+
+Directions with fewer than `min_entries` (1,000) entries are built but not published.
+
+## Commands
+
+```sh
+cargo run --release -p dictbuild -- pin [SOURCE...]        # record current upstream sha256 + date
+cargo run --release -p dictbuild -- build [--only ID]... [--check-reproducible]
+cargo run --release -p dictbuild -- publish --base-url URL  # → target/dictbuild/dist/
+```
+
+- Sources are cached in `target/dictbuild/cache/` (≈1.4 GB in total; the English extract alone
+  is ≈0.5 GB compressed). `build` re-downloads a source only if the cached file does not match
+  its pinned sha256, trying `url` first and then `mirror_url`.
+- Built files go to `target/dictbuild/out/<id>.ogdict`; `publish` writes
+  `<id>-<version>.ogdict.zst` (zstd level 19) and `catalog.json` to `target/dictbuild/dist/`.
+  The generated catalog is validated with the same code the app uses.
+- `version` and `built_at` come from the source's pinned `date`, and entries are inserted in
+  source order, so the same pinned input always produces byte-identical `.ogdict` files
+  (FR-017). `build --check-reproducible` builds every dictionary twice and compares sha256.
+
+## Release procedure
+
+1. `dictbuild pin` — upstream files are replaced in place (CC-CEDICT daily, kaikki.org on each
+   re-extract), so pin right before building.
+2. `dictbuild build --check-reproducible`, then spot-check: `dictbuild verify` and
+   `dictbuild bench` (feature 001 Polish phase) and a few `offlinegloss lookup` calls after
+   installing the files locally.
+3. Create the release `dicts-YYYYMMDD` and publish with
+   `--base-url https://github.com/kvantos/offlinegloss/releases/download/dicts-YYYYMMDD`.
+   Upload everything in `target/dictbuild/dist/`, plus each cached source file from
+   `target/dictbuild/cache/` as `src-<file name>` (the source mirror; assets must be ≤ 2 GiB).
+4. Set `mirror_url` of each source in `sources.toml` to its `src-*` asset URL and commit
+   `sources.toml` (tag message: the release name). Anyone can then rebuild that release.
+5. Update the `dicts-latest` release: replace its `catalog.json` with this release's
+   `catalog.json` (its URLs point to `dicts-YYYYMMDD`). The app's default `catalog_url` is
+   `https://github.com/kvantos/offlinegloss/releases/download/dicts-latest/catalog.json`.
+
+## Licenses
+
+The code is MIT. The dictionaries are CC BY-SA 4.0 (Wiktionary content also GFDL): built files
+are derivative works, hosted as release assets separately from the code, and each carries
+`license`, `attribution` and `source_url` metadata shown by `offlinegloss dict info <id>`.
+
+## Testing a catalog locally
+
+Serve `target/dictbuild/dist/` and point the app at it (plain http is allowed for localhost):
+
+```sh
+cargo run --release -p dictbuild -- publish --base-url http://127.0.0.1:8000
+python3 -m http.server -d target/dictbuild/dist 8000 &
+# in config.toml (see `offlinegloss` docs for its location):
+#   catalog_url = "http://127.0.0.1:8000/catalog.json"
+offlinegloss dict catalog && offlinegloss dict install cc-cedict
+```

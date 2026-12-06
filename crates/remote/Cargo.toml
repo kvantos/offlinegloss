@@ -7,9 +7,17 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
-# Dependencies (offlinegloss-core, reqwest, tokio) are added with the download
-# and catalog-fetch code in feature 001 US2 (tasks T040, T041).
 [dependencies]
+offlinegloss-core.workspace = true
+reqwest.workspace = true
+tokio.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+offlinegloss-core = { workspace = true, features = ["test-util"] }
+axum.workspace = true
+tower-http.workspace = true
+tempfile.workspace = true
 
 [lints]
 workspace = true

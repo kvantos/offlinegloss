@@ -20,6 +20,8 @@ thiserror.workspace = true
 unicode-normalization.workspace = true
 directories.workspace = true
 time.workspace = true
+sha2.workspace = true
+ruzstd.workspace = true
 tempfile = { workspace = true, optional = true }
 
 [dev-dependencies]

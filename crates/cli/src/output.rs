@@ -5,6 +5,7 @@ use std::io::IsTerminal;
 
 use offlinegloss_core::CoreError;
 use offlinegloss_core::settings::ColorMode;
+use offlinegloss_remote::RemoteError;
 use owo_colors::OwoColorize;
 use serde::Serialize;
 
@@ -22,7 +23,17 @@ pub mod exit {
 #[derive(Debug)]
 pub enum CliError {
     Core(CoreError),
+    Remote(RemoteError),
     Usage(String),
+}
+
+impl From<RemoteError> for CliError {
+    fn from(e: RemoteError) -> Self {
+        match e {
+            RemoteError::Core(c) => CliError::Core(c),
+            other => CliError::Remote(other),
+        }
+    }
 }
 
 impl From<CoreError> for CliError {
@@ -35,6 +46,7 @@ impl CliError {
     pub fn code(&self) -> &'static str {
         match self {
             CliError::Core(e) => e.code(),
+            CliError::Remote(e) => e.code(),
             CliError::Usage(_) => "usage",
         }
     }
@@ -53,6 +65,7 @@ impl CliError {
     pub fn message(&self) -> String {
         match self {
             CliError::Core(e) => e.to_string(),
+            CliError::Remote(e) => e.to_string(),
             CliError::Usage(m) => m.clone(),
         }
     }

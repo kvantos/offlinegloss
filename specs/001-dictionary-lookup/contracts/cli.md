@@ -102,8 +102,21 @@ offlinegloss dict import <PATH.ifo> [--id <ID>] [--replace]
 
 `dict install` progress (stderr, human): `cc-cedict  [=====>    ] 4.1/9.5 MB  resumed`.
 `--json` prints one result document at the end:
-`{"installed":[{"id":"cc-cedict","version":"…"}],"failed":[{"id":"…","error":{"code":"integrity","message":"…"}}]}`
-(exit 0 only if `failed` is empty).
+`{"installed":[{"id":"cc-cedict","version":"…"}],"up_to_date":[{"id":"…","version":"…"}],"failed":[{"id":"…","error":{"code":"integrity","message":"…"}}]}`
+(exit 0 only if `failed` is empty; otherwise the exit code of the first failure). Ctrl-C keeps
+the partial download (`.part`) and exits 130; running the same command again resumes it.
+`dict update` without ids updates every installed catalog dictionary (`origin = catalog`).
+
+`dict catalog` uses the cached catalog if it was fetched from the same `catalog_url` less than
+24 h ago; `--refresh` always fetches. When the server is unreachable the cached catalog is
+shown with `"offline": true` (human: a note on stderr); without a cache: exit 3.
+`catalog_url` (config key, default: the `dicts-latest` GitHub release) must be `https://`;
+plain `http://` is accepted only for `localhost`/`127.0.0.1`/`[::1]`.
+
+`dict remove` without `--yes` asks on a TTY; otherwise it is refused with exit 2.
+`dict enable|disable|move --json` print the dictionary's `dict list` item; `dict remove --json`
+prints `{"removed":"<id>"}`; `dict info --json` prints the `dict list` item plus
+`installed_at`, `license`, `attribution`, `source_url`, `built_at`.
 
 `dict import` duplicate id: on a TTY asks `Replace existing dictionary 'x'? [y/N]`; otherwise
 exit 5 unless `--replace`.

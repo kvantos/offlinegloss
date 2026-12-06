@@ -21,6 +21,9 @@ clap.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 owo-colors.workspace = true
+offlinegloss-remote.workspace = true
+tokio.workspace = true
+indicatif.workspace = true
 
 [dev-dependencies]
 offlinegloss-core = { workspace = true, features = ["test-util"] }
@@ -29,6 +32,9 @@ insta.workspace = true
 predicates.workspace = true
 tempfile.workspace = true
 serde_json.workspace = true
+axum.workspace = true
+tower-http.workspace = true
+tokio.workspace = true
 
 [lints]
 workspace = true

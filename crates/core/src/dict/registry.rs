@@ -182,3 +182,71 @@ pub fn open_enabled(db: &UserDb, paths: &Paths, filter: &[String]) -> Result<Vec
     }
     Ok(out)
 }
+
+/// Enables or disables a dictionary (Dictionaries.enabled).
+pub fn set_enabled(db: &UserDb, id: &str, enabled: bool) -> Result<()> {
+    let n = db.conn().execute(
+        "UPDATE dictionaries SET enabled = ?2 WHERE id = ?1",
+        params![id, enabled],
+    )?;
+    if n == 0 {
+        return Err(not_installed(id));
+    }
+    Ok(())
+}
+
+/// Moves a dictionary to `position` (0-based, clamped to the end) and
+/// renumbers Dictionaries.position as 0..n without gaps or duplicates.
+pub fn move_to(db: &UserDb, id: &str, position: usize) -> Result<()> {
+    let mut ids: Vec<String> = rows(db)?.into_iter().map(|r| r.id).collect();
+    let from = ids
+        .iter()
+        .position(|x| x == id)
+        .ok_or_else(|| not_installed(id))?;
+    let moved = ids.remove(from);
+    ids.insert(position.min(ids.len()), moved);
+
+    let tx = db.conn().unchecked_transaction()?;
+    // Two passes keep the UNIQUE(position) constraint satisfied throughout.
+    tx.execute("UPDATE dictionaries SET position = -1 - position", [])?;
+    for (pos, id) in ids.iter().enumerate() {
+        tx.execute(
+            "UPDATE dictionaries SET position = ?2 WHERE id = ?1",
+            params![id, pos as i64],
+        )?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+/// Removes a dictionary: its registry row, then its file. Positions of the
+/// remaining dictionaries are renumbered without gaps.
+pub fn remove(db: &UserDb, paths: &Paths, id: &str) -> Result<()> {
+    let row = rows(db)?
+        .into_iter()
+        .find(|r| r.id == id)
+        .ok_or_else(|| not_installed(id))?;
+    db.conn()
+        .execute("DELETE FROM dictionaries WHERE id = ?1", [id])?;
+    let path = paths.dictionaries_dir().join(&row.file);
+    match std::fs::remove_file(&path) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(CoreError::Io { path, source: e }),
+    }
+    if let Some(first) = rows(db)?.first() {
+        let first = first.id.clone();
+        move_to(db, &first, 0)?;
+    }
+    Ok(())
+}
+
+/// Full information about one installed dictionary, including license,
+/// attribution and source URL from its metadata (FR-012).
+pub fn info(db: &UserDb, paths: &Paths, id: &str) -> Result<InstalledDict> {
+    get(db, paths, id)
+}
+
+fn not_installed(id: &str) -> CoreError {
+    CoreError::NotFound(format!("dictionary '{id}' is not installed"))
+}
