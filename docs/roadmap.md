@@ -8,7 +8,7 @@ Background: [architecture.md](architecture.md). Rules: [constitution](../.specif
 
 | # | Feature (spec dir) | Milestone in architecture.md | Depends on | Status |
 |---|---|---|---|---|
-| 001 | `001-dictionary-lookup` — workspace + core, curated dictionary install, StarDict import, normalized lookup (pinyin, inflected forms), history/favorites, CLI, CI | M1 (dictionary part) | — | Spec drafted |
+| 001 | `001-dictionary-lookup` — workspace + core, curated dictionary install, StarDict import, normalized lookup (pinyin, inflected forms), history/favorites, CLI, CI | M1 (dictionary part) | — | Planned |
 | 002 | `002-local-llm` — model catalog/download, local translate (streaming) + word explain (structured), cancel, RAM checks, eval command. research.md contains the llama.cpp spike (desktop + Android) and model choice | M0(a,c) + M1 (LLM part) | 001 | Not started |
 | 003 | `003-home-server` — `offlinegloss serve`, API v1 + docs, token auth, SSE, Ollama engine, remote client in CLI, fallback to dictionary-only | M2 | 001, 002 | Not started |
 | 004 | `004-desktop-gui` — Slint app on Linux/macOS: Translate, Dictionary, History, Settings, status indicator, model & dictionary manager | M3 | 001–003 | Not started |

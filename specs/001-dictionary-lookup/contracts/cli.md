@@ -1,0 +1,123 @@
+# CLI Contract: `offlinegloss` (feature 001 commands)
+
+Global options (all commands):
+
+| Option | Meaning |
+|---|---|
+| `--data-dir <PATH>` | override data directory (also `OFFLINEGLOSS_DATA_DIR`) |
+| `--json` | machine-readable output on stdout (one JSON document) |
+| `--no-history` | do not record this invocation in history |
+| `--color auto\|always\|never` | human output coloring (`NO_COLOR` respected) |
+
+Human output goes to stdout; diagnostics/progress go to stderr. With `--json`, errors are also
+JSON on stdout: `{"error":{"code":"…","message":"…"}}`.
+
+## Exit codes
+
+| Code | Meaning | JSON `error.code` |
+|---|---|---|
+| 0 | success | — |
+| 1 | lookup found nothing (suggestions may be printed) | `not_found` |
+| 2 | usage error (bad args, empty query) | `usage` |
+| 3 | network unavailable / download failed | `network` |
+| 4 | data error (corrupt file, checksum mismatch, invalid StarDict, not writable) | `data`, `integrity` |
+| 5 | refused (e.g. import id exists without `--replace` in non-interactive mode) | `conflict` |
+
+## Lookup
+
+```
+offlinegloss lookup <QUERY> [--lang zh|en|ru] [--limit <N>=20] [--dict <ID>]...
+offlinegloss suggest <PREFIX> [--lang zh|en|ru] [--limit <N>=10]
+```
+
+Human output example:
+```
+книгами → книга  (instrumental plural)
+── Russian–English (Wiktionary) ──────────────
+книга  кни́га  noun
+  1. book
+     Я читаю книгу. — I am reading a book.
+```
+
+`lookup --json` (serialized `LookupResult`, see data-model §6):
+```json
+{
+  "query": "книгами",
+  "detected_lang": "ru",
+  "hits": [
+    {
+      "dict_id": "wikt-en-ru",
+      "dict_name": "Russian–English (Wiktionary)",
+      "matched": { "kind": "form", "form": "книгами", "tags": "instrumental plural" },
+      "entry": {
+        "headword": "книга", "variants": [], "pron": "кни́га", "pos": "noun",
+        "body": { "format": "structured",
+                  "senses": [ { "gloss": "book", "tags": [],
+                                "examples": [ { "text": "Я читаю книгу.", "translation": "I am reading a book." } ] } ],
+                  "notes": null }
+      }
+    }
+  ],
+  "suggestions": []
+}
+```
+`matched.kind` ∈ `exact | normalized | variant | form | pinyin | prefix`.
+`body.format` ∈ `structured | html | text`; for `html`/`text` the field is `"content": "…"`.
+Not found: exit 1, `hits: []`, `suggestions: ["книгами…"]` (≤ 10 headwords by prefix).
+
+`suggest --json`: `{"prefix":"кни","suggestions":["книга","книжка","книжный"]}`.
+
+## Dictionaries
+
+```
+offlinegloss dict catalog [--refresh]            # list catalog (cached when offline)
+offlinegloss dict install <ID>...                # download + verify + activate (resumable)
+offlinegloss dict update [<ID>...]               # update installed catalog dicts
+offlinegloss dict list                           # installed, in order, with enabled flag
+offlinegloss dict info <ID>                      # metadata incl. license & attribution
+offlinegloss dict enable <ID> | disable <ID>
+offlinegloss dict move <ID> --to <POSITION>
+offlinegloss dict remove <ID> [--yes]
+offlinegloss dict import <PATH.ifo> [--id <ID>] [--replace]
+```
+
+`dict catalog --json`:
+```json
+{ "offline": false, "fetched_at": "2026-12-06T12:00:00Z",
+  "dictionaries": [ { "id": "cc-cedict", "name": "CC-CEDICT Chinese–English", "version": "2026.12.01",
+      "source_langs": ["zh"], "target_langs": ["en"], "entries": 123000,
+      "download_size": 9500000, "installed_size": 61000000, "license": "CC BY-SA 4.0",
+      "status": "installed" } ] }
+```
+`status` ∈ `not_installed | partial | installed | update_available`.
+
+`dict list --json`: `{"dictionaries":[{"id","name","version","origin","source_langs","target_langs","entries","enabled","position"}]}`.
+
+`dict install` progress (stderr, human): `cc-cedict  [=====>    ] 4.1/9.5 MB  resumed`.
+`--json` prints one result document at the end:
+`{"installed":[{"id":"cc-cedict","version":"…"}],"failed":[{"id":"…","error":{"code":"integrity","message":"…"}}]}`
+(exit 0 only if `failed` is empty).
+
+`dict import` duplicate id: on a TTY asks `Replace existing dictionary 'x'? [y/N]`; otherwise
+exit 5 unless `--replace`.
+
+## History & favorites
+
+```
+offlinegloss history list [--search <TEXT>] [--limit <N>=50]
+offlinegloss history delete <QUERY> [--lang <L>]
+offlinegloss history clear [--yes]
+offlinegloss fav add <QUERY> [--lang <L>] [--dict <ID> --headword <WORD>]
+offlinegloss fav remove <QUERY> [--lang <L>] [--dict <ID> --headword <WORD>]
+offlinegloss fav list
+offlinegloss config get <KEY>
+offlinegloss config set <KEY> <VALUE>          # e.g. history.enabled false
+```
+
+`history list --json`: `{"items":[{"query","lang","first_at","last_at","count"}]}`.
+`fav list --json`: `{"items":[{"query","lang","dict_id","headword","added_at","dict_installed":true}]}`.
+
+## Stability
+
+The JSON shapes above are the stable contract for scripting; fields may be added, never
+removed or renamed without a major version bump of the CLI.
