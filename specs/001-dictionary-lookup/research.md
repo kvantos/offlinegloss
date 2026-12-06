@@ -61,8 +61,11 @@ alternative spellings), `form` (inflected form → lemma) and `pinyin`. Keys are
 NFC → lowercase → strip combining acute/grave (Russian stress) → ё→е. Pinyin keys: NFD,
 strip tone diacritics and tone digits, remove spaces/apostrophes, `ü`/`u:`→`v`.
 Query processing: normalize the query the same way; if it is Latin-script, also compute a
-pinyin key. Ranking: exact headword (raw) > normalized headword/variant > form → lemma >
-pinyin > prefix; within a rank, dictionary order, then shorter headword, then entry id.
+pinyin key. Ranking: exact headword (raw) > normalized headword > variant > form → lemma >
+pinyin > prefix (prefix tier only when no higher tier matched); within a rank, dictionary order,
+then shorter headword, then entry id. Not found: shorten the normalized query one character at a
+time (minimum 1 Han character or 2 other characters) until a prefix query returns headwords;
+return up to 10 of them as suggestions.
 Prefix range query: `key >= p AND key < p_next` (p with last char incremented).
 
 **Rationale**: covers FR-002/003 and acceptance scenarios 1.1–1.6 with plain index lookups.

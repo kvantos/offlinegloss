@@ -41,8 +41,10 @@ a clear "not found" message with suggestions.
    `圖書館`, **Then** the same entry as for `图书馆` is shown.
 5. **Given** a Russian dictionary is installed, **When** the user looks up `ёлка`, `елка` or
    `ЁЛКА`, **Then** the same entry is shown; likewise `кни́га` (with a stress mark) finds `книга`.
-6. **Given** no dictionary contains the word, **When** the user looks it up, **Then** a "not
-   found" message is shown along with up to 10 nearest headwords (by prefix).
+6. **Given** no dictionary contains the word or any headword starting with it, **When** the user
+   looks it up, **Then** a "not found" message is shown along with up to 10 nearest headwords
+   (headwords starting with the longest leading part of the query that has any match).
+   Example: `библиотекарша` (not in dictionaries) → suggests `библиотека`, `библиотекарь`, ….
 7. **Given** the user wants machine-readable output, **When** they request JSON output, **Then**
    the same results are printed as JSON with a stable structure.
 
@@ -149,7 +151,10 @@ history and verify that favorites survive clearing.
 - **FR-001**: The system MUST look up words in Chinese, English and Russian using only locally
   stored data, with no network access.
 - **FR-002**: Lookup MUST match, in this priority order: exact headword, normalized headword,
-  inflected form → base form, pinyin (with or without tones/spaces), prefix.
+  variant (traditional/simplified or alternative spelling), inflected form → base form, pinyin
+  (with or without tones/spaces), prefix. Prefix matches (headwords starting with the query) are
+  returned only when no higher-priority match exists; if there are none either, the result is
+  "not found" with suggestions (scenario 6).
 - **FR-003**: Normalization MUST ignore letter case, Russian stress marks, the ё/е distinction,
   Unicode composition differences, and MUST treat simplified and traditional Chinese forms of the
   same entry as equivalent.
@@ -172,8 +177,9 @@ history and verify that favorites survive clearing.
 - **FR-011**: The system MUST import StarDict dictionaries (`.ifo`, `.idx`, `.dict`/`.dict.dz`,
   optional `.syn`) into the local dictionary store, converting markup to readable text.
 - **FR-012**: The license and attribution of every installed dictionary MUST be viewable.
-- **FR-013**: The system MUST record lookups in a local history (word, language, time, count),
-  with list, search, delete-one and clear-all operations, and an on/off setting.
+- **FR-013**: The system MUST record successful lookups (at least one result) in a local history
+  (word, language, time, count), with list, search, delete-one and clear-all operations, and an
+  on/off setting. Lookups that found nothing are not recorded.
 - **FR-014**: Users MUST be able to mark/unmark entries as favorites and list favorites;
   favorites MUST survive clearing history.
 - **FR-015**: All user data (settings, history, favorites, dictionaries) MUST be stored in the
@@ -220,8 +226,9 @@ history and verify that favorites survive clearing.
 - The interface for this feature is the command-line tool; the GUI comes in feature 004 and will
   reuse the same behavior.
 - The curated catalog is published together with the project's releases; its initial sources
-  are CC-CEDICT (zh↔en), Wiktionary-derived extracts (en, ru, zh, including inflected forms) and
-  OpenRussian (ru↔en), subject to license checks during planning.
+  are CC-CEDICT (zh→en) and Wiktionary-derived extracts from the English, Russian and Chinese
+  Wiktionaries (including inflected forms). OpenRussian and BKRS are deferred (see research.md
+  R1); zh↔ru coverage in v1 is therefore limited to what Wiktionary provides.
 - Inflected-form matching relies on form lists provided by the dictionary data (no rule-based
   morphology engine); words missing from those lists fall back to prefix matching.
 - Only StarDict import is in scope; DSL (ABBYY Lingvo) and MDict are later features.

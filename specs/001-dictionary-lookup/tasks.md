@@ -52,20 +52,22 @@ independently.
 - [ ] T009 [P] Unit tests for normalization in `crates/core/src/normalize.rs`: case, NFC vs NFD input, stress marks removed (`кни́га`→`книга`), `ё`→`е`, pinyin keys (`tú shū guǎn`, `tu2 shu1 guan3`, `TuShuGuan`, `lü4`/`lu:4`/`lv4` → `tushuguan`/`lv`) (research.md R3)
 - [ ] T010 [P] Round-trip tests for `.ogdict` in `crates/core/tests/ogdict.rs`: write a dictionary with structured/html/text bodies and all key kinds, reopen, read meta and entries; validation rejects unknown `format_version`, missing required meta, `entry_count` mismatch, bad `id` (data-model.md Meta.format_version, Meta.id, Meta.entry_count, Meta.license/attribution/source_url required for `origin = catalog`)
 - [ ] T011 [P] Tests for `user.db` open/migrate in `crates/core/tests/userdb.rs`: fresh DB gets `schema_version`, tables `dictionaries`, `history`, `favorites`; reopening is idempotent; two connections in parallel (WAL + busy timeout) both succeed
+- [ ] T012 [P] Activation tests in `crates/core/tests/activate.rs`: valid tmp file is renamed and registered; invalid file → tmp deleted, nothing registered; expected-id mismatch rejected; existing Dictionaries.id without replace → `Conflict`; replace keeps Dictionaries.enabled and Dictionaries.position; cancellation before rename leaves no tmp and no row (data-model.md §5)
 
 ### Implementation
 
-- [ ] T012 [P] Implement `CoreError` (thiserror; variants for Io, Sqlite, InvalidData{path, reason}, Integrity, NotFound, Conflict, NotWritable{path}) in `crates/core/src/error.rs`, with a `code()` returning the JSON error codes from contracts/cli.md (`data`, `integrity`, `conflict`, …)
-- [ ] T013 [P] Implement `Lang` (`Zh`, `En`, `Ru`, serde lowercase) and `detect_script()` in `crates/core/src/lang.rs`
-- [ ] T014 [P] Implement `normalize_key()` and `pinyin_key()` in `crates/core/src/normalize.rs` using `unicode-normalization` (research.md R3)
-- [ ] T015 [P] Implement data/config path resolution in `crates/core/src/paths.rs`: `--data-dir` > `OFFLINEGLOSS_DATA_DIR` > `config.toml data_dir` > `directories::ProjectDirs::from("", "", "offlinegloss")`; create dirs (`dictionaries/`, `dictionaries/.partial/`); clear `NotWritable` error naming the path (research.md R8, spec edge case)
-- [ ] T016 [P] Implement `Settings` load/save for `config.toml` in `crates/core/src/settings.rs` (data-model.md §3: `data_dir`, `catalog_url`, `history.enabled` default true, `output.color` ∈ auto|always|never); missing file = defaults
-- [ ] T017 Implement domain types in `crates/core/src/dict/mod.rs`: `Entry`, `EntryBody` (serde-tagged `format`: `structured` with `senses`/`notes`, `html`/`text` with `content`), `Sense`, `Example`, `MatchKind` (tagged `kind`: exact|normalized|variant|form{form,tags}|pinyin|prefix), `EntryHit`, `LookupQuery`, `LookupResult` — JSON must match contracts/cli.md `lookup --json` exactly (data-model.md §6, Entries.body_format)
-- [ ] T018 Implement `.ogdict` writer and reader in `crates/core/src/dict/ogdict.rs`: schema from data-model.md §1 (Meta.*, Entries.*, Keys.*), `Keys.kind` values 0–3, bulk insert in one transaction, `CREATE INDEX keys_key ON keys(key, kind)` after insert, `VACUUM`; reader opens read-only; `validate()` per data-model.md §1 "Validation" (format_version, required meta, Meta.id pattern `[a-z0-9-]{2,64}`, Meta.entry_count = `COUNT(*)`, `PRAGMA quick_check`)
-- [ ] T019 Implement `user.db` open + migrations in `crates/core/src/userdata/db.rs`: WAL, `busy_timeout` 5 s, `schema_version` table, migration 1 creates `dictionaries` (data-model.md Dictionaries.id PK, Dictionaries.enabled default 1, Dictionaries.position unique), `history` (History.query_key PK, History.count ≥ 1 CHECK), `favorites` (UNIQUE on Favorites.query/lang/dict_id/headword)
-- [ ] T020 Implement basic registry in `crates/core/src/dict/registry.rs`: `register(file)` (validates file, appends at next Dictionaries.position), `list()` in position order with name/langs/license read from each file's meta, `open_enabled()`; prune rows whose file is missing and report them (data-model.md §2 Dictionaries)
-- [ ] T021 Add fixture builders behind feature `test-util` in `crates/core/src/test_util.rs`: `fixture_zh_en()` (图书馆/圖書館 with pinyin, 书, 图书), `fixture_ru_en()` (книга with forms книгами/книгу, ёлка, сталь and стать sharing form `стали`), `fixture_en()`; each writes an `.ogdict` into a temp data dir and registers it
-- [ ] T022 Implement CLI output plumbing in `crates/cli/src/output.rs`: human vs `--json` printing, color policy (`--color`, `NO_COLOR`, TTY detection), JSON error document `{"error":{"code","message"}}`, exit-code mapping 0/1/2/3/4/5 from contracts/cli.md; wire data dir + settings loading in `crates/cli/src/main.rs`
+- [ ] T013 [P] Implement `CoreError` (thiserror; variants for Io, Sqlite, InvalidData{path, reason}, Integrity, NotFound, Conflict, NotWritable{path}) in `crates/core/src/error.rs`, with a `code()` returning the JSON error codes from contracts/cli.md (`data`, `integrity`, `conflict`, …)
+- [ ] T014 [P] Implement `Lang` (`Zh`, `En`, `Ru`, serde lowercase) and `detect_script()` in `crates/core/src/lang.rs`
+- [ ] T015 [P] Implement `normalize_key()` and `pinyin_key()` in `crates/core/src/normalize.rs` using `unicode-normalization` (research.md R3)
+- [ ] T016 [P] Implement data/config path resolution in `crates/core/src/paths.rs`: `--data-dir` > `OFFLINEGLOSS_DATA_DIR` > `config.toml data_dir` > `directories::ProjectDirs::from("", "", "offlinegloss")`; create dirs (`dictionaries/`, `dictionaries/.partial/`); delete stale `.partial/*.tmp` on open (keep resumable `*.part`); clear `NotWritable` error naming the path (research.md R8, spec edge case)
+- [ ] T017 [P] Implement `Settings` load/save for `config.toml` in `crates/core/src/settings.rs` (data-model.md §3: `data_dir`, `catalog_url`, `history.enabled` default true, `output.color` ∈ auto|always|never); missing file = defaults
+- [ ] T018 Implement domain types in `crates/core/src/dict/mod.rs`: `Entry`, `EntryBody` (serde-tagged `format`: `structured` with `senses`/`notes`, `html`/`text` with `content`), `Sense`, `Example`, `MatchKind` (tagged `kind`: exact|normalized|variant|form{form,tags}|pinyin|prefix), `EntryHit`, `LookupQuery`, `LookupResult` — JSON must match contracts/cli.md `lookup --json` exactly (data-model.md §6, Entries.body_format)
+- [ ] T019 Implement `.ogdict` writer and reader in `crates/core/src/dict/ogdict.rs`: schema from data-model.md §1 — meta keys Meta.format_version, Meta.id, Meta.name (non-empty), Meta.version, Meta.source_langs, Meta.target_langs, Meta.origin (`catalog`|`stardict`), Meta.license, Meta.attribution, Meta.source_url (all three required when Meta.origin = `catalog`), Meta.entry_count, Meta.built_at; columns Entries.id, Entries.headword (NOT NULL), Entries.variants (JSON array), Entries.pron, Entries.pos, Entries.body_format, Entries.body (NOT NULL); Keys.key, Keys.kind (values 0–3), Keys.entry_id (→ Entries.id), Keys.form, Keys.form_tags; bulk insert in one transaction, `CREATE INDEX keys_key ON keys(key, kind)` after insert, `VACUUM`; reader opens read-only; `validate()` per data-model.md §1 "Validation" (Meta.format_version known, required meta present incl. Meta.name non-empty and catalog license fields, Meta.id pattern `[a-z0-9-]{2,64}`, Meta.entry_count = `COUNT(*)`, `PRAGMA quick_check`)
+- [ ] T020 Implement `user.db` open + migrations in `crates/core/src/userdata/db.rs`: WAL, `busy_timeout` 5 s, `schema_version` table, migration 1 creates (data-model.md §2) `dictionaries` (Dictionaries.id PK, Dictionaries.file NOT NULL, Dictionaries.origin NOT NULL, Dictionaries.version NOT NULL, Dictionaries.enabled default 1, Dictionaries.position NOT NULL unique, Dictionaries.installed_at NOT NULL RFC 3339), `history` (History.query_key PK, History.query NOT NULL, History.lang NOT NULL, History.first_at/History.last_at NOT NULL, History.count NOT NULL CHECK ≥ 1), `favorites` (Favorites.id PK, Favorites.query NOT NULL, Favorites.lang NOT NULL, Favorites.dict_id NULL, Favorites.headword NULL, Favorites.added_at NOT NULL, UNIQUE(Favorites.query, Favorites.lang, Favorites.dict_id, Favorites.headword))
+- [ ] T021 Implement basic registry in `crates/core/src/dict/registry.rs`: `register(file)` (validates file, writes Dictionaries.file/Dictionaries.origin/Dictionaries.version from meta and Dictionaries.installed_at = now, appends at next Dictionaries.position), `list()` in position order with name/langs/license read from each file's meta, `open_enabled()`; prune rows whose file is missing and report them (data-model.md §2 Dictionaries)
+- [ ] T022 Implement shared activation in `crates/core/src/dict/activate.rs`: `activate(tmp_path, expected_id: Option<&str>, replace: bool, cancel)` → `ogdict::validate` → Meta.id equals expected id → conflict check on Dictionaries.id → atomic rename to `dictionaries/<id>.ogdict` → register or update the row preserving Dictionaries.enabled and Dictionaries.position; deletes the tmp file on every error or cancellation (data-model.md §5); used by install (US2) and StarDict import (US3)
+- [ ] T023 Add fixture builders behind feature `test-util` in `crates/core/src/test_util.rs`: `fixture_zh_en()` (图书馆/圖書館 with pinyin, 书, 图书), `fixture_ru_en()` (книга with forms книгами/книгу, ёлка, сталь and стать sharing form `стали`), `fixture_en()`; each writes an `.ogdict` into a temp data dir and registers it
+- [ ] T024 Implement CLI output plumbing in `crates/cli/src/output.rs`: human vs `--json` printing, color policy (`--color`, `NO_COLOR`, TTY detection), JSON error document `{"error":{"code","message"}}`, exit-code mapping 0/1/2/3/4/5 from contracts/cli.md; wire data dir + settings loading in `crates/cli/src/main.rs`
 
 **Checkpoint**: `cargo test --workspace` green; fixtures can be created and registered
 
@@ -79,16 +81,16 @@ independently.
 
 ### Tests for User Story 1 ⚠️
 
-- [ ] T023 [P] [US1] Lookup/ranking tests in `crates/core/tests/lookup.rs` using `test-util` fixtures: one test per acceptance scenario 1.1–1.6, plus `стали` → both lemmas, ranking order exact > normalized > variant > form > pinyin > prefix, dictionary order respected, `--lang` override, limit (spec FR-002..FR-005)
-- [ ] T024 [P] [US1] Suggest tests in `crates/core/tests/lookup.rs`: prefix range query returns ≤ N headwords (kinds headword/variant/pinyin only), Cyrillic and Han prefixes, empty result
-- [ ] T025 [P] [US1] CLI tests in `crates/cli/tests/lookup.rs` (`assert_cmd` + `insta`): human and `--json` snapshots for `lookup книгами`, `lookup tushuguan`, `suggest кни`; not-found exits 1 with suggestions; empty query exits 2; `--json` matches contracts/cli.md shape
+- [ ] T025 [P] [US1] Lookup/ranking tests in `crates/core/tests/lookup.rs` using `test-util` fixtures: one test per acceptance scenario 1.1–1.6, plus `стали` → both lemmas, ranking order exact > normalized > variant > form > pinyin > prefix, prefix hits only when no higher tier matched, not-found suggestions via query shortening (`библиотекарша` → `библиотека`…), dictionary order respected, `--lang` override, limit (spec FR-002..FR-005)
+- [ ] T026 [P] [US1] Suggest tests in `crates/core/tests/lookup.rs`: prefix range query returns ≤ N headwords (kinds headword/variant/pinyin only), Cyrillic and Han prefixes, empty result
+- [ ] T027 [P] [US1] CLI tests in `crates/cli/tests/lookup.rs` (`assert_cmd` + `insta`): human and `--json` snapshots for `lookup книгами`, `lookup tushuguan`, `suggest кни`; not-found exits 1 with suggestions; empty query exits 2; `--json` matches contracts/cli.md shape
 
 ### Implementation for User Story 1
 
-- [ ] T026 [US1] Implement multi-dictionary lookup in `crates/core/src/dict/lookup.rs`: detect language (T013), compute normalized and pinyin keys, query `keys` per enabled dictionary (Keys.key/Keys.kind, data-model.md), map kinds to `MatchKind` (Keys.form/Keys.form_tags → `Form`), rank per research.md R3, dedupe same entry, fill `suggestions` (≤ 10 by prefix) when no hits
-- [ ] T027 [US1] Implement `suggest()` in `crates/core/src/dict/lookup.rs` using the `key >= p AND key < p_next` range (research.md R3)
-- [ ] T028 [P] [US1] Implement terminal rendering for structured bodies in `crates/core/src/dict/render.rs`: headword, pron, pos, numbered senses, indented examples `text — translation`, notes
-- [ ] T029 [US1] Implement `lookup` and `suggest` commands in `crates/cli/src/cmd/lookup.rs`: options `--lang`, `--limit` (default 20 / 10), `--dict` filter; header line `книгами → книга (instrumental plural)` for form matches; groups per dictionary with `── <name> ──` rule; exit 1 on no hits (contracts/cli.md "Lookup")
+- [ ] T028 [US1] Implement multi-dictionary lookup in `crates/core/src/dict/lookup.rs`: detect language (T014), compute normalized and pinyin keys, query `keys` per enabled dictionary (Keys.key/Keys.kind, data-model.md), map kinds to `MatchKind` (Keys.form/Keys.form_tags → `Form`), rank per research.md R3, dedupe same entry; prefix tier only when no higher tier matched; when nothing matched, fill `suggestions` (≤ 10) by shortening the query per research.md R3
+- [ ] T029 [US1] Implement `suggest()` in `crates/core/src/dict/lookup.rs` using the `key >= p AND key < p_next` range (research.md R3)
+- [ ] T030 [P] [US1] Implement terminal rendering for structured bodies in `crates/core/src/dict/render.rs`: headword, pron, pos, numbered senses, indented examples `text — translation`, notes
+- [ ] T031 [US1] Implement `lookup` and `suggest` commands in `crates/cli/src/cmd/lookup.rs`: options `--lang`, `--limit` (default 20 / 10), `--dict` filter; header line `книгами → книга (instrumental plural)` for form matches; groups per dictionary with `── <name> ──` rule; exit 1 on no hits (contracts/cli.md "Lookup")
 
 **Checkpoint**: US1 complete — lookup works offline against fixture dictionaries (MVP)
 
@@ -102,25 +104,25 @@ independently.
 
 ### Tests for User Story 2 ⚠️
 
-- [ ] T030 [P] [US2] Catalog tests in `crates/core/tests/catalog.rs`: parse valid catalog; reject items violating contracts/catalog.schema.json (CatalogItem.id pattern, CatalogItem.sha256 64 hex, CatalogItem.url must be `https://`, non-empty source/target langs); status computation `not_installed|partial|installed|update_available` against registry and `.partial/` (data-model.md §4)
-- [ ] T031 [P] [US2] Install pipeline tests (local files only) in `crates/core/tests/install.rs`: sha256 mismatch → `.part` deleted, `Integrity` error, nothing registered; corrupt zstd → temp deleted; Meta.id ≠ CatalogItem.id → rejected; update keeps Dictionaries.enabled and Dictionaries.position and swaps atomically; disk-full simulated via unwritable dir leaves no partial dictionary (data-model.md §5 "Catalog install / update")
-- [ ] T032 [P] [US2] Registry management tests in `crates/core/tests/registry.rs`: disable excludes from lookup; enable restores; move renumbers Dictionaries.position without gaps/duplicates; remove deletes file and row
-- [ ] T033 [P] [US2] Download tests in `crates/remote/tests/download.rs` with an in-process axum + `tower-http` `ServeDir` server: full download; resume from existing `.part` sends `Range` and appends (server 206); server ignoring Range (200) restarts cleanly; cancellation keeps `.part`; connection refused → network error; `install_rejects_checksum_mismatch` end-to-end
-- [ ] T034 [P] [US2] CLI tests in `crates/cli/tests/dict.rs`: `dict catalog` (live, then cached with `offline: true` when the server is down), `dict install` (progress on stderr, `--json` result doc, exit 3 offline, exit 4 integrity), `dict list|info|enable|disable|move|remove`, `dict update` — using the local server from T033 via `catalog_url` in config
+- [ ] T032 [P] [US2] Catalog tests in `crates/core/tests/catalog.rs`: parse valid catalog; reject items violating contracts/catalog.schema.json (CatalogItem.id pattern, CatalogItem.sha256 64 hex, CatalogItem.url must be `https://`, non-empty source/target langs); status computation `not_installed|partial|installed|update_available` against registry and `.partial/` (data-model.md §4)
+- [ ] T033 [P] [US2] Install pipeline tests (local files only) in `crates/core/tests/install.rs`: sha256 mismatch → `.part` deleted, `Integrity` error, nothing registered; corrupt zstd → temp deleted; Meta.id ≠ CatalogItem.id → rejected; update keeps Dictionaries.enabled and Dictionaries.position and swaps atomically; disk-full simulated via unwritable dir leaves no partial dictionary (data-model.md §5 "Catalog install / update")
+- [ ] T034 [P] [US2] Registry management tests in `crates/core/tests/registry.rs`: disable excludes from lookup; enable restores; move renumbers Dictionaries.position without gaps/duplicates; remove deletes file and row
+- [ ] T035 [P] [US2] Download tests in `crates/remote/tests/download.rs` with an in-process axum + `tower-http` `ServeDir` server: full download; resume from existing `.part` sends `Range` and appends (server 206); server ignoring Range (200) restarts cleanly; cancellation keeps `.part`; connection refused → network error; `install_rejects_checksum_mismatch` end-to-end
+- [ ] T036 [P] [US2] CLI tests in `crates/cli/tests/dict.rs`: `dict catalog` (live, then cached with `offline: true` when the server is down), `dict install` (progress on stderr, `--json` result doc, exit 3 offline, exit 4 integrity), `dict list|info|enable|disable|move|remove`, `dict update` — using the local server from T035 via `catalog_url` in config
 
 ### Implementation for User Story 2
 
-- [ ] T035 [P] [US2] Implement catalog model, validation, cache (`catalog.cache.json` with `fetched_at`) and status computation in `crates/core/src/dict/catalog.rs` (data-model.md §4, CatalogItem.* per contracts/catalog.schema.json)
-- [ ] T036 [US2] Implement install/update pipeline on local files in `crates/core/src/dict/install.rs`: verify sha256 of `.part` → decompress with `ruzstd` to `.partial/<id>.ogdict.tmp` → `ogdict::validate` + Meta.id equals CatalogItem.id → atomic rename to `dictionaries/<id>.ogdict` → register or update row preserving Dictionaries.enabled/position; temp cleanup on every error path (data-model.md §5)
-- [ ] T037 [US2] Extend `crates/core/src/dict/registry.rs` with `set_enabled`, `move_to(position)`, `remove` (delete file + row), `info(id)` (meta incl. license, attribution, source_url — FR-012)
-- [ ] T038 [US2] Implement resumable download in `crates/remote/src/download.rs`: async `download(url, part_path, progress_cb, cancel)` with `Range: bytes=<len>-`, handles 206/200/416, streams to file with periodic flush, `CancellationToken` support, typed errors (Network, Http(status), Io)
-- [ ] T039 [US2] Implement `fetch_catalog(url)` in `crates/remote/src/catalog_fetch.rs`: GET with timeout, parse via core catalog, write cache; on network failure return cached catalog flagged `offline`
-- [ ] T040 [US2] Implement `dict catalog|install|update|list|info|enable|disable|move|remove` in `crates/cli/src/cmd/dict.rs`: tokio runtime, `indicatif` progress on stderr (show "resumed"), Ctrl-C → cancel token (keep `.part`), `--yes`/TTY confirmation for remove, JSON outputs per contracts/cli.md "Dictionaries"
-- [ ] T041 [P] [US2] Pin upstream sources in `tools/dictbuild/sources.toml`: CC-CEDICT release URL + sha256; wiktextract/kaikki JSONL snapshot URLs + sha256 for en/ru/zh Wiktionary extracts; per-output catalog id, name, langs, license, attribution, source_url (research.md R1, R7)
-- [ ] T042 [P] [US2] Implement CC-CEDICT converter in `tools/dictbuild/src/cedict.rs`: parse `trad simp [pinyin] /gloss/…/`, headword = simplified, Entries.variants = [traditional] when different, Entries.pron = diacritic pinyin, keys kind 0/1/3 (data-model.md Keys.kind), structured senses
-- [ ] T043 [US2] Implement wiktextract JSONL converter in `tools/dictbuild/src/wiktextract.rs`: stream line by line; per target catalog id filter by `lang_code`; map `word`, `pos` (normalized list, data-model.md Entries.pos), `senses[].glosses`/`examples`, `sounds` (IPA / pinyin / stressed form) → Entries.pron; `forms[]` → keys kind 2 with Keys.form and Keys.form_tags (skip table headers/romanizations); Chinese entries: trad/simp variants + pinyin keys; deterministic insertion order (sorted by headword, then source order)
-- [ ] T044 [US2] Implement `dictbuild build` and `publish` in `tools/dictbuild/src/{main,publish}.rs`: download pinned sources (verify sha256), build each `.ogdict` with Meta.built_at = source date, compress with `zstd` level 19, compute sha256/sizes, write `catalog.json` valid against contracts/catalog.schema.json; skip directions with < 1,000 entries (research.md R1)
-- [ ] T045 [US2] Set the default `catalog_url` (GitHub release `dicts-latest/catalog.json`) in `crates/core/src/settings.rs` and document the release procedure in `tools/dictbuild/README.md`
+- [ ] T037 [P] [US2] Implement catalog model, validation, cache (`catalog.cache.json` with `fetched_at`) and status computation in `crates/core/src/dict/catalog.rs` (data-model.md §4; validate per contracts/catalog.schema.json: CatalogItem.id pattern, CatalogItem.name non-empty, CatalogItem.version, CatalogItem.source_langs/CatalogItem.target_langs non-empty ⊆ zh/en/ru, CatalogItem.entries ≥ 1, CatalogItem.download_size/CatalogItem.installed_size ≥ 1, CatalogItem.sha256 64 lowercase hex, CatalogItem.url `https://`, CatalogItem.license, CatalogItem.attribution, CatalogItem.source_url required)
+- [ ] T038 [US2] Implement install/update pipeline on local files in `crates/core/src/dict/install.rs`: verify sha256 of `.part` → decompress with `ruzstd` to `.partial/<id>.ogdict.tmp` → `activate(tmp, Some(CatalogItem.id), replace = true, cancel)` from `crates/core/src/dict/activate.rs`; decompression checks the cancel token between chunks; temp cleanup on every error/cancel path (data-model.md §5)
+- [ ] T039 [US2] Extend `crates/core/src/dict/registry.rs` with `set_enabled`, `move_to(position)`, `remove` (delete file + row), `info(id)` (meta incl. license, attribution, source_url — FR-012)
+- [ ] T040 [US2] Implement resumable download in `crates/remote/src/download.rs`: async `download(url, part_path, progress_cb, cancel)` with `Range: bytes=<len>-`, handles 206/200/416, streams to file with periodic flush, `CancellationToken` support, typed errors (Network, Http(status), Io)
+- [ ] T041 [US2] Implement `fetch_catalog(url)` in `crates/remote/src/catalog_fetch.rs`: GET with timeout, parse via core catalog, write cache; on network failure return cached catalog flagged `offline`
+- [ ] T042 [US2] Implement `dict catalog|install|update|list|info|enable|disable|move|remove` in `crates/cli/src/cmd/dict.rs`: tokio runtime, `indicatif` progress on stderr (show "resumed"), Ctrl-C → cancel token (keep `.part`), `--yes`/TTY confirmation for remove, JSON outputs per contracts/cli.md "Dictionaries"
+- [ ] T043 [P] [US2] Pin upstream sources in `tools/dictbuild/sources.toml`: CC-CEDICT release URL + sha256; wiktextract/kaikki JSONL snapshot URLs + sha256 for en/ru/zh Wiktionary extracts; per-output catalog id, name, langs, license, attribution, source_url (research.md R1, R7)
+- [ ] T044 [P] [US2] Implement CC-CEDICT converter in `tools/dictbuild/src/cedict.rs`: parse `trad simp [pinyin] /gloss/…/`, Entries.headword = simplified form, Entries.variants = [traditional] when different, Entries.pron = diacritic pinyin, keys kind 0/1/3 (data-model.md Keys.kind), structured senses
+- [ ] T045 [US2] Implement wiktextract JSONL converter in `tools/dictbuild/src/wiktextract.rs`: stream line by line; per target catalog id filter by `lang_code`; map `word`, `pos` (normalized list, data-model.md Entries.pos), `senses[].glosses`/`examples`, `sounds` (IPA / pinyin / stressed form) → Entries.pron; `forms[]` → keys kind 2 with Keys.form and Keys.form_tags (skip table headers/romanizations); Chinese entries: trad/simp variants + pinyin keys; deterministic insertion order (sorted by headword, then source order)
+- [ ] T046 [US2] Implement `dictbuild build` and `publish` in `tools/dictbuild/src/{main,publish}.rs`: download pinned sources (verify sha256), build each `.ogdict` with Meta.origin = `catalog`, Meta.name, Meta.version = source date, Meta.source_langs/Meta.target_langs, Meta.license/Meta.attribution/Meta.source_url from `sources.toml`, Meta.built_at = source date; compress with `zstd` level 19, compute sha256/sizes, write `catalog.json` valid against contracts/catalog.schema.json; skip directions with < 1,000 entries (research.md R1); `build --check-reproducible` builds each dictionary twice into separate dirs and fails if the sha256 values differ (FR-017)
+- [ ] T047 [US2] Set the default `catalog_url` (GitHub release `dicts-latest/catalog.json`) in `crates/core/src/settings.rs` and document the release procedure in `tools/dictbuild/README.md`
 
 **Checkpoint**: US1 + US2 work independently; real catalog can be built and published
 
@@ -134,16 +136,16 @@ independently.
 
 ### Tests for User Story 3 ⚠️
 
-- [ ] T046 [P] [US3] StarDict fixture writer in `crates/core/src/test_util.rs` (`test-util`): writes `.ifo` (2.4.2 and 3.0.0 with `idxoffsetbits=64`), `.idx`, `.dict` or dictzip-compatible `.dict.dz`, optional `.syn`, with and without `sametypesequence`, HTML (`h`) and plain (`m`) articles
-- [ ] T047 [P] [US3] Parser/import tests in `crates/core/tests/stardict.rs`: all fixture variants import with correct word count and synonyms as keys (kind 1); unsupported types are skipped and counted; missing `.idx` / truncated `.dict` → error naming the file, nothing registered; id slug from `bookname`, `--id` override (data-model.md Meta.id pattern, Meta.origin = `stardict`, Entries.body_format html|text)
-- [ ] T048 [P] [US3] CLI tests in `crates/cli/tests/import.rs`: import then lookup shows HTML rendered as plain text; duplicate import without TTY exits 5; `--replace` replaces
+- [ ] T048 [P] [US3] StarDict fixture writer in `crates/core/src/test_util.rs` (`test-util`): writes `.ifo` (2.4.2 and 3.0.0 with `idxoffsetbits=64`), `.idx`, `.dict` or dictzip-compatible `.dict.dz`, optional `.syn`, with and without `sametypesequence`, HTML (`h`) and plain (`m`) articles
+- [ ] T049 [P] [US3] Parser/import tests in `crates/core/tests/stardict.rs`: all fixture variants import with correct word count and synonyms as keys (kind 1); unsupported types are skipped and counted; missing `.idx` / truncated `.dict` → error naming the file, nothing registered; unwritable data dir → error, no tmp left; id slug from `bookname`, `--id` override (data-model.md Meta.id pattern, Meta.origin = `stardict`, Entries.body_format html|text)
+- [ ] T050 [P] [US3] CLI tests in `crates/cli/tests/import.rs`: import then lookup shows HTML rendered as plain text; duplicate import without TTY exits 5; `--replace` replaces
 
 ### Implementation for User Story 3
 
-- [ ] T049 [US3] Implement StarDict parser in `crates/core/src/dict/stardict.rs`: `.ifo` key=value parsing (version, bookname, wordcount, synwordcount, idxfilesize, idxoffsetbits, sametypesequence), `.idx` records (NUL-terminated word + u32/u64 BE offset + u32 BE size), `.syn` (word + u32 index), `.dict.dz` via `flate2` full decompression, article type handling per research.md R5
-- [ ] T050 [US3] Implement import pipeline in `crates/core/src/dict/stardict.rs` + reuse activation from `crates/core/src/dict/install.rs`: write `.partial/<id>.ogdict.tmp` (Meta.version = `imported-<date>`, Meta.source_langs/target_langs = `und` unless given), validate, conflict check on Dictionaries.id, atomic activate, cleanup on failure (data-model.md §5 "StarDict import")
-- [ ] T051 [P] [US3] Extend `crates/core/src/dict/render.rs` with `html` → plain text via `html2text` (keep line breaks) and `text` passthrough
-- [ ] T052 [US3] Implement `dict import <PATH.ifo> [--id] [--replace]` in `crates/cli/src/cmd/dict.rs`: TTY confirmation prompt, exit 5 in non-interactive conflict, summary `imported <name>: N entries (M skipped)`
+- [ ] T051 [US3] Implement StarDict parser in `crates/core/src/dict/stardict.rs`: `.ifo` key=value parsing (version, bookname, wordcount, synwordcount, idxfilesize, idxoffsetbits, sametypesequence), `.idx` records (NUL-terminated word + u32/u64 BE offset + u32 BE size), `.syn` (word + u32 index), `.dict.dz` via `flate2` full decompression, article type handling per research.md R5
+- [ ] T052 [US3] Implement import pipeline in `crates/core/src/dict/stardict.rs`: write `.partial/<id>.ogdict.tmp` (Meta.origin = `stardict`, Meta.name = `bookname`, Meta.version = `imported-<date>`, Meta.source_langs/Meta.target_langs = `und` unless given), checking the cancel token between articles, then `activate(tmp, None, replace, cancel)` from `crates/core/src/dict/activate.rs` (data-model.md §5 "StarDict import")
+- [ ] T053 [P] [US3] Extend `crates/core/src/dict/render.rs` with `html` → plain text via `html2text` (keep line breaks) and `text` passthrough
+- [ ] T054 [US3] Implement `dict import <PATH.ifo> [--id] [--replace]` in `crates/cli/src/cmd/dict.rs`: TTY confirmation prompt, exit 5 in non-interactive conflict, Ctrl-C → cancel token (tmp removed), summary `imported <name>: N entries (M skipped)`
 
 **Checkpoint**: US1–US3 work independently
 
@@ -157,17 +159,17 @@ independently.
 
 ### Tests for User Story 4 ⚠️
 
-- [ ] T053 [P] [US4] History tests in `crates/core/tests/history.rs`: record dedups on History.query_key (normalized query + lang), increments History.count, updates History.last_at, keeps History.first_at; list newest first; search substring; delete one; clear all (data-model.md §2 History)
-- [ ] T054 [P] [US4] Favorites tests in `crates/core/tests/favorites.rs`: add/remove/list; uniqueness on (Favorites.query, Favorites.lang, Favorites.dict_id, Favorites.headword); survive history clear; `dict_installed = false` when the dictionary was removed (data-model.md §2 Favorites)
-- [ ] T055 [P] [US4] CLI tests in `crates/cli/tests/history.rs`: quickstart.md §6 sequence end-to-end; `--no-history` and `config set history.enabled false` record nothing; JSON shapes per contracts/cli.md
+- [ ] T055 [P] [US4] History tests in `crates/core/tests/history.rs`: record dedups on History.query_key (normalized query + lang), increments History.count, updates History.last_at, keeps History.first_at; list newest first; search substring; delete one; clear all; two processes recording the same query concurrently end with History.count = 2 (data-model.md §2 History)
+- [ ] T056 [P] [US4] Favorites tests in `crates/core/tests/favorites.rs`: add/remove/list; uniqueness on (Favorites.query, Favorites.lang, Favorites.dict_id, Favorites.headword); survive history clear; `dict_installed = false` when the dictionary was removed (data-model.md §2 Favorites)
+- [ ] T057 [P] [US4] CLI tests in `crates/cli/tests/history.rs`: quickstart.md §6 sequence end-to-end; `--no-history` and `config set history.enabled false` record nothing; JSON shapes per contracts/cli.md
 
 ### Implementation for User Story 4
 
-- [ ] T056 [P] [US4] Implement history store in `crates/core/src/userdata/history.rs` (record, list(search, limit), delete(query, lang), clear) per data-model.md §2 History.*
-- [ ] T057 [P] [US4] Implement favorites store in `crates/core/src/userdata/favorites.rs` (add, remove, list with `dict_installed` flag) per data-model.md §2 Favorites.*
-- [ ] T058 [US4] Record successful lookups in `crates/cli/src/cmd/lookup.rs` unless `--no-history` or Settings `history.enabled = false` (only when ≥ 1 hit)
-- [ ] T059 [US4] Implement `history list|delete|clear` in `crates/cli/src/cmd/history.rs` and `fav add|remove|list` in `crates/cli/src/cmd/fav.rs` (contracts/cli.md "History & favorites"; `clear` asks unless `--yes`)
-- [ ] T060 [US4] Implement `config get|set` for known keys (`history.enabled`, `catalog_url`, `output.color`, `data_dir`) with validation in `crates/cli/src/cmd/config.rs`
+- [ ] T058 [P] [US4] Implement history store in `crates/core/src/userdata/history.rs` (record, list(search, limit), delete(query, lang), clear): upsert on History.query_key, set History.query/History.lang, keep History.first_at, update History.last_at, increment History.count (data-model.md §2)
+- [ ] T059 [P] [US4] Implement favorites store in `crates/core/src/userdata/favorites.rs` (add, remove, list with `dict_installed` flag) storing Favorites.query, Favorites.lang, optional Favorites.dict_id + Favorites.headword, Favorites.added_at (data-model.md §2)
+- [ ] T060 [US4] Record successful lookups in `crates/cli/src/cmd/lookup.rs` unless `--no-history` or Settings `history.enabled = false` (only when ≥ 1 hit)
+- [ ] T061 [US4] Implement `history list|delete|clear` in `crates/cli/src/cmd/history.rs` and `fav add|remove|list` in `crates/cli/src/cmd/fav.rs` (contracts/cli.md "History & favorites"; `clear` asks unless `--yes`)
+- [ ] T062 [US4] Implement `config get|set` for known keys (`history.enabled`, `catalog_url`, `output.color`, `data_dir`) with validation in `crates/cli/src/cmd/config.rs`
 
 **Checkpoint**: All four stories complete and independently testable
 
@@ -175,14 +177,15 @@ independently.
 
 ## Phase 7: Polish & Cross-Cutting Concerns
 
-- [ ] T061 [P] Add quality sets `tools/dictbuild/data/ru_forms_100.tsv` (form → expected lemma, common nouns/verbs/adjectives across cases/tenses) and `tools/dictbuild/data/zh_pinyin_100.tsv` (toneless pinyin → expected word)
-- [ ] T062 Implement `dictbuild verify` in `tools/dictbuild/src/verify.rs`: runs core lookup over installed real dictionaries; asserts SC-002 (≥ 95/100 correct lemma) and SC-003 (≥ 90/100 in top 5); prints failures
-- [ ] T063 Implement `dictbuild bench` in `tools/dictbuild/src/bench.rs`: cold first lookup and p95 over 1,000 mixed queries with all catalog dicts installed; checks SC-001 (< 1 s, < 100 ms)
-- [ ] T064 [P] Write `README.md`: what OfflineGloss is, privacy statement, install/build, 3-command quickstart (SC-006), data licenses and attribution, known zh↔ru coverage gap (research.md R1)
-- [ ] T065 [P] Add `docs/cli.md` user reference generated from/consistent with contracts/cli.md
-- [ ] T066 Offline verification test in `crates/cli/tests/offline.rs`: with `catalog_url` pointing at a closed port, all non-network commands succeed and network commands exit 3 (SC-004)
-- [ ] T067 Run full quickstart.md validation (§1–§6 locally; §7 with real data) and record results in `specs/001-dictionary-lookup/checklists/validation.md`
-- [ ] T068 Update `docs/roadmap.md` status for 001 to "Done" after the PR is merged
+- [ ] T063 [P] Add quality sets `tools/dictbuild/data/ru_forms_100.tsv` (form → expected lemma, common nouns/verbs/adjectives across cases/tenses) and `tools/dictbuild/data/zh_pinyin_100.tsv` (toneless pinyin → expected word)
+- [ ] T064 Implement `dictbuild verify` in `tools/dictbuild/src/verify.rs`: runs core lookup over installed real dictionaries; asserts SC-002 (≥ 95/100 correct lemma) and SC-003 (≥ 90/100 in top 5); prints failures
+- [ ] T065 Implement `dictbuild bench` in `tools/dictbuild/src/bench.rs`: cold first lookup and p95 over 1,000 mixed queries with all catalog dicts installed; checks SC-001 (< 1 s, < 100 ms)
+- [ ] T066 Build and publish the first dictionary release: run `dictbuild build --all --check-reproducible` and `dictbuild verify`, upload assets + `catalog.json` to GitHub release `dicts-YYYYMMDD` and `dicts-latest`, then on a clean machine/data dir confirm `offlinegloss dict install cc-cedict && offlinegloss lookup 图书馆` (SC-006)
+- [ ] T067 [P] Write `README.md`: what OfflineGloss is, privacy statement, install/build, 3-command quickstart (SC-006), data licenses and attribution, known zh↔ru coverage gap (research.md R1)
+- [ ] T068 [P] Add `docs/cli.md` user reference generated from/consistent with contracts/cli.md
+- [ ] T069 Offline verification test in `crates/cli/tests/offline.rs`: with `catalog_url` pointing at a closed port, all non-network commands succeed and network commands exit 3 (SC-004)
+- [ ] T070 Run full quickstart.md validation (§1–§6 locally; §7 with real data) and record results in `specs/001-dictionary-lookup/checklists/validation.md`
+- [ ] T071 Update `docs/roadmap.md` status for 001 to "Done" after the PR is merged
 
 ---
 
@@ -194,9 +197,9 @@ independently.
 - **Foundational (Phase 2)**: depends on Setup — blocks all stories
 - **US1 (Phase 3)**: depends on Foundational only
 - **US2 (Phase 4)**: depends on Foundational; uses US1 lookup only in its CLI tests (enable/disable effect)
-- **US3 (Phase 5)**: depends on Foundational and T036 activation helper from US2 (or implement activation first if US3 is done before US2)
-- **US4 (Phase 6)**: depends on Foundational and the US1 `lookup` command (T029) for recording
-- **Polish (Phase 7)**: T062–T063 need US1 + US2 (real data); docs after all stories
+- **US3 (Phase 5)**: depends on Foundational only (shared activation helper is in Phase 2)
+- **US4 (Phase 6)**: depends on Foundational and the US1 `lookup` command (T031) for recording
+- **Polish (Phase 7)**: verify/bench/publish need US1 + US2 (real data); docs after all stories
 
 ### Within Each Story
 
@@ -205,10 +208,10 @@ Tests first (must fail) → core logic → remote (US2) → CLI commands → che
 ### Parallel Opportunities
 
 - Phase 1: T002–T006 in parallel after T001
-- Phase 2: tests T008–T011 in parallel; T012–T016 in parallel; T017→T018→T020/T021 sequential; T019 parallel with T017/T018
-- US1: T023–T025 in parallel; T028 parallel with T026/T027
-- US2: T030–T034 in parallel; T035, T041, T042 in parallel; dictbuild (T041–T044) parallel with T036–T040
-- US3/US4: tests in parallel; T056/T057 in parallel
+- Phase 2: tests T008–T012 in parallel; T013–T017 in parallel; T018→T019→T021→T022/T023 sequential; T020 parallel with T018/T019
+- US1: T025–T027 in parallel; T030 parallel with T028/T029
+- US2: T032–T036 in parallel; T037, T043, T044 in parallel; dictbuild (T043–T046) parallel with T038–T042
+- US3/US4: tests in parallel; T058/T059 in parallel
 - After Phase 2, US1 and US2 core work can proceed in parallel (different files)
 
 ## Parallel Example: User Story 2

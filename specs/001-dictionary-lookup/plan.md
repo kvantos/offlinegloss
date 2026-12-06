@@ -98,7 +98,8 @@ crates/core/                  # offlinegloss-core
 │   │   ├── ogdict.rs         # .ogdict reader + writer + validation
 │   │   ├── lookup.rs         # multi-dictionary query + ranking + suggest
 │   │   ├── registry.rs       # installed dictionaries (enable/order/remove)
-│   │   ├── install.rs        # verify sha256 → decompress → validate → activate (local files only)
+│   │   ├── activate.rs       # shared: validate tmp .ogdict → atomic rename → register (install + import)
+│   │   ├── install.rs        # verify sha256 → decompress → activate (local files only)
 │   │   ├── catalog.rs        # Catalog types, parse, cache, status computation
 │   │   ├── stardict.rs       # StarDict parser → ogdict writer (R5)
 │   │   └── render.rs         # html/text → terminal text
@@ -106,14 +107,19 @@ crates/core/                  # offlinegloss-core
 │       ├── db.rs             # user.db open (WAL, busy_timeout), migrations
 │       ├── history.rs
 │       └── favorites.rs
-└── tests/fixtures/           # tiny generated dictionaries (writer helpers, no third-party data)
+│   └── test_util.rs          # feature `test-util`: fixture .ogdict/StarDict writers (no third-party data)
+└── tests/                    # integration tests: ogdict, userdb, lookup, catalog, install, registry,
+                              #   stardict, history, favorites
 
 crates/remote/                # offlinegloss-remote (network only)
 └── src/{lib.rs, download.rs, catalog_fetch.rs}   # Range resume, progress callback, cancel
 
 crates/cli/                   # binary `offlinegloss`
 ├── src/{main.rs, output.rs, cmd/{lookup.rs, dict.rs, history.rs, fav.rs, config.rs}}
+│                             # tests/: lookup, dict, import, history, offline
 └── tests/                    # assert_cmd + insta snapshots; local HTTP server tests
+
+docs/cli.md                   # user-facing CLI reference
 
 tools/dictbuild/              # not shipped; builds catalog + verify + bench
 ├── sources.toml              # pinned upstream URLs + sha256

@@ -63,7 +63,10 @@ Human output example:
 ```
 `matched.kind` ∈ `exact | normalized | variant | form | pinyin | prefix`.
 `body.format` ∈ `structured | html | text`; for `html`/`text` the field is `"content": "…"`.
-Not found: exit 1, `hits: []`, `suggestions: ["книгами…"]` (≤ 10 headwords by prefix).
+Prefix hits (`matched.kind = "prefix"`) appear only when no higher-priority match exists.
+Not found (no hits at any tier): exit 1, `hits: []`, and `suggestions` holds ≤ 10 headwords that
+start with the longest leading part of the query having any match, e.g. `lookup библиотекарша` →
+`"suggestions": ["библиотека", "библиотекарь", "библиотечный"]`.
 
 `suggest --json`: `{"prefix":"кни","suggestions":["книга","книжка","книжный"]}`.
 
