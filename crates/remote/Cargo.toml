@@ -1,0 +1,15 @@
+[package]
+name = "offlinegloss-remote"
+description = "OfflineGloss network I/O: dictionary/model downloads, server client"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# Dependencies (offlinegloss-core, reqwest, tokio) are added with the download
+# and catalog-fetch code in feature 001 US2 (tasks T040, T041).
+[dependencies]
+
+[lints]
+workspace = true

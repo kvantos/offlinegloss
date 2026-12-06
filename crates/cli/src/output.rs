@@ -1,0 +1,129 @@
+//! Human vs JSON output, colors, error documents and exit codes
+//! (specs/001-dictionary-lookup/contracts/cli.md).
+
+use std::io::IsTerminal;
+
+use offlinegloss_core::CoreError;
+use offlinegloss_core::settings::ColorMode;
+use owo_colors::OwoColorize;
+use serde::Serialize;
+
+/// Exit codes from the CLI contract.
+pub mod exit {
+    pub const OK: u8 = 0;
+    pub const NOT_FOUND: u8 = 1;
+    pub const USAGE: u8 = 2;
+    pub const NETWORK: u8 = 3;
+    pub const DATA: u8 = 4;
+    pub const CONFLICT: u8 = 5;
+    pub const CANCELLED: u8 = 130;
+}
+
+#[derive(Debug)]
+pub enum CliError {
+    Core(CoreError),
+    Usage(String),
+}
+
+impl From<CoreError> for CliError {
+    fn from(e: CoreError) -> Self {
+        CliError::Core(e)
+    }
+}
+
+impl CliError {
+    pub fn code(&self) -> &'static str {
+        match self {
+            CliError::Core(e) => e.code(),
+            CliError::Usage(_) => "usage",
+        }
+    }
+
+    pub fn exit_code(&self) -> u8 {
+        match self.code() {
+            "not_found" => exit::NOT_FOUND,
+            "usage" => exit::USAGE,
+            "network" => exit::NETWORK,
+            "conflict" => exit::CONFLICT,
+            "cancelled" => exit::CANCELLED,
+            _ => exit::DATA,
+        }
+    }
+
+    pub fn message(&self) -> String {
+        match self {
+            CliError::Core(e) => e.to_string(),
+            CliError::Usage(m) => m.clone(),
+        }
+    }
+}
+
+pub type CliResult<T = u8> = Result<T, CliError>;
+
+#[derive(Debug, Clone, Copy)]
+pub struct Output {
+    pub json: bool,
+    pub color: bool,
+}
+
+impl Output {
+    /// Color: explicit flag > config > auto (stdout is a terminal and `NO_COLOR` unset).
+    /// JSON output is never colored.
+    pub fn new(json: bool, flag: Option<ColorMode>, configured: ColorMode) -> Self {
+        let mode = flag.unwrap_or(configured);
+        let color = !json
+            && match mode {
+                ColorMode::Always => true,
+                ColorMode::Never => false,
+                ColorMode::Auto => {
+                    std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty())
+                        && std::io::stdout().is_terminal()
+                }
+            };
+        Self { json, color }
+    }
+
+    pub fn print_json<T: Serialize>(&self, value: &T) {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(value).expect("output types are serializable")
+        );
+    }
+
+    /// Prints an error: JSON document on stdout with `--json`, otherwise to stderr.
+    pub fn error(&self, e: &CliError) {
+        if self.json {
+            self.print_json(&serde_json::json!({
+                "error": { "code": e.code(), "message": e.message() }
+            }));
+        } else if self.color {
+            eprintln!("{} {}", "error:".red().bold(), e.message());
+        } else {
+            eprintln!("error: {}", e.message());
+        }
+    }
+
+    pub fn bold(&self, s: &str) -> String {
+        if self.color {
+            s.bold().to_string()
+        } else {
+            s.to_owned()
+        }
+    }
+
+    pub fn dim(&self, s: &str) -> String {
+        if self.color {
+            s.dimmed().to_string()
+        } else {
+            s.to_owned()
+        }
+    }
+
+    pub fn accent(&self, s: &str) -> String {
+        if self.color {
+            s.cyan().to_string()
+        } else {
+            s.to_owned()
+        }
+    }
+}

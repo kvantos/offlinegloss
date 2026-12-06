@@ -44,7 +44,8 @@ a clear "not found" message with suggestions.
 6. **Given** no dictionary contains the word or any headword starting with it, **When** the user
    looks it up, **Then** a "not found" message is shown along with up to 10 nearest headwords
    (headwords starting with the longest leading part of the query that has any match).
-   Example: `библиотекарша` (not in dictionaries) → suggests `библиотека`, `библиотекарь`, ….
+   Examples: `библиотекарша` (not in dictionaries) → suggests `библиотекарь`; the typo `книгв`
+   → suggests `книга`.
 7. **Given** the user wants machine-readable output, **When** they request JSON output, **Then**
    the same results are printed as JSON with a stable structure.
 

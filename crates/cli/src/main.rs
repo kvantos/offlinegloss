@@ -1,0 +1,108 @@
+//! `offlinegloss` — offline dictionary and translator for Chinese, English and Russian.
+
+mod cmd;
+mod output;
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use clap::{Parser, Subcommand, ValueEnum};
+use offlinegloss_core::paths::{self, Paths};
+use offlinegloss_core::settings::{ColorMode, Settings};
+
+use cmd::Ctx;
+use output::{CliResult, Output};
+
+#[derive(Debug, Parser)]
+#[command(
+    name = "offlinegloss",
+    version,
+    about = "Offline dictionary and translator for Chinese, English and Russian"
+)]
+struct Cli {
+    /// Data directory (default: platform data dir; env OFFLINEGLOSS_DATA_DIR)
+    #[arg(long, global = true, value_name = "PATH")]
+    data_dir: Option<PathBuf>,
+    /// Machine-readable JSON output on stdout
+    #[arg(long, global = true)]
+    json: bool,
+    /// Do not record this invocation in the lookup history
+    #[arg(long, global = true)]
+    no_history: bool,
+    /// Colorize human-readable output
+    #[arg(long, global = true, value_enum, value_name = "WHEN")]
+    color: Option<ColorArg>,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum ColorArg {
+    Auto,
+    Always,
+    Never,
+}
+
+impl From<ColorArg> for ColorMode {
+    fn from(c: ColorArg) -> Self {
+        match c {
+            ColorArg::Auto => ColorMode::Auto,
+            ColorArg::Always => ColorMode::Always,
+            ColorArg::Never => ColorMode::Never,
+        }
+    }
+}
+
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Look up a word in all enabled dictionaries
+    Lookup(cmd::lookup::LookupArgs),
+    /// List headwords starting with a prefix
+    Suggest(cmd::lookup::SuggestArgs),
+    /// Install and manage dictionaries
+    Dict(cmd::NotYet),
+    /// Show or clear the lookup history
+    History(cmd::NotYet),
+    /// Manage favorites
+    Fav(cmd::NotYet),
+    /// Read or change settings
+    Config(cmd::NotYet),
+    #[cfg(feature = "dev-fixtures")]
+    #[command(hide = true)]
+    Dev(cmd::dev::DevArgs),
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    let mut out = Output::new(cli.json, cli.color.map(Into::into), ColorMode::Auto);
+    match run(&cli, &mut out) {
+        Ok(code) => ExitCode::from(code),
+        Err(e) => {
+            out.error(&e);
+            ExitCode::from(e.exit_code())
+        }
+    }
+}
+
+fn run(cli: &Cli, out: &mut Output) -> CliResult {
+    let settings = Settings::load(&paths::config_file()?)?;
+    *out = Output::new(cli.json, cli.color.map(Into::into), settings.output.color);
+    let paths = Paths::resolve(cli.data_dir.as_deref(), settings.data_dir.as_deref())?;
+    paths.ensure()?;
+    let ctx = Ctx {
+        out: *out,
+        paths,
+        settings,
+        no_history: cli.no_history,
+    };
+    match &cli.command {
+        Command::Lookup(a) => cmd::lookup::run_lookup(&ctx, a),
+        Command::Suggest(a) => cmd::lookup::run_suggest(&ctx, a),
+        Command::Dict(_) => cmd::not_yet("dict", "user story 2"),
+        Command::History(_) => cmd::not_yet("history", "user story 4"),
+        Command::Fav(_) => cmd::not_yet("fav", "user story 4"),
+        Command::Config(_) => cmd::not_yet("config", "user story 4"),
+        #[cfg(feature = "dev-fixtures")]
+        Command::Dev(a) => cmd::dev::run(&ctx, a),
+    }
+}

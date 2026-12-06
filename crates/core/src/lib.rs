@@ -1,0 +1,17 @@
+//! OfflineGloss core: domain types, dictionaries, lookup, user data and settings.
+//!
+//! This crate has no UI, HTTP or inference dependencies (constitution principle II).
+
+pub mod cancel;
+pub mod dict;
+pub mod error;
+pub mod lang;
+pub mod normalize;
+pub mod paths;
+pub mod settings;
+pub mod userdata;
+
+#[cfg(feature = "test-util")]
+pub mod test_util;
+
+pub use error::{CoreError, Result};

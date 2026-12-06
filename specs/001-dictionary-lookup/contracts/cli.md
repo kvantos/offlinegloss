@@ -9,6 +9,9 @@ Global options (all commands):
 | `--no-history` | do not record this invocation in history |
 | `--color auto\|always\|never` | human output coloring (`NO_COLOR` respected) |
 
+Environment: `OFFLINEGLOSS_DATA_DIR` (data directory), `OFFLINEGLOSS_CONFIG` (path of
+`config.toml`, default: platform config dir), `NO_COLOR`.
+
 Human output goes to stdout; diagnostics/progress go to stderr. With `--json`, errors are also
 JSON on stdout: `{"error":{"code":"…","message":"…"}}`.
 
@@ -22,6 +25,7 @@ JSON on stdout: `{"error":{"code":"…","message":"…"}}`.
 | 3 | network unavailable / download failed | `network` |
 | 4 | data error (corrupt file, checksum mismatch, invalid StarDict, not writable) | `data`, `integrity` |
 | 5 | refused (e.g. import id exists without `--replace` in non-interactive mode) | `conflict` |
+| 130 | cancelled (Ctrl-C) | `cancelled` |
 
 ## Lookup
 
@@ -66,7 +70,7 @@ Human output example:
 Prefix hits (`matched.kind = "prefix"`) appear only when no higher-priority match exists.
 Not found (no hits at any tier): exit 1, `hits: []`, and `suggestions` holds ≤ 10 headwords that
 start with the longest leading part of the query having any match, e.g. `lookup библиотекарша` →
-`"suggestions": ["библиотека", "библиотекарь", "библиотечный"]`.
+`"suggestions": ["библиотекарь"]`, `lookup книгв` → `"suggestions": ["книга"]`.
 
 `suggest --json`: `{"prefix":"кни","suggestions":["книга","книжка","книжный"]}`.
 

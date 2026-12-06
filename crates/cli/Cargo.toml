@@ -1,0 +1,34 @@
+[package]
+name = "offlinegloss-cli"
+description = "OfflineGloss command-line client"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "offlinegloss"
+path = "src/main.rs"
+
+[features]
+# Hidden `dev install-fixtures` command for manual testing without real dictionaries.
+dev-fixtures = ["offlinegloss-core/test-util"]
+
+[dependencies]
+offlinegloss-core.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+owo-colors.workspace = true
+
+[dev-dependencies]
+offlinegloss-core = { workspace = true, features = ["test-util"] }
+assert_cmd.workspace = true
+insta.workspace = true
+predicates.workspace = true
+tempfile.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

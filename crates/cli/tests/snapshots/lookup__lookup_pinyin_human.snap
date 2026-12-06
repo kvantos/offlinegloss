@@ -1,0 +1,7 @@
+---
+source: crates/cli/tests/lookup.rs
+expression: out
+---
+── Test Chinese–English ──────────────────────
+图书馆 (圖書館)  tú shū guǎn  noun
+  1. library

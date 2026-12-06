@@ -89,6 +89,7 @@ crates/core/                  # offlinegloss-core
 ├── src/
 │   ├── lib.rs
 │   ├── error.rs              # CoreError (thiserror)
+│   ├── cancel.rs             # CancelFlag (no async runtime in core)
 │   ├── lang.rs               # Lang, script detection (R4)
 │   ├── normalize.rs          # key + pinyin normalization (R3)
 │   ├── paths.rs              # data/config dirs, overrides (R8)

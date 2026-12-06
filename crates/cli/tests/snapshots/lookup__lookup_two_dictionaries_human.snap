@@ -1,0 +1,10 @@
+---
+source: crates/cli/tests/lookup.rs
+expression: out
+---
+── Test Chinese–English ──────────────────────
+谈 (談)  tán  verb
+  1. to talk; to chat
+── Test English ──────────────────────────────
+tan  adj
+  1. Of a light brown colour.

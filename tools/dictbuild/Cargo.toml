@@ -1,0 +1,15 @@
+[package]
+name = "dictbuild"
+description = "Builds, verifies and benchmarks the curated OfflineGloss dictionary catalog (not shipped)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+clap.workspace = true
+anyhow.workspace = true
+
+[lints]
+workspace = true
