@@ -86,6 +86,21 @@ fn quickstart_sequence() {
 }
 
 #[test]
+fn pinyin_lookups_are_recorded_as_chinese() {
+    let t = TestData::with_fixtures();
+    run(&t, &["lookup", "tushuguan"]);
+    run(&t, &["lookup", "library"]);
+    let v = json(&t, &["history", "list"]);
+    let langs: Vec<(&str, &str)> = v["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| (i["query"].as_str().unwrap(), i["lang"].as_str().unwrap()))
+        .collect();
+    assert_eq!(langs, [("library", "en"), ("tushuguan", "zh")]);
+}
+
+#[test]
 fn not_found_and_no_history_flag_record_nothing() {
     let t = TestData::with_fixtures();
     assert_eq!(run(&t, &["lookup", "qqqqzz"]).0, 1);

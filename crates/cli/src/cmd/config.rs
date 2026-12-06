@@ -97,7 +97,7 @@ pub fn run(ctx: &Ctx, args: &ConfigArgs) -> CliResult {
             if ctx.out.json {
                 ctx.out.print_json(&json!({ "key": key, "value": v }));
             } else {
-                println!(
+                crate::outln!(
                     "{}",
                     v.as_str().map_or_else(|| v.to_string(), str::to_owned)
                 );
@@ -117,7 +117,7 @@ pub fn run(ctx: &Ctx, args: &ConfigArgs) -> CliResult {
                 };
                 ctx.out.print_json(&json!({ "key": key, "value": v }));
             } else {
-                println!("Set {key} in {}.", file.display());
+                crate::outln!("Set {key} in {}.", file.display());
             }
         }
     }

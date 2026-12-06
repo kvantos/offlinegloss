@@ -69,7 +69,7 @@ Human output example:
 `body.format` ∈ `structured | html | text`; for `html`/`text` the field is `"content": "…"`.
 Prefix hits (`matched.kind = "prefix"`) appear only when no higher-priority match exists.
 Not found (no hits at any tier): exit 1, `hits: []`, and `suggestions` holds ≤ 10 headwords that
-start with the longest leading part of the query having any match, e.g. `lookup библиотекарша` →
+start with the longest leading part of the query having any match, e.g. `lookup библиотекарьь` →
 `"suggestions": ["библиотекарь"]`, `lookup книгв` → `"suggestions": ["книга"]`.
 
 `suggest --json`: `{"prefix":"кни","suggestions":["книга","книжка","книжный"]}`.

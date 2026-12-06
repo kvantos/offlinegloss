@@ -9,26 +9,26 @@ min_entries = 1000
 [sources.cedict]
 format = "cedict"
 url = "https://www.mdbg.net/chinese/export/cedict/cedict_1_0_ts_utf-8_mdbg.txt.gz"
-sha256 = ""
-date = ""
-
-[sources.wikt-en-russian]
-format = "wiktextract"
-url = "https://kaikki.org/dictionary/Russian/kaikki.org-dictionary-Russian.jsonl.gz"
-sha256 = ""
-date = ""
+sha256 = "464fc64fbd78ce9f8b0278451ff009530f64a88a9171f533921c5f48473dd77b"
+date = "2026-12-06"
 
 [sources.wikt-en-chinese]
 format = "wiktextract"
 url = "https://kaikki.org/dictionary/Chinese/kaikki.org-dictionary-Chinese.jsonl.gz"
-sha256 = ""
-date = ""
+sha256 = "9663c01322014cea417fbe4812cc073ca2d6a6998946edb244bf4f26853819c9"
+date = "2026-12-06"
 
 [sources.wikt-en-english]
 format = "wiktextract"
 url = "https://kaikki.org/dictionary/English/kaikki.org-dictionary-English.jsonl.gz"
 sha256 = ""
 date = ""
+
+[sources.wikt-en-russian]
+format = "wiktextract"
+url = "https://kaikki.org/dictionary/Russian/kaikki.org-dictionary-Russian.jsonl.gz"
+sha256 = "86a781a5685d614efd439e326eed0bf0ad9cda9f67b854f8b6c93212c5345b3e"
+date = "2026-12-06"
 
 [sources.wikt-ru]
 format = "wiktextract"

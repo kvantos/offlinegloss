@@ -59,12 +59,12 @@ pub fn print_table<const N: usize>(ctx: &Ctx, header: [&str; N], rows: &[[String
         }
         s
     };
-    println!(
+    crate::outln!(
         "{}",
         ctx.out
             .dim(&line(header.iter().map(|h| h.to_string()).collect()))
     );
     for r in rows {
-        println!("{}", line(r.to_vec()));
+        crate::outln!("{}", line(r.to_vec()));
     }
 }

@@ -80,7 +80,11 @@ offlinegloss config set history.enabled false && offlinegloss lookup дом && o
 ## 7. Quality & performance (before publishing a catalog; not in CI)
 
 ```sh
-cargo run -p dictbuild -- build --all            # reproducible: compare sha256 with catalog
-cargo run -p dictbuild -- verify                 # SC-002 ≥ 95/100 ru forms, SC-003 ≥ 90/100 pinyin top-5
-cargo run -p dictbuild -- bench                  # SC-001: p95 < 100 ms warm, first < 1 s
+cargo run --release -p dictbuild -- pin                            # record current upstream sha256
+cargo run --release -p dictbuild -- build --check-reproducible     # all dictionaries, built twice
+# install them (dict install from the release, or a local catalog — see tools/dictbuild/README.md)
+cargo run --release -p dictbuild -- verify   # SC-002 ≥ 95/100 ru forms, SC-003 ≥ 90/100 pinyin top-5
+cargo run --release -p dictbuild -- bench    # SC-001: p95 < 100 ms warm, first < 1 s
 ```
+`verify`/`bench` use the app's data directory; pass `--data-dir` for another one. Results of the
+last run: [checklists/validation.md](checklists/validation.md).

@@ -51,6 +51,9 @@ struct RawSense {
 #[derive(Debug, Deserialize)]
 struct RawExample {
     text: Option<String>,
+    /// `example` or `quotation`; relation notes ("Holonym: …") have none.
+    #[serde(rename = "type")]
+    kind: Option<String>,
     translation: Option<String>,
     english: Option<String>,
 }
@@ -77,6 +80,11 @@ const SKIP_FORM_TAGS: &[&str] = &[
     "Bopomofo",
     "transliteration",
 ];
+
+/// At most this many examples per sense: entries stay readable in a terminal.
+const MAX_EXAMPLES: usize = 3;
+/// Literary quotations longer than this are left out.
+const MAX_QUOTATION_CHARS: usize = 300;
 
 /// Sense tags that are wiktextract bookkeeping, not useful to readers.
 const DROP_SENSE_TAGS: &[&str] = &["no-gloss", "form-of", "alt-of"];
@@ -135,6 +143,15 @@ fn convert_record(r: Record, lang_code: &str) -> Option<Converted> {
                 examples: s
                     .examples
                     .iter()
+                    .filter(|e| match e.kind.as_deref() {
+                        Some("example") => true,
+                        Some("quotation") => e
+                            .text
+                            .as_deref()
+                            .is_some_and(|t| t.chars().count() <= MAX_QUOTATION_CHARS),
+                        _ => false,
+                    })
+                    .take(MAX_EXAMPLES)
                     .filter_map(|e| {
                         let text = e.text.as_deref()?.trim();
                         (!text.is_empty()).then(|| Example {
@@ -279,7 +296,8 @@ mod tests {
                 ],
                 "sounds": [{"ipa": "[ˈknʲiɡə]"}],
                 "senses": [{"glosses": ["book"], "examples": [
-                    {"text": "Я читаю книгу.", "english": "I am reading a book."}]}]
+                    {"text": "Я читаю книгу.", "english": "I am reading a book.", "type": "example"},
+                    {"text": "Holonym: библиоте́ка"}]}]
             }),
             "ru",
         )
@@ -384,5 +402,26 @@ mod tests {
         })
         .unwrap();
         assert_eq!((n, bad), (1, 1));
+    }
+
+    #[test]
+    fn examples_are_limited() {
+        let long = "x".repeat(400);
+        let (e, _) = conv(
+            json!({"word": "w", "lang_code": "en", "pos": "noun", "senses": [{"glosses": ["g"], "examples": [
+                {"text": long, "type": "quotation"},
+                {"text": "short quote", "type": "quotation"},
+                {"text": "a", "type": "example"},
+                {"text": "b", "type": "example"},
+                {"text": "c", "type": "example"}
+            ]}]}),
+            "en",
+        )
+        .unwrap();
+        let EntryBody::Structured { senses, .. } = e.body else {
+            panic!()
+        };
+        let texts: Vec<&str> = senses[0].examples.iter().map(|x| x.text.as_str()).collect();
+        assert_eq!(texts, ["short quote", "a", "b"]);
     }
 }

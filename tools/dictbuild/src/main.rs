@@ -61,9 +61,29 @@ enum Cmd {
         dist: PathBuf,
     },
     /// Check lookup quality against tools/dictbuild/data/*.tsv (SC-002, SC-003)
-    Verify,
-    /// Measure lookup latency (SC-001)
-    Bench,
+    Verify {
+        /// OfflineGloss data directory with the dictionaries installed
+        /// (default: the app's data directory)
+        #[arg(long)]
+        data_dir: Option<PathBuf>,
+    },
+    /// Measure lookup latency over the installed dictionaries (SC-001)
+    Bench {
+        #[arg(long)]
+        data_dir: Option<PathBuf>,
+    },
+}
+
+/// The app's data directory (`--data-dir`, env, config file, or platform default).
+fn app_paths(data_dir: Option<PathBuf>) -> anyhow::Result<offlinegloss_core::paths::Paths> {
+    let settings =
+        offlinegloss_core::settings::Settings::load(&offlinegloss_core::paths::config_file()?)?;
+    let paths = offlinegloss_core::paths::Paths::resolve(
+        data_dir.as_deref(),
+        settings.data_dir.as_deref(),
+    )?;
+    paths.ensure()?;
+    Ok(paths)
 }
 
 fn main() -> anyhow::Result<()> {
@@ -106,10 +126,27 @@ fn main() -> anyhow::Result<()> {
             );
             Ok(())
         }
-        Cmd::Verify | Cmd::Bench => {
-            bail!(
-                "not implemented yet (feature 001 Polish phase, see specs/001-dictionary-lookup/tasks.md)"
-            )
+        Cmd::Verify { data_dir } => {
+            let paths = app_paths(data_dir)?;
+            let db = offlinegloss_core::userdata::db::UserDb::open(&paths.user_db())?;
+            let dicts = offlinegloss_core::dict::registry::open_enabled(&db, &paths, &[])?;
+            if dicts.is_empty() {
+                bail!(
+                    "no dictionaries installed in {}",
+                    paths.data_dir().display()
+                );
+            }
+            if !verify::verify(&dicts)? {
+                std::process::exit(1);
+            }
+            Ok(())
+        }
+        Cmd::Bench { data_dir } => {
+            let paths = app_paths(data_dir)?;
+            if !bench::report(&bench::bench(&paths)?) {
+                std::process::exit(1);
+            }
+            Ok(())
         }
     }
 }

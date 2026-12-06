@@ -60,9 +60,15 @@ pub fn run_lookup(ctx: &Ctx, args: &LookupArgs) -> CliResult {
     };
     let result = lookup::lookup(&dicts, &query)?;
     if !result.hits.is_empty() && !ctx.no_history && ctx.settings.history.enabled {
+        // Latin text that matched by pinyin is a Chinese word typed in pinyin.
+        let by_pinyin = matches!(result.hits[0].matched, MatchKind::Pinyin);
         let lang = args
             .lang
-            .or(result.detected_lang)
+            .or(if by_pinyin {
+                Some(Lang::Zh)
+            } else {
+                result.detected_lang
+            })
             .map_or("und", |l| l.as_str());
         // History is a convenience: a failure to record must not fail the lookup.
         if let Err(e) = history::record(&db, &args.query, lang) {
@@ -84,9 +90,9 @@ pub fn run_lookup(ctx: &Ctx, args: &LookupArgs) -> CliResult {
 fn print_result(ctx: &Ctx, r: &LookupResult) {
     let out = &ctx.out;
     if r.hits.is_empty() {
-        println!("Not found: {}", out.bold(&r.query));
+        crate::outln!("Not found: {}", out.bold(&r.query));
         if !r.suggestions.is_empty() {
-            println!("Did you mean: {}", r.suggestions.join(", "));
+            crate::outln!("Did you mean: {}", r.suggestions.join(", "));
         }
         return;
     }
@@ -100,7 +106,7 @@ fn print_result(ctx: &Ctx, r: &LookupResult) {
                 None => format!("{form} → {}", out.bold(&h.entry.headword)),
             };
             if !shown.contains(&line) {
-                println!("{line}");
+                crate::outln!("{line}");
                 shown.push(line);
             }
         }
@@ -111,13 +117,13 @@ fn print_result(ctx: &Ctx, r: &LookupResult) {
         if current != Some(h.dict_id.as_str()) {
             let title = format!("── {} ", h.dict_name);
             let pad = RULE_WIDTH.saturating_sub(title.chars().count()).max(3);
-            println!("{}", out.dim(&format!("{title}{}", "─".repeat(pad))));
+            crate::outln!("{}", out.dim(&format!("{title}{}", "─".repeat(pad))));
             current = Some(&h.dict_id);
         }
         let text = entry_to_text(&h.entry);
         let (head, body) = text.split_once('\n').unwrap_or((&text, ""));
-        println!("{}", out.accent(head));
-        print!("{body}");
+        crate::outln!("{}", out.accent(head));
+        crate::out!("{body}");
     }
 }
 
@@ -135,7 +141,7 @@ pub fn run_suggest(ctx: &Ctx, args: &SuggestArgs) -> CliResult {
         }));
     } else {
         for w in &words {
-            println!("{w}");
+            crate::outln!("{w}");
         }
     }
     Ok(exit::OK)

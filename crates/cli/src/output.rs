@@ -97,7 +97,7 @@ impl Output {
     }
 
     pub fn print_json<T: Serialize>(&self, value: &T) {
-        println!(
+        crate::outln!(
             "{}",
             serde_json::to_string_pretty(value).expect("output types are serializable")
         );
@@ -139,4 +139,31 @@ impl Output {
             s.to_owned()
         }
     }
+}
+
+/// Writes to stdout. When the reader has gone away (`offlinegloss … | head`),
+/// exits quietly instead of panicking like `println!` does.
+pub fn write_stdout(args: std::fmt::Arguments<'_>) {
+    use std::io::Write;
+    let mut out = std::io::stdout().lock();
+    if let Err(e) = out.write_fmt(args).and_then(|()| out.flush()) {
+        if e.kind() == std::io::ErrorKind::BrokenPipe {
+            std::process::exit(0);
+        }
+        eprintln!("error: cannot write to stdout: {e}");
+        std::process::exit(1);
+    }
+}
+
+/// `println!` that tolerates a closed stdout; see [`write_stdout`].
+#[macro_export]
+macro_rules! outln {
+    () => { $crate::output::write_stdout(format_args!("\n")) };
+    ($($arg:tt)*) => { $crate::output::write_stdout(format_args!("{}\n", format_args!($($arg)*))) };
+}
+
+/// `print!` that tolerates a closed stdout; see [`write_stdout`].
+#[macro_export]
+macro_rules! out {
+    ($($arg:tt)*) => { $crate::output::write_stdout(format_args!($($arg)*)) };
 }

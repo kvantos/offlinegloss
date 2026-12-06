@@ -433,7 +433,7 @@ fn list(ctx: &Ctx) -> CliResult {
         return Ok(exit::OK);
     }
     if listing.dictionaries.is_empty() {
-        println!("No dictionaries installed. See `offlinegloss dict catalog`.");
+        crate::outln!("No dictionaries installed. See `offlinegloss dict catalog`.");
         return Ok(exit::OK);
     }
     let rows: Vec<[String; 6]> = listing
@@ -491,7 +491,7 @@ fn info(ctx: &Ctx, id: &str) -> CliResult {
         ("source", m.source_url.clone().unwrap_or(none)),
     ];
     for (k, v) in lines {
-        println!("{:<12} {v}", ctx.out.bold(&format!("{k}:")));
+        crate::outln!("{:<12} {v}", ctx.out.bold(&format!("{k}:")));
     }
     Ok(exit::OK)
 }
@@ -507,7 +507,7 @@ fn report_one(ctx: &Ctx, id: &str, message: &str) -> CliResult {
         let d = registry::get(&ctx.db()?, &ctx.paths, id)?;
         ctx.out.print_json(&item_json(&d));
     } else {
-        println!("{message}");
+        crate::outln!("{message}");
     }
     Ok(exit::OK)
 }
@@ -566,9 +566,12 @@ fn import(ctx: &Ctx, path: &Path, id: Option<String>, mut replace: bool) -> CliR
             "synonyms": report.synonyms,
         }));
     } else {
-        println!(
+        crate::outln!(
             "Imported {}: {} entries ({} skipped) as '{}'.",
-            report.meta.name, report.imported, report.skipped, report.meta.id
+            report.meta.name,
+            report.imported,
+            report.skipped,
+            report.meta.id
         );
     }
     Ok(exit::OK)
@@ -595,7 +598,7 @@ fn remove(ctx: &Ctx, id: &str, yes: bool) -> CliResult {
     if ctx.out.json {
         ctx.out.print_json(&json!({ "removed": id }));
     } else {
-        println!("Removed {id}.");
+        crate::outln!("Removed {id}.");
     }
     Ok(exit::OK)
 }

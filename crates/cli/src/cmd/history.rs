@@ -54,7 +54,7 @@ pub fn run(ctx: &Ctx, args: &HistoryArgs) -> CliResult {
             if ctx.out.json {
                 ctx.out.print_json(&json!({ "items": items }));
             } else if items.is_empty() {
-                println!("History is empty.");
+                crate::outln!("History is empty.");
             } else {
                 let rows: Vec<[String; 4]> = items
                     .iter()
@@ -75,7 +75,7 @@ pub fn run(ctx: &Ctx, args: &HistoryArgs) -> CliResult {
             if ctx.out.json {
                 ctx.out.print_json(&json!({ "deleted": n }));
             } else {
-                println!("Deleted '{query}' from the history.");
+                crate::outln!("Deleted '{query}' from the history.");
             }
         }
         HistoryCmd::Clear { yes } => {
@@ -94,7 +94,7 @@ pub fn run(ctx: &Ctx, args: &HistoryArgs) -> CliResult {
             if ctx.out.json {
                 ctx.out.print_json(&json!({ "cleared": n }));
             } else {
-                println!("Cleared {n} history entries.");
+                crate::outln!("Cleared {n} history entries.");
             }
         }
     }

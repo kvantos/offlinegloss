@@ -60,9 +60,9 @@ pub fn run(ctx: &Ctx, args: &FavArgs) -> CliResult {
                     &json!({ "added": added, "query": t.query.trim(), "lang": t.lang() }),
                 );
             } else if added {
-                println!("Added '{}' to favorites.", t.query.trim());
+                crate::outln!("Added '{}' to favorites.", t.query.trim());
             } else {
-                println!("'{}' is already a favorite.", t.query.trim());
+                crate::outln!("'{}' is already a favorite.", t.query.trim());
             }
         }
         FavCmd::Remove(t) => {
@@ -71,7 +71,7 @@ pub fn run(ctx: &Ctx, args: &FavArgs) -> CliResult {
                 ctx.out
                     .print_json(&json!({ "removed": t.query.trim(), "lang": t.lang() }));
             } else {
-                println!("Removed '{}' from favorites.", t.query.trim());
+                crate::outln!("Removed '{}' from favorites.", t.query.trim());
             }
         }
         FavCmd::List => {
@@ -79,7 +79,7 @@ pub fn run(ctx: &Ctx, args: &FavArgs) -> CliResult {
             if ctx.out.json {
                 ctx.out.print_json(&json!({ "items": items }));
             } else if items.is_empty() {
-                println!("No favorites yet. Add one with `offlinegloss fav add <WORD>`.");
+                crate::outln!("No favorites yet. Add one with `offlinegloss fav add <WORD>`.");
             } else {
                 for f in &items {
                     let mut line = format!("{}  {}", ctx.out.bold(&f.query), ctx.out.dim(&f.lang));
@@ -92,7 +92,7 @@ pub fn run(ctx: &Ctx, args: &FavArgs) -> CliResult {
                             ));
                         }
                     }
-                    println!("{line}");
+                    crate::outln!("{line}");
                 }
             }
         }

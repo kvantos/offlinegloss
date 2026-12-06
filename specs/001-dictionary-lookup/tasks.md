@@ -177,14 +177,14 @@ independently.
 
 ## Phase 7: Polish & Cross-Cutting Concerns
 
-- [ ] T063 [P] Add quality sets `tools/dictbuild/data/ru_forms_100.tsv` (form → expected lemma, common nouns/verbs/adjectives across cases/tenses) and `tools/dictbuild/data/zh_pinyin_100.tsv` (toneless pinyin → expected word)
-- [ ] T064 Implement `dictbuild verify` in `tools/dictbuild/src/verify.rs`: runs core lookup over installed real dictionaries; asserts SC-002 (≥ 95/100 correct lemma) and SC-003 (≥ 90/100 in top 5); prints failures
-- [ ] T065 Implement `dictbuild bench` in `tools/dictbuild/src/bench.rs`: cold first lookup and p95 over 1,000 mixed queries with all catalog dicts installed; checks SC-001 (< 1 s, < 100 ms)
-- [ ] T066 Build and publish the first dictionary release: run `dictbuild build --all --check-reproducible` and `dictbuild verify`, upload assets + `catalog.json` to GitHub release `dicts-YYYYMMDD` and `dicts-latest`, then on a clean machine/data dir confirm `offlinegloss dict install cc-cedict && offlinegloss lookup 图书馆` (SC-006)
-- [ ] T067 [P] Write `README.md`: what OfflineGloss is, privacy statement, install/build, 3-command quickstart (SC-006), data licenses and attribution, known zh↔ru coverage gap (research.md R1)
-- [ ] T068 [P] Add `docs/cli.md` user reference generated from/consistent with contracts/cli.md
-- [ ] T069 Offline verification test in `crates/cli/tests/offline.rs`: with `catalog_url` pointing at a closed port, all non-network commands succeed and network commands exit 3 (SC-004)
-- [ ] T070 Run full quickstart.md validation (§1–§6 locally; §7 with real data) and record results in `specs/001-dictionary-lookup/checklists/validation.md`
+- [X] T063 [P] Add quality sets `tools/dictbuild/data/ru_forms_100.tsv` (form → expected lemma, common nouns/verbs/adjectives across cases/tenses) and `tools/dictbuild/data/zh_pinyin_100.tsv` (toneless pinyin → expected word)
+- [X] T064 Implement `dictbuild verify` in `tools/dictbuild/src/verify.rs`: runs core lookup over installed real dictionaries; asserts SC-002 (≥ 95/100 correct lemma) and SC-003 (≥ 90/100 in top 5); prints failures
+- [X] T065 Implement `dictbuild bench` in `tools/dictbuild/src/bench.rs`: cold first lookup and p95 over 1,000 mixed queries with all catalog dicts installed; checks SC-001 (< 1 s, < 100 ms)
+- [ ] T066 Build and publish the first dictionary release: run `dictbuild pin` and `dictbuild build --check-reproducible` and `dictbuild verify`, upload assets + `catalog.json` to GitHub release `dicts-YYYYMMDD` and `dicts-latest`, then on a clean machine/data dir confirm `offlinegloss dict install cc-cedict && offlinegloss lookup 图书馆` (SC-006). *Partial: cc-cedict, wikt-en-ru, wikt-en-zh pinned, built reproducibly and verified locally (checklists/validation.md); remaining directions, GitHub upload and clean-machine check pending — needs the maintainer to create the releases*
+- [X] T067 [P] Write `README.md`: what OfflineGloss is, privacy statement, install/build, 3-command quickstart (SC-006), data licenses and attribution, known zh↔ru coverage gap (research.md R1)
+- [X] T068 [P] Add `docs/cli.md` user reference generated from/consistent with contracts/cli.md
+- [X] T069 Offline verification test in `crates/cli/tests/offline.rs`: with `catalog_url` pointing at a closed port, all non-network commands succeed and network commands exit 3 (SC-004)
+- [X] T070 Run full quickstart.md validation (§1–§6 locally; §7 with real data) and record results in `specs/001-dictionary-lookup/checklists/validation.md`
 - [ ] T071 Update `docs/roadmap.md` status for 001 to "Done" after the PR is merged
 
 ---
