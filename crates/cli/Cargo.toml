@@ -24,6 +24,7 @@ owo-colors.workspace = true
 offlinegloss-remote.workspace = true
 tokio.workspace = true
 indicatif.workspace = true
+unicode-width.workspace = true
 
 [dev-dependencies]
 offlinegloss-core = { workspace = true, features = ["test-util"] }

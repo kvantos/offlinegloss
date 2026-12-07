@@ -116,7 +116,9 @@ fn print_result(ctx: &Ctx, r: &LookupResult) {
     for h in &r.hits {
         if current != Some(h.dict_id.as_str()) {
             let title = format!("── {} ", h.dict_name);
-            let pad = RULE_WIDTH.saturating_sub(title.chars().count()).max(3);
+            let pad = RULE_WIDTH
+                .saturating_sub(super::display_width(&title))
+                .max(3);
             crate::outln!("{}", out.dim(&format!("{title}{}", "─".repeat(pad))));
             current = Some(&h.dict_id);
         }

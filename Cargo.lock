@@ -1198,6 +1198,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tower-http 0.7.1",
+ "unicode-width",
 ]
 
 [[package]]

@@ -39,11 +39,16 @@ pub fn confirm(question: &str) -> bool {
     matches!(answer.trim(), "y" | "Y" | "yes" | "Yes")
 }
 
+/// Terminal columns taken by `s` (CJK characters take two).
+pub fn display_width(s: &str) -> usize {
+    unicode_width::UnicodeWidthStr::width(s)
+}
+
 pub fn print_table<const N: usize>(ctx: &Ctx, header: [&str; N], rows: &[[String; N]]) {
-    let mut widths = header.map(|h| h.chars().count());
+    let mut widths = header.map(display_width);
     for r in rows {
         for (w, c) in widths.iter_mut().zip(r) {
-            *w = (*w).max(c.chars().count());
+            *w = (*w).max(display_width(c));
         }
     }
     let line = |cells: Vec<String>| {
@@ -52,7 +57,7 @@ pub fn print_table<const N: usize>(ctx: &Ctx, header: [&str; N], rows: &[[String
             if i + 1 == N {
                 s.push_str(c);
             } else {
-                let pad = widths[i] - c.chars().count();
+                let pad = widths[i] - display_width(c);
                 s.push_str(c);
                 s.push_str(&" ".repeat(pad + 2));
             }
@@ -66,5 +71,17 @@ pub fn print_table<const N: usize>(ctx: &Ctx, header: [&str; N], rows: &[[String
     );
     for r in rows {
         crate::outln!("{}", line(r.to_vec()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::display_width;
+
+    #[test]
+    fn wide_characters_count_twice() {
+        assert_eq!(display_width("abc"), 3);
+        assert_eq!(display_width("книга"), 5);
+        assert_eq!(display_width("汉语词典（维基词典）"), 20);
     }
 }

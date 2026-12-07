@@ -11,6 +11,7 @@ repository = "https://github.com/kvantos/offlinegloss"
 
 [workspace.dependencies]
 offlinegloss-core = { path = "crates/core" }
+unicode-width = "0.2"
 
 # core
 rusqlite = { version = "0.43", features = ["bundled"] }
