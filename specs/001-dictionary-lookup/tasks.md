@@ -185,7 +185,7 @@ independently.
 - [X] T068 [P] Add `docs/cli.md` user reference generated from/consistent with contracts/cli.md
 - [X] T069 Offline verification test in `crates/cli/tests/offline.rs`: with `catalog_url` pointing at a closed port, all non-network commands succeed and network commands exit 3 (SC-004)
 - [X] T070 Run full quickstart.md validation (§1–§6 locally; §7 with real data) and record results in `specs/001-dictionary-lookup/checklists/validation.md`
-- [ ] T071 Update `docs/roadmap.md` status for 001 to "Done" after the PR is merged
+- [X] T071 Update `docs/roadmap.md` status for 001 to "Done" after the PR is merged
 
 ---
 
