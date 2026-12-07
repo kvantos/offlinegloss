@@ -56,8 +56,11 @@ Notes from building them:
 ## §2 First-time user path (SC-006)
 
 - [x] `dict install cc-cedict` + `lookup 图书馆` → `图书馆 (圖書館) tú shū guǎn / library`, exit 0
-      (against the local catalog). The README's 3-command path needs the published
-      `dicts-latest` release — pending T066.
+      (against the local catalog).
+- [x] Against the published release (2026-12-07), fresh data dir and config, default
+      `catalog_url`: `dict catalog` lists all 10 dictionaries from `dicts-latest`,
+      `dict install cc-cedict` downloads from `dicts-20261207`, `lookup 图书馆` → exit 0.
+      Not tested on a separate machine; the fresh data dir and config stand in for one.
 
 ## §3 Story 1
 
@@ -128,3 +131,14 @@ Notes from building them:
       words with their own page (`временем`, `братья`, `маленькая` "small bottle of vodka").
       Candidate improvement: rank a case-only match of a capitalized proper noun below a
       lowercase form match.
+
+## Release `dicts-20261207` (T066)
+
+- [x] GitHub release `dicts-20261207`: 10 `.ogdict.zst` files, `catalog.json` and the six
+      pinned source files as `src-*` (sizes checked against the local files after upload).
+      `dicts-latest` holds the same `catalog.json`.
+- [x] Each source's `mirror_url` in `tools/dictbuild/sources.toml` points to its `src-*` copy;
+      rebuilding `cc-cedict` from an empty cache with the upstream URL broken fetched the
+      mirror and produced a byte-identical file.
+- [x] Resume against GitHub: `wikt-en-en` interrupted at 19.5 MB, the rerun printed
+      `resumed at 19.5 MB` and installed with the sha256 verified.
