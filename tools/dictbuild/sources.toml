@@ -21,8 +21,8 @@ date = "2026-12-06"
 [sources.wikt-en-english]
 format = "wiktextract"
 url = "https://kaikki.org/dictionary/English/kaikki.org-dictionary-English.jsonl.gz"
-sha256 = ""
-date = ""
+sha256 = "4d03b6cba283744756c57ff661c2c6cbfe34fcf8ff513a966576cf7d97e91a99"
+date = "2026-12-07"
 
 [sources.wikt-en-russian]
 format = "wiktextract"
@@ -33,14 +33,14 @@ date = "2026-12-06"
 [sources.wikt-ru]
 format = "wiktextract"
 url = "https://kaikki.org/dictionary/downloads/ru/ru-extract.jsonl.gz"
-sha256 = ""
-date = ""
+sha256 = "fdcb978c76b660e0e43977bbf7487c812e6d42e965b0a73e3f5b4ba6981174c4"
+date = "2026-12-07"
 
 [sources.wikt-zh]
 format = "wiktextract"
 url = "https://kaikki.org/dictionary/downloads/zh/zh-extract.jsonl.gz"
-sha256 = ""
-date = ""
+sha256 = "30f175aa641b204c43755e942a6e97d38cf5e93d7815ce1e2475e68c068b82c0"
+date = "2026-12-07"
 
 [[dictionaries]]
 id = "cc-cedict"
@@ -111,7 +111,8 @@ source_url = "https://ru.wiktionary.org/"
 id = "wikt-ru-zh"
 name = "Китайско-русский (Викисловарь)"
 source = "wikt-ru"
-lang_code = "zh"
+# ru.wiktionary labels Mandarin entries "cmn" (no pinyin field in the extract).
+lang_code = "cmn"
 source_langs = ["zh"]
 target_langs = ["ru"]
 license = "CC BY-SA 4.0"

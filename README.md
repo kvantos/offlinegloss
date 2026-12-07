@@ -73,9 +73,10 @@ and favorites. Default location: `~/.local/share/offlinegloss` on Linux,
 No telemetry; the download client sends no user or device information beyond a generic
 `offlinegloss/<version>` user agent.
 
-Installed size of the main dictionaries (December 2026 sources): CC-CEDICT 37 MB
-(10 MB download), Russian–English Wiktionary 133 MB (21 MB), Chinese–English Wiktionary
-73 MB (18 MB).
+Installed size of the catalog dictionaries (December 2026 sources; download in brackets):
+CC-CEDICT 37 MB (10 MB), `wikt-en-ru` 133 MB (21 MB), `wikt-en-zh` 73 MB (18 MB),
+`wikt-en-en` 431 MB (104 MB), `wikt-ru-ru` 663 MB (89 MB), the other ru/zh-Wiktionary
+directions 1–29 MB each.
 
 ## Dictionary data and licenses
 

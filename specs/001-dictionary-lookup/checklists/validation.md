@@ -24,8 +24,34 @@ CC-CEDICT, kaikki.org English-Wiktionary Russian and Chinese extracts. Built wit
 | wikt-en-ru | 62,507 | 21.5 MB | 133.0 MB |
 | wikt-en-zh | 195,019 | 18.2 MB | 73.3 MB |
 
-Not built yet: `wikt-en-en` and the ru/zh-Wiktionary directions (≈1.1 GB more downloads);
-they are part of T066.
+The other seven catalog dictionaries were pinned on 2026-12-07 (kaikki.org English-Wiktionary
+English extract, ru- and zh-Wiktionary extracts), built with `--check-reproducible` (all
+byte-identical on rebuild), published and installed the same way:
+
+| id | entries | download | installed |
+|---|---|---|---|
+| wikt-en-en | 961,140 | 103.9 MB | 431.3 MB |
+| wikt-ru-ru | 459,990 | 88.8 MB | 663.2 MB |
+| wikt-ru-en | 64,334 | 3.4 MB | 16.6 MB |
+| wikt-ru-zh | 10,536 | 0.4 MB | 1.1 MB |
+| wikt-zh-zh | 79,695 | 6.4 MB | 22.9 MB |
+| wikt-zh-en | 78,255 | 4.5 MB | 18.3 MB |
+| wikt-zh-ru | 98,811 | 6.2 MB | 28.6 MB |
+
+Notes from building them:
+- ru.wiktionary labels Mandarin entries `cmn`, not `zh`; `wikt-ru-zh` first built with 0
+  entries and now uses `lang_code = "cmn"`. Its source has no pinyin field, so it is found
+  by characters only.
+- zh.wiktionary gives Russian nouns only the genitive and plural, so `wikt-zh-ru` does not
+  resolve other inflected forms (`книгами` → not found; `wikt-en-ru` covers them).
+- zh.wiktionary leaves some very common words without a gloss (`老師`, `天氣`: sense tagged
+  `no-gloss`), and simplified spellings that are separate redirect pages (`鸡蛋`) have no
+  entry; such words are missing from `wikt-zh-zh` or listed under the traditional form.
+- About 2,300 `wikt-zh-zh` headwords (3%) are English technical terms with Chinese glosses
+  that zh.wiktionary files under Chinese; harmless, kept.
+- Spot checks in every direction gave the expected entries (`книгами` → книга in
+  `wikt-ru-ru`, `library` in `wikt-ru-en`/`wikt-zh-en`, `老师` in `wikt-ru-zh`,
+  `tushuguan` → 图书馆 in `wikt-zh-zh`, `went` → go in `wikt-en-en`).
 
 ## §2 First-time user path (SC-006)
 
@@ -89,3 +115,16 @@ they are part of T066.
       with all catalog dictionaries in T066.
 - [x] Wiktionary relation notes ("Holonym: …") were shown as examples; converter now keeps
       only typed examples/quotations, ≤ 3 per sense, quotations ≤ 300 characters.
+
+### §7b The seven later dictionaries (installed alone)
+
+- [x] `dictbuild bench` — first lookup **7.8 ms**; 1,000 lookups p50 0.42 ms, **p95 0.86 ms**,
+      max 4.6 ms (with the 431 MB and 663 MB dictionaries enabled).
+- [x] `dictbuild verify` — SC-003: **91/100** with `wikt-zh-zh` as the only Chinese source.
+- [ ] `dictbuild verify` — SC-002: **91/100** with `wikt-ru-ru` as the only Russian source
+      (the catalog meets SC-002 through `wikt-en-ru`, 98/100). The misses are separate
+      ru.wiktionary entries for the same spelling that rank above the form match: surnames
+      and place names that differ only in case (`Городов`, `Месяцев`, `Маленькая`), and
+      words with their own page (`временем`, `братья`, `маленькая` "small bottle of vodka").
+      Candidate improvement: rank a case-only match of a capitalized proper noun below a
+      lowercase form match.
