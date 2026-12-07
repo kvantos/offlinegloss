@@ -185,7 +185,7 @@ Base path `/v1`, JSON, `Authorization: Bearer <token>` on everything except `/v1
 |---|---|---|
 | Linux x86_64/aarch64 | yes | AUR (`offlinegloss`, `offlinegloss-git`, ships systemd user unit for `serve`), tarball; Flatpak (vendored crates via flatpak-cargo-generator) in M5 |
 | Android arm64 | yes | SDK + NDK (pinned), `cargo-ndk` + minimal Gradle project (manifest control, signing, F-Droid-friendly). APK on GitHub Releases (+Obtainium), F-Droid submission (builds from source; llama.cpp from source is fine) |
-| macOS arm64 | **no** — needs macOS (Metal/Xcode SDK); osxcross not worth it | Build in GitHub Actions `macos-14`; `.dmg` via `cargo-bundle`/hdiutil. Signing + notarization needs Apple Developer account ($99/yr); otherwise unsigned dmg + Homebrew cask with instructions. Use your Mac for manual testing |
+| macOS arm64 | **no** — needs macOS (Metal/Xcode SDK); osxcross not worth it | Build in GitHub Actions `macos-latest` (arm64); `.dmg` via `cargo-bundle`/hdiutil. Signing + notarization needs Apple Developer account ($99/yr); otherwise unsigned dmg + Homebrew cask with instructions. Use your Mac for manual testing |
 
 CI (GitHub Actions, free for public repos): fmt + clippy + tests on Linux (core/server without llama for speed; separate job with `--features local`); macOS build; Android build via cargo-ndk; release workflow on tags producing all artifacts. `Swatinem/rust-cache` + sccache (llama.cpp C++ build is slow).
 
