@@ -1,0 +1,159 @@
+# Pinned upstream sources for the curated OfflineGloss catalog.
+# `dictbuild pin` downloads the current upstream files and records their sha256
+# and date here; `dictbuild build` refuses sources whose sha256 does not match.
+# Commit this file with each catalog release so the build can be reproduced
+# (upstream files are replaced in place, so keep the release's `src-*` mirror).
+
+min_entries = 1000
+
+[sources.cedict]
+format = "cedict"
+url = "https://www.mdbg.net/chinese/export/cedict/cedict_1_0_ts_utf-8_mdbg.txt.gz"
+sha256 = "464fc64fbd78ce9f8b0278451ff009530f64a88a9171f533921c5f48473dd77b"
+date = "2026-12-06"
+mirror_url = "https://github.com/kvantos/offlinegloss/releases/download/dicts-20261207/src-cedict-cedict_1_0_ts_utf-8_mdbg.txt.gz"
+
+[sources.wikt-en-chinese]
+format = "wiktextract"
+url = "https://kaikki.org/dictionary/Chinese/kaikki.org-dictionary-Chinese.jsonl.gz"
+sha256 = "9663c01322014cea417fbe4812cc073ca2d6a6998946edb244bf4f26853819c9"
+date = "2026-12-06"
+mirror_url = "https://github.com/kvantos/offlinegloss/releases/download/dicts-20261207/src-wikt-en-chinese-kaikki.org-dictionary-Chinese.jsonl.gz"
+
+[sources.wikt-en-english]
+format = "wiktextract"
+url = "https://kaikki.org/dictionary/English/kaikki.org-dictionary-English.jsonl.gz"
+sha256 = "4d03b6cba283744756c57ff661c2c6cbfe34fcf8ff513a966576cf7d97e91a99"
+date = "2026-12-07"
+mirror_url = "https://github.com/kvantos/offlinegloss/releases/download/dicts-20261207/src-wikt-en-english-kaikki.org-dictionary-English.jsonl.gz"
+
+[sources.wikt-en-russian]
+format = "wiktextract"
+url = "https://kaikki.org/dictionary/Russian/kaikki.org-dictionary-Russian.jsonl.gz"
+sha256 = "86a781a5685d614efd439e326eed0bf0ad9cda9f67b854f8b6c93212c5345b3e"
+date = "2026-12-06"
+mirror_url = "https://github.com/kvantos/offlinegloss/releases/download/dicts-20261207/src-wikt-en-russian-kaikki.org-dictionary-Russian.jsonl.gz"
+
+[sources.wikt-ru]
+format = "wiktextract"
+url = "https://kaikki.org/dictionary/downloads/ru/ru-extract.jsonl.gz"
+sha256 = "fdcb978c76b660e0e43977bbf7487c812e6d42e965b0a73e3f5b4ba6981174c4"
+date = "2026-12-07"
+mirror_url = "https://github.com/kvantos/offlinegloss/releases/download/dicts-20261207/src-wikt-ru-ru-extract.jsonl.gz"
+
+[sources.wikt-zh]
+format = "wiktextract"
+url = "https://kaikki.org/dictionary/downloads/zh/zh-extract.jsonl.gz"
+sha256 = "30f175aa641b204c43755e942a6e97d38cf5e93d7815ce1e2475e68c068b82c0"
+date = "2026-12-07"
+mirror_url = "https://github.com/kvantos/offlinegloss/releases/download/dicts-20261207/src-wikt-zh-zh-extract.jsonl.gz"
+
+[[dictionaries]]
+id = "cc-cedict"
+name = "CC-CEDICT Chinese–English"
+source = "cedict"
+source_langs = ["zh"]
+target_langs = ["en"]
+license = "CC BY-SA 4.0"
+attribution = "CC-CEDICT, © MDBG and CC-CEDICT contributors"
+source_url = "https://cc-cedict.org/wiki/"
+
+[[dictionaries]]
+id = "wikt-en-ru"
+name = "Russian–English (Wiktionary)"
+source = "wikt-en-russian"
+lang_code = "ru"
+source_langs = ["ru"]
+target_langs = ["en"]
+license = "CC BY-SA 4.0"
+attribution = "Wiktionary contributors (CC BY-SA 4.0 / GFDL); extracted with wiktextract, kaikki.org"
+source_url = "https://en.wiktionary.org/"
+
+[[dictionaries]]
+id = "wikt-en-zh"
+name = "Chinese–English (Wiktionary)"
+source = "wikt-en-chinese"
+lang_code = "zh"
+source_langs = ["zh"]
+target_langs = ["en"]
+license = "CC BY-SA 4.0"
+attribution = "Wiktionary contributors (CC BY-SA 4.0 / GFDL); extracted with wiktextract, kaikki.org"
+source_url = "https://en.wiktionary.org/"
+
+[[dictionaries]]
+id = "wikt-en-en"
+name = "English (Wiktionary)"
+source = "wikt-en-english"
+lang_code = "en"
+source_langs = ["en"]
+target_langs = ["en"]
+license = "CC BY-SA 4.0"
+attribution = "Wiktionary contributors (CC BY-SA 4.0 / GFDL); extracted with wiktextract, kaikki.org"
+source_url = "https://en.wiktionary.org/"
+
+[[dictionaries]]
+id = "wikt-ru-ru"
+name = "Русский толковый (Викисловарь)"
+source = "wikt-ru"
+lang_code = "ru"
+source_langs = ["ru"]
+target_langs = ["ru"]
+license = "CC BY-SA 4.0"
+attribution = "Wiktionary contributors (CC BY-SA 4.0 / GFDL); extracted with wiktextract, kaikki.org"
+source_url = "https://ru.wiktionary.org/"
+
+[[dictionaries]]
+id = "wikt-ru-en"
+name = "Англо-русский (Викисловарь)"
+source = "wikt-ru"
+lang_code = "en"
+source_langs = ["en"]
+target_langs = ["ru"]
+license = "CC BY-SA 4.0"
+attribution = "Wiktionary contributors (CC BY-SA 4.0 / GFDL); extracted with wiktextract, kaikki.org"
+source_url = "https://ru.wiktionary.org/"
+
+[[dictionaries]]
+id = "wikt-ru-zh"
+name = "Китайско-русский (Викисловарь)"
+source = "wikt-ru"
+# ru.wiktionary labels Mandarin entries "cmn" (no pinyin field in the extract).
+lang_code = "cmn"
+source_langs = ["zh"]
+target_langs = ["ru"]
+license = "CC BY-SA 4.0"
+attribution = "Wiktionary contributors (CC BY-SA 4.0 / GFDL); extracted with wiktextract, kaikki.org"
+source_url = "https://ru.wiktionary.org/"
+
+[[dictionaries]]
+id = "wikt-zh-zh"
+name = "汉语词典（维基词典）"
+source = "wikt-zh"
+lang_code = "zh"
+source_langs = ["zh"]
+target_langs = ["zh"]
+license = "CC BY-SA 4.0"
+attribution = "Wiktionary contributors (CC BY-SA 4.0 / GFDL); extracted with wiktextract, kaikki.org"
+source_url = "https://zh.wiktionary.org/"
+
+[[dictionaries]]
+id = "wikt-zh-en"
+name = "英汉词典（维基词典）"
+source = "wikt-zh"
+lang_code = "en"
+source_langs = ["en"]
+target_langs = ["zh"]
+license = "CC BY-SA 4.0"
+attribution = "Wiktionary contributors (CC BY-SA 4.0 / GFDL); extracted with wiktextract, kaikki.org"
+source_url = "https://zh.wiktionary.org/"
+
+[[dictionaries]]
+id = "wikt-zh-ru"
+name = "俄汉词典（维基词典）"
+source = "wikt-zh"
+lang_code = "ru"
+source_langs = ["ru"]
+target_langs = ["zh"]
+license = "CC BY-SA 4.0"
+attribution = "Wiktionary contributors (CC BY-SA 4.0 / GFDL); extracted with wiktextract, kaikki.org"
+source_url = "https://zh.wiktionary.org/"

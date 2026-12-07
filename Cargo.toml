@@ -1,0 +1,58 @@
+[workspace]
+resolver = "3"
+members = ["crates/core", "crates/remote", "crates/cli", "tools/dictbuild"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT"
+repository = "https://github.com/kvantos/offlinegloss"
+
+[workspace.dependencies]
+offlinegloss-core = { path = "crates/core" }
+unicode-width = "0.2"
+
+# core
+rusqlite = { version = "0.43", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "1"
+thiserror = "2"
+unicode-normalization = "0.1"
+directories = "6"
+sha2 = "0.11"
+html2text = "0.17"
+ruzstd = "0.9"
+flate2 = "1"
+time = { version = "0.3", features = ["formatting", "parsing", "macros"] }
+tempfile = "3"
+
+
+# network
+offlinegloss-remote = { path = "crates/remote" }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "io-util", "signal", "time"] }
+
+# cli / tools
+clap = { version = "4", features = ["derive"] }
+anyhow = "1"
+owo-colors = "4"
+indicatif = "0.18"
+zstd = "0.14"
+
+# tests
+assert_cmd = "2"
+insta = { version = "1", features = ["json"] }
+predicates = "3"
+axum = "0.8"
+tower-http = { version = "0.7", features = ["fs"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.dev.package.insta]
+opt-level = 3

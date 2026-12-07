@@ -1,0 +1,9 @@
+---
+source: crates/cli/tests/lookup.rs
+expression: out
+---
+книгами → книга  (instrumental plural)
+── Test Russian–English ──────────────────────
+книга  кни́га  noun
+  1. book
+     Я читаю книгу. — I am reading a book.

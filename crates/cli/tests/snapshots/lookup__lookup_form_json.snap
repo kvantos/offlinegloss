@@ -1,0 +1,42 @@
+---
+source: crates/cli/tests/lookup.rs
+expression: v
+---
+{
+  "detected_lang": "ru",
+  "hits": [
+    {
+      "dict_id": "test-ru-en",
+      "dict_name": "Test Russian–English",
+      "entry": {
+        "body": {
+          "format": "structured",
+          "notes": null,
+          "senses": [
+            {
+              "examples": [
+                {
+                  "text": "Я читаю книгу.",
+                  "translation": "I am reading a book."
+                }
+              ],
+              "gloss": "book",
+              "tags": []
+            }
+          ]
+        },
+        "headword": "книга",
+        "pos": "noun",
+        "pron": "кни́га",
+        "variants": []
+      },
+      "matched": {
+        "form": "книгами",
+        "kind": "form",
+        "tags": "instrumental plural"
+      }
+    }
+  ],
+  "query": "книгами",
+  "suggestions": []
+}
