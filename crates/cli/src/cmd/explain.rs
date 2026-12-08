@@ -9,7 +9,9 @@ use offlinegloss_core::dict::registry;
 use offlinegloss_core::dict::{LookupQuery, lookup};
 use offlinegloss_core::lang::Lang;
 use offlinegloss_core::llm::explain::{self, ExplainRequest, Explanation, ExplanationBody};
+use offlinegloss_core::llm::prompt::PROMPT_VERSION;
 use offlinegloss_core::llm::{LlmError, service};
+use offlinegloss_core::userdata::ai_history::{AiKind, NewAiItem};
 
 use super::Ctx;
 use super::lookup::print_hits;
@@ -82,6 +84,20 @@ pub fn run(ctx: &Ctx, args: &ExplainArgs) -> CliResult {
     spinner.stop();
     match result {
         Ok(x) => {
+            let result = serde_json::to_string(&x).expect("explanation serializes");
+            super::history::record_ai(
+                ctx,
+                &NewAiItem {
+                    kind: AiKind::Explain,
+                    input: &x.word,
+                    context: x.context.as_deref(),
+                    source_lang: x.from.as_str(),
+                    target_lang: x.lang.as_str(),
+                    result: &result,
+                    model_id: &x.model_id,
+                    prompt_version: PROMPT_VERSION,
+                },
+            );
             if ctx.out.json {
                 ctx.out.print_json(&x);
             } else {
@@ -97,7 +113,7 @@ pub fn run(ctx: &Ctx, args: &ExplainArgs) -> CliResult {
     }
 }
 
-fn print_explanation(ctx: &Ctx, x: &Explanation) {
+pub(crate) fn print_explanation(ctx: &Ctx, x: &Explanation) {
     let out = &ctx.out;
     match &x.body {
         ExplanationBody::Structured(s) => {

@@ -221,3 +221,172 @@ fn config_get_set_validation() {
     assert!(file.contains("color = \"never\""), "{file}");
     assert!(!file.contains("catalog_url"), "{file}");
 }
+
+// ------------------------------------------------------------------ 002 AI items (T071)
+
+mod common;
+
+mod ai {
+    use super::common::Env;
+    use offlinegloss_core::test_util::llm::eval_script;
+
+    fn env() -> Env {
+        let e = Env::with_dicts();
+        e.model("tiny");
+        e.set_script(&eval_script());
+        e
+    }
+
+    fn ids(e: &Env, kind: &str) -> Vec<i64> {
+        let (_, v) = e.json(&["history", "list", "--kind", kind]);
+        v["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|i| i["id"].as_i64())
+            .collect()
+    }
+
+    #[test]
+    fn completed_results_are_recorded_and_listed_by_kind() {
+        let e = env();
+        assert_eq!(e.run(&["lookup", "книга"]).0, 0);
+        std::thread::sleep(std::time::Duration::from_millis(3));
+        assert_eq!(e.run(&["translate", "--to", "en", "Я читаю."]).0, 0);
+        std::thread::sleep(std::time::Duration::from_millis(3));
+        assert_eq!(
+            e.run(&["explain", "книгами", "--context", "Он пришёл с книгами."])
+                .0,
+            0
+        );
+
+        let (code, v) = e.json(&["history", "list"]);
+        assert_eq!(code, 0);
+        let items = v["items"].as_array().unwrap();
+        let kinds: Vec<&str> = items.iter().map(|i| i["kind"].as_str().unwrap()).collect();
+        assert_eq!(kinds, ["explain", "translate", "lookup"]);
+        // 001 fields stay for lookups; AI rows add kind, id, langs, result, model.
+        let lookup = &items[2];
+        for k in ["query", "lang", "first_at", "last_at", "count"] {
+            assert!(!lookup[k].is_null(), "{k}");
+        }
+        let tr = &items[1];
+        assert_eq!(tr["query"], "Я читаю.");
+        assert_eq!(tr["source_lang"], "ru");
+        assert_eq!(tr["target_lang"], "en");
+        assert_eq!(tr["result"], "I am reading.");
+        assert_eq!(tr["model"], "tiny");
+        assert!(tr["id"].is_i64());
+        assert_eq!(items[0]["result"], "книга (noun): book");
+        assert_eq!(items[0]["context"], "Он пришёл с книгами.");
+
+        assert_eq!(ids(&e, "translate").len(), 1);
+        assert_eq!(ids(&e, "explain").len(), 1);
+        let (_, v) = e.json(&["history", "list", "--kind", "lookup"]);
+        assert_eq!(v["items"].as_array().unwrap().len(), 1);
+
+        let (_, out, _) = e.run(&["history", "list"]);
+        let header = out.lines().next().unwrap();
+        assert!(
+            header.contains("KIND") && header.contains("QUERY"),
+            "{header}"
+        );
+        assert!(out.contains("Я читаю. → I am reading."), "{out}");
+        assert!(out.contains("ru→en"));
+    }
+
+    #[test]
+    fn show_delete_and_favorites() {
+        let e = env();
+        e.run(&["translate", "--to", "en", "Я читаю."]);
+        e.run(&["explain", "книгами", "--context", "Он пришёл с книгами."]);
+        let tr = ids(&e, "translate")[0];
+        let ex = ids(&e, "explain")[0];
+
+        let (code, out, _) = e.run(&["history", "show", &tr.to_string()]);
+        assert_eq!(code, 0);
+        assert!(
+            out.contains("Я читаю.") && out.contains("I am reading."),
+            "{out}"
+        );
+        let (code, out, _) = e.run(&["history", "show", &ex.to_string()]);
+        assert_eq!(code, 0);
+        assert!(
+            out.contains("книгами → книга"),
+            "dictionary entries kept: {out}"
+        );
+        assert!(
+            out.contains("── AI explanation (tiny) ──") && out.contains("1. book"),
+            "{out}"
+        );
+        let (_, v) = e.json(&["history", "show", &ex.to_string()]);
+        assert_eq!(v["explanation"]["explanation"]["lemma"], "книга");
+        assert_eq!(v["prompt_version"], 1);
+        assert_eq!(e.run(&["history", "show", "999"]).0, 1);
+
+        // Favorites: both kinds in one list.
+        assert_eq!(e.run(&["fav", "add", "книга"]).0, 0);
+        std::thread::sleep(std::time::Duration::from_millis(3));
+        let (code, v) = e.json(&["fav", "add", "--id", &tr.to_string()]);
+        assert_eq!(code, 0);
+        assert_eq!(v["added"], true);
+        assert_eq!(
+            e.json(&["fav", "add", "--id", &tr.to_string()]).1["added"],
+            false
+        );
+        let (_, v) = e.json(&["fav", "list"]);
+        let kinds: Vec<&str> = v["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["kind"].as_str().unwrap())
+            .collect();
+        assert_eq!(kinds.len(), 2);
+        assert!(
+            kinds.contains(&"word") && kinds.contains(&"translate"),
+            "{kinds:?}"
+        );
+        let (_, out, _) = e.run(&["fav", "list"]);
+        assert!(
+            out.contains("Я читаю. → I am reading.") && out.contains("книга"),
+            "{out}"
+        );
+        assert_eq!(e.run(&["fav", "add", "--id", "999"]).0, 1);
+        assert_eq!(
+            e.run(&["fav", "add", "книга", "--id", "1"]).0,
+            2,
+            "conflicting arguments"
+        );
+
+        // Clear keeps favorites; delete --id removes one item.
+        assert_eq!(e.run(&["history", "clear", "--yes"]).0, 0);
+        assert_eq!(ids(&e, "all"), [tr]);
+        assert_eq!(e.run(&["fav", "remove", "--id", &tr.to_string()]).0, 0);
+        let (_, v) = e.json(&["fav", "list"]);
+        assert_eq!(v["items"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            e.json(&["history", "delete", "--id", &tr.to_string()]).1["deleted"],
+            1
+        );
+        assert!(ids(&e, "all").is_empty());
+        assert_eq!(e.run(&["history", "delete", "--id", &tr.to_string()]).0, 1);
+    }
+
+    #[test]
+    fn history_off_records_nothing() {
+        let e = env();
+        e.run(&["--no-history", "translate", "--to", "en", "Я читаю."]);
+        e.config("[model]\nactive = \"tiny\"\n[history]\nenabled = false\n");
+        e.run(&["explain", "книгами"]);
+        e.run(&["translate", "--to", "en", "Я читаю."]);
+        assert!(ids(&e, "all").is_empty());
+    }
+
+    #[test]
+    fn interactive_session_records_each_line() {
+        let e = env();
+        let (code, _, err) = e.run_with_stdin(&["translate", "-i", "--to", "en"], "Привет\nПока\n");
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(ids(&e, "translate").len(), 2);
+    }
+}

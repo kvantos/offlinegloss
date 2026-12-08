@@ -21,7 +21,7 @@ pub struct HistoryItem {
 
 /// RFC 3339 UTC with fixed millisecond precision, so that string order is
 /// time order and quick successive lookups still sort correctly.
-fn now_millis() -> String {
+pub(crate) fn now_millis() -> String {
     let now = time::OffsetDateTime::now_utc();
     let fmt = time::macros::format_description!(
         "[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:3]Z"

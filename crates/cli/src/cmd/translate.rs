@@ -5,9 +5,11 @@ use std::time::{Duration, Instant};
 
 use clap::Args;
 use offlinegloss_core::lang::Lang;
+use offlinegloss_core::llm::prompt::PROMPT_VERSION;
 use offlinegloss_core::llm::translate::{self, TranslateRequest, Translation};
 use offlinegloss_core::llm::{LlmEngine, service};
 use offlinegloss_core::sysmem::DeviceClass;
+use offlinegloss_core::userdata::ai_history::{AiKind, NewAiItem};
 use serde_json::json;
 
 use super::Ctx;
@@ -77,6 +79,7 @@ fn one_shot(ctx: &Ctx, args: &TranslateArgs, text: &str) -> CliResult {
     let engine = engine::load(ctx, &args.engine, &model, &interrupt.cancel)?;
     let started = Instant::now();
     let t = run_one(ctx, engine.as_ref(), &req, &interrupt)?;
+    record(ctx, &req, &t);
     finish(ctx, &t, started.elapsed())
 }
 
@@ -103,6 +106,26 @@ fn run_one(
         let _ = std::io::stdout().flush();
     }
     Ok(t)
+}
+
+/// Saves a completed translation in the history (FR-025).
+fn record(ctx: &Ctx, req: &TranslateRequest, t: &Translation) {
+    if t.cancelled {
+        return;
+    }
+    super::history::record_ai(
+        ctx,
+        &NewAiItem {
+            kind: AiKind::Translate,
+            input: &req.text,
+            context: None,
+            source_lang: t.from.as_str(),
+            target_lang: t.to.as_str(),
+            result: &t.text,
+            model_id: &t.model_id,
+            prompt_version: PROMPT_VERSION,
+        },
+    );
 }
 
 fn finish(ctx: &Ctx, t: &Translation, elapsed: Duration) -> CliResult {
@@ -233,6 +256,7 @@ fn interactive(ctx: &Ctx, args: &TranslateArgs) -> CliResult {
         interrupt.set_busy(false);
         match result {
             Ok(t) => {
+                record(ctx, &req, &t);
                 finish(ctx, &t, started.elapsed())?;
             }
             Err(e) => ctx.out.error(&e),

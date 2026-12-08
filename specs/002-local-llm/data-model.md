@@ -82,7 +82,7 @@ changed, or unreadable header), `update_available` (catalog model whose catalog 
 
 Index on `created_at`. Only completed results are stored (cancelled ones are not); the 001
 `history.enabled` setting and `--no-history` apply. `history list` merges `history` (lookups)
-and `ai_history` by time; `history clear` clears both; `history delete` gains `--id` for
+and `ai_history` by time; `history clear` clears both, keeping AI items with `favorite = 1`; `history delete` gains `--id` for
 `ai_history` rows. Favorites of AI results are the `favorite` flag (no join with `favorites`).
 
 ## 3. `config.toml` additions

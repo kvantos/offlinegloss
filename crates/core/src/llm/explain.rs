@@ -2,7 +2,7 @@
 //! FR-021, research R8, data-model.md §5).
 
 use serde::ser::SerializeMap;
-use serde::{Serialize, Serializer};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 
 use super::grammar::{MAX_EXAMPLES, MAX_NOTES_CHARS, MAX_SENSES, MAX_STRING_CHARS};
@@ -30,13 +30,13 @@ pub struct ExplainRequest {
     pub from: Option<Lang>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Example {
     pub source: String,
     pub translation: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct StructuredExplanation {
     pub lemma: String,
     pub pos: String,
@@ -54,6 +54,22 @@ pub enum ExplanationBody {
     Unstructured {
         text: String,
     },
+}
+
+impl<'de> Deserialize<'de> for ExplanationBody {
+    fn deserialize<D: Deserializer<'de>>(de: D) -> Result<Self, D::Error> {
+        let v = Value::deserialize(de)?;
+        if v.get("structured").and_then(Value::as_bool) == Some(true) {
+            StructuredExplanation::deserialize(v)
+                .map(ExplanationBody::Structured)
+                .map_err(serde::de::Error::custom)
+        } else {
+            let text = v.get("text").and_then(Value::as_str).unwrap_or_default();
+            Ok(ExplanationBody::Unstructured {
+                text: text.to_owned(),
+            })
+        }
+    }
 }
 
 /// `{"structured": true, …fields}` or `{"structured": false, "text": …}` (contracts/cli.md).
@@ -83,7 +99,7 @@ impl Serialize for ExplanationBody {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Explanation {
     pub word: String,
     pub context: Option<String>,
@@ -347,6 +363,19 @@ mod tests {
     fn truncation_keeps_char_boundaries() {
         assert_eq!(truncate_chars("книга", 3), "кни…");
         assert_eq!(truncate_chars("книга", 5), "книга");
+    }
+
+    #[test]
+    fn body_round_trips() {
+        let s = ExplanationBody::Structured(parse(
+            r#"{"lemma": "книга", "pos": "noun", "pronunciation": "", "meaning_in_context": "",
+                "senses": ["book"], "examples": [{"source": "a", "translation": "b"}], "notes": "n"}"#,
+        ).unwrap());
+        let u = ExplanationBody::Unstructured { text: "t".into() };
+        for b in [s, u] {
+            let json = serde_json::to_string(&b).unwrap();
+            assert_eq!(serde_json::from_str::<ExplanationBody>(&json).unwrap(), b);
+        }
     }
 
     #[test]

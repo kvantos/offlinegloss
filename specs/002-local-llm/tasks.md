@@ -191,11 +191,11 @@ memory estimate; `§5 <Type>.<field>` = core domain types.
 
 **Purpose**: save completed translations and explanations in history, markable as favorites; touches US1 and US2 commands, so it comes after them
 
-- [ ] T070 [P] Tests in `crates/core/tests/ai_history.rs`: record translate/explain rows; cancelled results not recorded; `history.enabled = false` and `--no-history` skip recording; merged list by time with lookups; delete by id; clear clears both; favorite flag toggles (data-model.md §2 AiHistory.kind, AiHistory.input, AiHistory.context, AiHistory.source_lang, AiHistory.target_lang, AiHistory.result, AiHistory.model_id, AiHistory.prompt_version, AiHistory.favorite, AiHistory.created_at)
-- [ ] T071 [P] CLI tests in `crates/cli/tests/history.rs`: `history list --kind`, `history show <ID>`, `history delete --id`, `history clear`, `fav add/remove --id`, `fav list` with both kinds; 001 JSON fields unchanged, only additive `kind`, `id`, `source_lang`, `target_lang`, `result`, `model` (contracts/cli.md "History & favorites")
-- [ ] T072 Implement `crates/core/src/userdata/ai_history.rs`: `record`, `list`, `get`, `delete`, `clear`, `set_favorite`, and merged listing with `userdata::history` (data-model.md §2 AiHistory.*; explain results stored as JSON of `Explanation`)
-- [ ] T073 Record completed results from `crates/cli/src/cmd/translate.rs` and `crates/cli/src/cmd/explain.rs` (not cancelled ones; respect `--no-history` and `history.enabled`)
-- [ ] T074 Extend `crates/cli/src/cmd/history.rs` and `crates/cli/src/cmd/fav.rs` with the new options and merged output
+- [X] T070 [P] Tests in `crates/core/tests/ai_history.rs`: record translate/explain rows; cancelled results not recorded; `history.enabled = false` and `--no-history` skip recording; merged list by time with lookups; delete by id; clear clears both; favorite flag toggles (data-model.md §2 AiHistory.kind, AiHistory.input, AiHistory.context, AiHistory.source_lang, AiHistory.target_lang, AiHistory.result, AiHistory.model_id, AiHistory.prompt_version, AiHistory.favorite, AiHistory.created_at)
+- [X] T071 [P] CLI tests in `crates/cli/tests/history.rs`: `history list --kind`, `history show <ID>`, `history delete --id`, `history clear`, `fav add/remove --id`, `fav list` with both kinds; 001 JSON fields unchanged, only additive `kind`, `id`, `source_lang`, `target_lang`, `result`, `model` (contracts/cli.md "History & favorites")
+- [X] T072 Implement `crates/core/src/userdata/ai_history.rs`: `record`, `list`, `get`, `delete`, `clear`, `set_favorite`, and merged listing with `userdata::history` (data-model.md §2 AiHistory.*; explain results stored as JSON of `Explanation`)
+- [X] T073 Record completed results from `crates/cli/src/cmd/translate.rs` and `crates/cli/src/cmd/explain.rs` (not cancelled ones; respect `--no-history` and `history.enabled`)
+- [X] T074 Extend `crates/cli/src/cmd/history.rs` and `crates/cli/src/cmd/fav.rs` with the new options and merged output
 
 **Checkpoint**: `cargo test --workspace` green; 001 history/fav tests unchanged and passing
 

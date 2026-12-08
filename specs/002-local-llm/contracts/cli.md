@@ -154,10 +154,15 @@ offlinegloss eval [--out DIR] [--only translate|explain] [--limit N]
 ## History & favorites (changes)
 
 - `history list [--kind lookup|translate|explain|all]` (default `all`): rows merged by time;
-  human columns `WHEN KIND INPUT → RESULT` (truncated); JSON adds `kind`, `id` (AI rows),
-  `source_lang`, `target_lang`, `result`, `model`.
-- `history show <ID>`: full AI item (translation text or explanation).
-- `history delete --id <ID>` deletes one AI item; `history clear` clears lookups and AI items.
+  human columns stay those of 001 plus `KIND`: `LAST KIND LANG COUNT QUERY`, where AI rows
+  show `translate #ID` / `explain #ID`, `ru→en` and `INPUT → RESULT` (truncated). JSON keeps
+  the 001 fields (`query`, `lang`, `first_at`, `last_at`, `count`, also filled for AI rows)
+  and adds `kind`, `id` (AI rows), `context`, `source_lang`, `target_lang`, `result` (an
+  explanation as `lemma (pos): senses`), `model`, `favorite`.
+- `history show <ID>`: full AI item (translation text, or the explanation with its
+  dictionary entries); JSON has the full `explanation`.
+- `history delete --id <ID>` deletes one AI item; `history clear` clears lookups and AI
+  items, except AI items marked as favorites (as 001 keeps favorites).
 - `fav add --id <ID>` / `fav remove --id <ID>` mark AI items; `fav list` shows both kinds.
 
 ## Stability
