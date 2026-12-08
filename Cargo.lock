@@ -1395,6 +1395,7 @@ dependencies = [
  "directories",
  "flate2",
  "html2text",
+ "insta",
  "offlinegloss-core",
  "rusqlite",
  "ruzstd",

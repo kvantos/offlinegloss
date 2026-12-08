@@ -19,6 +19,11 @@ impl CancelFlag {
         self.0.store(true, Ordering::SeqCst);
     }
 
+    /// Clears the flag so the next operation can run (interactive sessions).
+    pub fn reset(&self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+
     pub fn is_cancelled(&self) -> bool {
         self.0.load(Ordering::SeqCst)
     }

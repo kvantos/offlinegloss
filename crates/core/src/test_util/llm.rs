@@ -401,6 +401,31 @@ pub fn publish_test_model(dir: &Path, base_url: &str, id: &str, version: &str) -
     }
 }
 
+/// Registers a synthetic catalog model `<data>/models/<id>.gguf` directly (no download)
+/// and makes it active if no model is; returns the row.
+pub fn install_test_model(
+    paths: &crate::paths::Paths,
+    config_file: &Path,
+    id: &str,
+) -> crate::llm::registry::InstalledModel {
+    use crate::llm::registry;
+    let db = crate::userdata::db::UserDb::open(&paths.user_db()).expect("open user.db");
+    let file = paths.models_dir().join(format!("{id}.gguf"));
+    std::fs::create_dir_all(paths.models_dir()).expect("models dir");
+    let size = TestGguf::qwen35(&format!("Test {id}")).write(&file);
+    let meta = crate::llm::gguf::read(&file).expect("valid test gguf").meta;
+    let mut item = publish_test_model(&std::env::temp_dir(), "http://127.0.0.1:1", id, "1");
+    let _ = std::fs::remove_file(std::env::temp_dir().join(format!("{id}-1.gguf")));
+    item.file_size = size;
+    let row = registry::catalog_row(&item, meta, size);
+    registry::upsert(&db, &row).expect("insert model");
+    let settings = crate::settings::Settings::load(config_file).expect("settings");
+    if registry::active(&db, &settings).expect("active").is_none() {
+        registry::set_active(config_file, Some(id)).expect("set active");
+    }
+    row
+}
+
 /// A catalog document newer than the built-in one, so it is used once fetched.
 pub fn model_catalog_json(models: &[CatalogModel]) -> String {
     serde_json::to_string_pretty(&ModelCatalog {

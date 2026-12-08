@@ -29,6 +29,7 @@ tempfile = { workspace = true, optional = true }
 
 [dev-dependencies]
 tempfile.workspace = true
+insta.workspace = true
 offlinegloss-core = { path = ".", features = ["test-util"] }
 
 [lints]

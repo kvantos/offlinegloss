@@ -14,10 +14,13 @@ the built-in ARM translation, 4 cores. See R3 for why it ran with 3.5 GB instead
 ## Go / no-go
 
 **GO** for local inference with llama.cpp on Linux and Android (x86_64 and arm64 builds; both
-run in the emulator, see R3). **macOS is not yet measured**: no Mac was available. It becomes the first task of
-`/speckit-tasks` (a `workflow_dispatch` CI job on a `macos-latest` Apple Silicon runner that builds the
-spike with Metal and runs it with Qwen3.5 0.8B). Story 1 may start in parallel. If that job
-fails, the plan is revisited before Story 1 is merged.
+run in the emulator, see R3), and **GO for macOS correctness**: the `macos-spike` job of
+`.github/workflows/llm-smoke.yml` (run 48016731405, 2026-12-08) built the spike with Metal on a
+GitHub `macos-latest` runner and ran the quick set with Qwen3.5 0.8B (see R1). **macOS speed is
+not yet measured**: the hosted runner is a virtual machine ("Apple M1 (Virtual)") whose GPU is
+emulated, and generation ran at about 0.1 tokens/s, which says nothing about a real Mac. SC-002
+on macOS stays open until the smoke job (T075) or a manual run on real Apple Silicon hardware
+measures it.
 
 ## R1. Inference runtime and build
 
@@ -33,6 +36,12 @@ spike machine (then cached).
   workspace's `unsafe_code = "forbid"` lint stays.
 - Android: `cargo ndk --platform 26 -t arm64-v8a -t x86_64 build --release` with NDK 30: both
   build first try (2 min each), 8.5 MB static binaries.
+- macOS (GitHub `macos-latest` runner: Apple M1 (Virtual), 3 cores, 7.5 GB, Metal through the
+  VM's emulated GPU; Qwen3.5 0.8B, context 4096): builds with the `metal` feature first try;
+  load 1.8 s; load cancellation works; 4/4 translations in the target language with the same
+  meaning as on Linux (e.g. `我在图书馆阅读一本书。`); generation cancellation immediate; the
+  explanation is valid JSON; peak memory footprint 0.9 GB (max RSS 1.45 GB). Speed is not
+  representative: first token 8–9 s and about 0.1 tokens/s on the emulated GPU.
 - Load cancellation: the load progress callback returning `false` aborts loading (measured:
   the abort took effect for every model; memory is freed when the error is dropped).
 - Generation cancellation: polling the cancel flag once per generated token stopped output in

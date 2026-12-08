@@ -56,6 +56,11 @@ impl CoreError {
         }
     }
 
+    /// [`CoreError::InvalidData`] for callers outside this crate.
+    pub fn invalid_data(path: impl Into<PathBuf>, reason: impl Into<String>) -> Self {
+        Self::invalid(path, reason)
+    }
+
     pub(crate) fn invalid(path: impl Into<PathBuf>, reason: impl Into<String>) -> Self {
         CoreError::InvalidData {
             path: path.into(),

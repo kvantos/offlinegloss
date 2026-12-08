@@ -135,6 +135,28 @@ pub trait LlmEngine: Send + Sync {
     ) -> Result<GenOutcome, LlmError>;
 }
 
+/// Testing hook (research R13): path of a JSON script for the scripted engine. Only
+/// honoured in builds with the `test-util` feature (tests, the CLI's `dev-fixtures`).
+pub const ENV_TEST_ENGINE: &str = "OFFLINEGLOSS_TEST_ENGINE";
+
+/// The scripted engine named by [`ENV_TEST_ENGINE`], if set and supported by this build.
+#[allow(unused_variables)]
+pub fn test_engine_from_env(
+    model_id: &str,
+    n_ctx: u32,
+    progress: &mut dyn FnMut(f32),
+    cancel: &CancelFlag,
+) -> Option<Result<Box<dyn LlmEngine>, LlmError>> {
+    #[cfg(feature = "test-util")]
+    if let Some(path) = std::env::var_os(ENV_TEST_ENGINE) {
+        use crate::test_util::llm::ScriptedEngine;
+        let engine = ScriptedEngine::script_from_file(std::path::Path::new(&path))
+            .and_then(|s| ScriptedEngine::load(s, model_id, n_ctx, progress, cancel));
+        return Some(engine.map(|e| Box::new(e) as Box<dyn LlmEngine>));
+    }
+    None
+}
+
 /// Rough token count without a tokenizer (see [`LlmEngine::count_tokens`]).
 pub fn estimate_tokens(text: &str) -> usize {
     let (mut han, mut other) = (0usize, 0usize);
