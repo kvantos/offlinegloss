@@ -1,6 +1,7 @@
 //! `offlinegloss` — offline dictionary and translator for Chinese, English and Russian.
 
 mod cmd;
+mod engine;
 mod output;
 
 use std::path::PathBuf;
@@ -67,6 +68,10 @@ enum Command {
     Fav(cmd::fav::FavArgs),
     /// Read or change settings
     Config(cmd::config::ConfigArgs),
+    /// Translate text with the local language model
+    Translate(cmd::translate::TranslateArgs),
+    /// Install and manage language models
+    Model(cmd::model::ModelArgs),
     #[cfg(feature = "dev-fixtures")]
     #[command(hide = true)]
     Dev(cmd::dev::DevArgs),
@@ -102,6 +107,8 @@ fn run(cli: &Cli, out: &mut Output) -> CliResult {
         Command::History(a) => cmd::history::run(&ctx, a),
         Command::Fav(a) => cmd::fav::run(&ctx, a),
         Command::Config(a) => cmd::config::run(&ctx, a),
+        Command::Translate(a) => cmd::translate::run(&ctx, a),
+        Command::Model(a) => cmd::model::run(&ctx, a),
         #[cfg(feature = "dev-fixtures")]
         Command::Dev(a) => cmd::dev::run(&ctx, a),
     }

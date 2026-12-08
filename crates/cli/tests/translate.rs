@@ -1,0 +1,205 @@
+//! 002 T029: `translate` with the scripted engine (contracts/cli.md `translate`, SC-003).
+
+mod common;
+
+use std::time::{Duration, Instant};
+
+use common::{Env, finish, read_until, write_stdin};
+use offlinegloss_core::test_util::llm::{Script, ScriptedRule, ScriptedTurn};
+
+fn env_with(turns: Vec<ScriptedTurn>) -> Env {
+    let e = Env::with_dicts();
+    e.model("tiny");
+    e.set_script(&Script::turns(turns));
+    e
+}
+
+#[test]
+fn argument_streams_only_the_translation() {
+    let e = env_with(vec![ScriptedTurn::text(&["我在", "图书馆", "读书。"])]);
+    let (code, out, err) = e.run(&["translate", "--to", "zh", "Я читаю книгу в библиотеке."]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(out, "我在图书馆读书。\n");
+    assert!(err.contains("ru → zh · tiny"), "{err}");
+    assert!(err.contains("Loading tiny"), "{err}");
+}
+
+#[test]
+fn stdin_keeps_paragraph_breaks() {
+    let e = env_with(vec![ScriptedTurn::text(&[
+        "First paragraph.\n\nSecond paragraph.",
+    ])]);
+    let (code, out, _) = e.run_with_stdin(
+        &["translate", "--to", "en"],
+        "Первый абзац.\n\nВторой абзац.",
+    );
+    assert_eq!(code, 0);
+    assert_eq!(out, "First paragraph.\n\nSecond paragraph.\n");
+}
+
+#[test]
+fn default_target_and_fallback() {
+    let e = env_with(vec![]);
+    e.config("[model]\nactive = \"tiny\"\n[translate]\ntarget = \"ru\"\n");
+    let (_, _, err) = e.run(&["translate", "Hello"]);
+    assert!(err.contains("en → ru"), "{err}");
+    let (_, _, err) = e.run(&["translate", "Привет"]);
+    assert!(
+        err.contains("ru → en"),
+        "default equals source → English: {err}"
+    );
+}
+
+#[test]
+fn interactive_session_reuses_the_model() {
+    let e = Env::with_dicts();
+    e.model("tiny");
+    e.set_script(&Script {
+        rules: vec![
+            ScriptedRule {
+                contains: "to English".into(),
+                turn: ScriptedTurn::text(&["Hello"]),
+            },
+            ScriptedRule {
+                contains: "to Simplified Chinese".into(),
+                turn: ScriptedTurn::text(&["你好"]),
+            },
+        ],
+        ..Script::default()
+    });
+    let (code, out, err) = e.run_with_stdin(
+        &["translate", "-i"],
+        "Привет\n:to zh\nHello\n:from ru\n:from auto\n:bogus\n:quit\nnever\n",
+    );
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(out, "Hello\n你好\n");
+    assert!(err.contains("ru → en") && err.contains("en → zh"), "{err}");
+    assert_eq!(err.matches("Loading tiny").count(), 1, "loaded once: {err}");
+    assert!(err.contains("unknown command :bogus"));
+}
+
+#[test]
+fn json_output() {
+    let e = env_with(vec![ScriptedTurn::text(&["你好"])]);
+    let (code, v) = e.json(&["translate", "--to", "zh", "Hello"]);
+    assert_eq!(code, 0);
+    assert_eq!(v["text"], "你好");
+    assert_eq!(v["from"], "en");
+    assert_eq!(v["to"], "zh");
+    assert_eq!(v["detected"], true);
+    assert_eq!(v["model"], "tiny");
+    assert_eq!(v["parts"], 1);
+    assert!(v["ms"].is_u64());
+}
+
+#[test]
+fn usage_errors_exit_2_without_loading() {
+    let e = env_with(vec![]);
+    for args in [
+        vec!["translate", "--to", "ru", "Привет"],
+        vec!["translate", "   "],
+        vec!["translate", "--to", "en", "123"],
+    ] {
+        let (code, out, err) = e.run(&args);
+        assert_eq!(code, 2, "{args:?}: {err}");
+        assert!(out.is_empty());
+        assert!(!err.contains("Loading"), "{args:?} loaded a model: {err}");
+    }
+    let long = "я".repeat(10_001);
+    let (code, _, err) = e.run(&["translate", "--to", "en", &long]);
+    assert_eq!(code, 2);
+    assert!(err.contains("10000"), "{err}");
+    let (_, _, err) = e.run(&["translate", "--to", "ru", "Привет"]);
+    assert!(err.contains("source and target are both ru"), "{err}");
+}
+
+#[test]
+fn no_model_exits_6_and_lookup_still_works() {
+    let e = Env::with_dicts();
+    let (code, out, err) = e.run(&["translate", "--to", "en", "Привет"]);
+    assert_eq!(code, 6, "{err}");
+    assert!(out.is_empty());
+    assert!(err.contains("needs a language model"), "{err}");
+    assert!(err.contains("offlinegloss model catalog"), "{err}");
+    let (code, v) = e.json(&["translate", "--to", "en", "Привет"]);
+    assert_eq!(code, 6);
+    assert_eq!(v["error"]["code"], "model_needed");
+    let (code, out, _) = e.run(&["lookup", "книгами"]);
+    assert_eq!(code, 0);
+    assert!(out.contains("книга"));
+}
+
+#[test]
+fn unknown_model_option_is_not_found() {
+    let e = env_with(vec![]);
+    let (code, _, err) = e.run(&["translate", "--model", "nope", "--to", "en", "Привет"]);
+    assert_eq!(code, 1, "{err}");
+}
+
+#[cfg(unix)]
+#[test]
+fn ctrl_c_stops_within_a_second() {
+    let e = env_with(vec![ScriptedTurn::slow(
+        &[
+            "One ", "two ", "three ", "four ", "five ", "six ", "seven ", "eight",
+        ],
+        300,
+    )]);
+    let mut child = e.spawn(&["translate", "--to", "en", "Раз два три четыре пять шесть."]);
+    let seen = read_until(&mut child, "two ");
+    let t = Instant::now();
+    common::interrupt(&child);
+    let (code, rest, err) = finish(child);
+    assert!(
+        t.elapsed() < Duration::from_secs(1),
+        "took {:?}",
+        t.elapsed()
+    );
+    assert_eq!(code, 130, "{err}");
+    assert!(err.contains("[cancelled]"), "{err}");
+    let all = seen + &rest;
+    assert!(all.starts_with("One two "), "partial text stays: {all}");
+    assert!(!all.contains("eight"));
+
+    // The tool is usable again at once, and nothing was saved to history.
+    let (code, out, _) = e.run(&["history", "list"]);
+    assert_eq!(code, 0);
+    assert!(!out.contains("Раз"), "{out}");
+}
+
+#[cfg(unix)]
+#[test]
+fn ctrl_c_while_waiting_for_input_exits_at_once() {
+    let e = env_with(vec![ScriptedTurn::text(&["Hi"])]);
+    let mut child = e.spawn(&["translate", "-i", "--to", "en"]);
+    write_stdin(&mut child, "Привет\n");
+    read_until(&mut child, "Hi");
+    let t = Instant::now();
+    common::interrupt(&child);
+    let status = child.wait().unwrap();
+    assert!(t.elapsed() < Duration::from_secs(1));
+    assert_eq!(status.code(), Some(130));
+}
+
+#[cfg(unix)]
+#[test]
+fn second_ctrl_c_exits_immediately() {
+    // A slow load: the first Ctrl-C asks it to stop, the second exits without waiting.
+    let e = env_with(vec![]);
+    e.set_script(&Script {
+        load: Some(offlinegloss_core::test_util::llm::ScriptedLoad {
+            steps: 1,
+            delay_ms: 60_000,
+        }),
+        ..Script::default()
+    });
+    let child = e.spawn(&["translate", "--to", "en", "Привет"]);
+    std::thread::sleep(Duration::from_millis(300));
+    common::interrupt(&child);
+    std::thread::sleep(Duration::from_millis(50));
+    common::interrupt(&child);
+    let t = Instant::now();
+    let (code, _, _) = finish(child);
+    assert!(t.elapsed() < Duration::from_secs(1));
+    assert_eq!(code, 130);
+}
