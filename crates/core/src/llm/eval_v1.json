@@ -1,0 +1,667 @@
+{
+ "version": 1,
+ "sentences": [
+  {
+   "id": "s-zh-01",
+   "lang": "zh",
+   "text": "我每天早上七点起床。"
+  },
+  {
+   "id": "s-zh-02",
+   "lang": "zh",
+   "text": "这家饭馆的饺子很好吃。"
+  },
+  {
+   "id": "s-zh-03",
+   "lang": "zh",
+   "text": "请问，去火车站怎么走？"
+  },
+  {
+   "id": "s-zh-04",
+   "lang": "zh",
+   "text": "我昨天在书店买了两本小说。"
+  },
+  {
+   "id": "s-zh-05",
+   "lang": "zh",
+   "text": "明天可能会下雨，记得带伞。"
+  },
+  {
+   "id": "s-zh-06",
+   "lang": "zh",
+   "text": "他的中文说得越来越流利了。"
+  },
+  {
+   "id": "s-zh-07",
+   "lang": "zh",
+   "text": "周末我们打算去郊外爬山。"
+  },
+  {
+   "id": "s-zh-08",
+   "lang": "zh",
+   "text": "这件衣服太贵了，能便宜一点吗？"
+  },
+  {
+   "id": "s-zh-09",
+   "lang": "zh",
+   "text": "孩子们在公园里放风筝。"
+  },
+  {
+   "id": "s-zh-10",
+   "lang": "zh",
+   "text": "我对这个问题有不同的看法。"
+  },
+  {
+   "id": "s-zh-11",
+   "lang": "zh",
+   "text": "医生建议他多休息，少熬夜。"
+  },
+  {
+   "id": "s-zh-12",
+   "lang": "zh",
+   "text": "由于交通堵塞，会议推迟了半个小时。"
+  },
+  {
+   "id": "s-zh-13",
+   "lang": "zh",
+   "text": "她把钥匙忘在办公室了。"
+  },
+  {
+   "id": "s-zh-14",
+   "lang": "zh",
+   "text": "这座城市的地铁系统非常方便。"
+  },
+  {
+   "id": "s-zh-15",
+   "lang": "zh",
+   "text": "我们应该珍惜身边的每一个人。"
+  },
+  {
+   "id": "s-zh-16",
+   "lang": "zh",
+   "text": "学习一门外语需要耐心和坚持。"
+  },
+  {
+   "id": "s-zh-17",
+   "lang": "zh",
+   "text": "他一边听音乐，一边做作业。"
+  },
+  {
+   "id": "s-zh-18",
+   "lang": "zh",
+   "text": "只要努力，就一定能实现自己的梦想。"
+  },
+  {
+   "id": "s-zh-19",
+   "lang": "zh",
+   "text": "新开的图书馆吸引了很多年轻读者。"
+  },
+  {
+   "id": "s-zh-20",
+   "lang": "zh",
+   "text": "请在下午五点之前把报告发给我。"
+  },
+  {
+   "id": "s-zh-21",
+   "lang": "zh",
+   "text": "国家统计局公布，今年第三季度经济同比增长百分之四点八。"
+  },
+  {
+   "id": "s-zh-22",
+   "lang": "zh",
+   "text": "气象部门发布暴雨预警，提醒市民减少不必要的外出。"
+  },
+  {
+   "id": "s-zh-23",
+   "lang": "zh",
+   "text": "该公司宣布将在明年推出一款新型电动汽车。"
+  },
+  {
+   "id": "s-zh-24",
+   "lang": "zh",
+   "text": "专家指出，人工智能将深刻改变教育行业。"
+  },
+  {
+   "id": "s-zh-25",
+   "lang": "zh",
+   "text": "当地政府决定投资建设一座新的跨江大桥。"
+  },
+  {
+   "id": "s-zh-26",
+   "lang": "zh",
+   "text": "随着旅游旺季的到来，各大景区游客数量明显增加。"
+  },
+  {
+   "id": "s-zh-27",
+   "lang": "zh",
+   "text": "研究人员发现，适量运动有助于改善睡眠质量。"
+  },
+  {
+   "id": "s-zh-28",
+   "lang": "zh",
+   "text": "这项新政策旨在减轻中小企业的税收负担。"
+  },
+  {
+   "id": "s-zh-29",
+   "lang": "zh",
+   "text": "上周末，我和朋友去了一趟杭州。我们在西湖边散步，还坐船游览了湖心岛。\n\n晚上，我们在一家老字号餐厅吃了东坡肉和西湖醋鱼。虽然人很多，但是等待是值得的。"
+  },
+  {
+   "id": "s-zh-30",
+   "lang": "zh",
+   "text": "今天上午，市政府召开新闻发布会，介绍了城市垃圾分类工作的最新进展。\n\n据介绍，目前全市居民小区的垃圾分类覆盖率已经达到百分之九十五。下一步，政府将重点推进学校和商场的分类工作。"
+  },
+  {
+   "id": "s-en-01",
+   "lang": "en",
+   "text": "I usually walk to work when the weather is nice."
+  },
+  {
+   "id": "s-en-02",
+   "lang": "en",
+   "text": "Could you tell me where the nearest pharmacy is?"
+  },
+  {
+   "id": "s-en-03",
+   "lang": "en",
+   "text": "We are planning a small party for her birthday."
+  },
+  {
+   "id": "s-en-04",
+   "lang": "en",
+   "text": "He forgot to turn off the lights before leaving."
+  },
+  {
+   "id": "s-en-05",
+   "lang": "en",
+   "text": "This soup tastes even better the next day."
+  },
+  {
+   "id": "s-en-06",
+   "lang": "en",
+   "text": "My sister has been learning to play the piano for three years."
+  },
+  {
+   "id": "s-en-07",
+   "lang": "en",
+   "text": "Please call me as soon as you arrive at the airport."
+  },
+  {
+   "id": "s-en-08",
+   "lang": "en",
+   "text": "The train was delayed because of heavy snow."
+  },
+  {
+   "id": "s-en-09",
+   "lang": "en",
+   "text": "I can't decide which of these two jackets to buy."
+  },
+  {
+   "id": "s-en-10",
+   "lang": "en",
+   "text": "They moved to a quiet village near the coast."
+  },
+  {
+   "id": "s-en-11",
+   "lang": "en",
+   "text": "If you have any questions, don't hesitate to ask."
+  },
+  {
+   "id": "s-en-12",
+   "lang": "en",
+   "text": "The museum is closed on Mondays."
+  },
+  {
+   "id": "s-en-13",
+   "lang": "en",
+   "text": "She smiled and handed me a cup of hot tea."
+  },
+  {
+   "id": "s-en-14",
+   "lang": "en",
+   "text": "Reading before bed helps me fall asleep faster."
+  },
+  {
+   "id": "s-en-15",
+   "lang": "en",
+   "text": "Our neighbours are very friendly and helpful."
+  },
+  {
+   "id": "s-en-16",
+   "lang": "en",
+   "text": "I'd rather stay at home tonight and watch a film."
+  },
+  {
+   "id": "s-en-17",
+   "lang": "en",
+   "text": "The children were excited about their first day at school."
+  },
+  {
+   "id": "s-en-18",
+   "lang": "en",
+   "text": "It took us two hours to find a parking space."
+  },
+  {
+   "id": "s-en-19",
+   "lang": "en",
+   "text": "He apologised for being late to the meeting."
+  },
+  {
+   "id": "s-en-20",
+   "lang": "en",
+   "text": "You should back up your files regularly."
+  },
+  {
+   "id": "s-en-21",
+   "lang": "en",
+   "text": "The central bank left interest rates unchanged for the third month in a row."
+  },
+  {
+   "id": "s-en-22",
+   "lang": "en",
+   "text": "Scientists have discovered a new species of frog in the rainforest."
+  },
+  {
+   "id": "s-en-23",
+   "lang": "en",
+   "text": "The city council approved a plan to expand the public bike-sharing system."
+  },
+  {
+   "id": "s-en-24",
+   "lang": "en",
+   "text": "Thousands of people gathered in the square to celebrate the national holiday."
+  },
+  {
+   "id": "s-en-25",
+   "lang": "en",
+   "text": "The company reported a sharp rise in profits in the second quarter."
+  },
+  {
+   "id": "s-en-26",
+   "lang": "en",
+   "text": "Heavy rains caused flooding in several southern provinces."
+  },
+  {
+   "id": "s-en-27",
+   "lang": "en",
+   "text": "The government announced new measures to support small businesses."
+  },
+  {
+   "id": "s-en-28",
+   "lang": "en",
+   "text": "Experts warn that rising temperatures could threaten water supplies."
+  },
+  {
+   "id": "s-en-29",
+   "lang": "en",
+   "text": "Last summer we rented a small cabin by a lake. Every morning we went swimming before breakfast.\n\nIn the evenings we sat by the fire and told stories. It was the most relaxing holiday we have ever had."
+  },
+  {
+   "id": "s-en-30",
+   "lang": "en",
+   "text": "The local library will close for renovation next month. The work is expected to take about six months.\n\nDuring this time, a temporary branch will open in the community centre. Borrowed books can be returned there."
+  },
+  {
+   "id": "s-ru-01",
+   "lang": "ru",
+   "text": "Я каждый день пью кофе с молоком."
+  },
+  {
+   "id": "s-ru-02",
+   "lang": "ru",
+   "text": "Скажите, пожалуйста, как пройти к вокзалу?"
+  },
+  {
+   "id": "s-ru-03",
+   "lang": "ru",
+   "text": "Мы договорились встретиться у входа в метро."
+  },
+  {
+   "id": "s-ru-04",
+   "lang": "ru",
+   "text": "Он пришёл домой с книгами."
+  },
+  {
+   "id": "s-ru-05",
+   "lang": "ru",
+   "text": "Вчера вечером мы смотрели старый фильм."
+  },
+  {
+   "id": "s-ru-06",
+   "lang": "ru",
+   "text": "У моей бабушки в саду растут яблоки и груши."
+  },
+  {
+   "id": "s-ru-07",
+   "lang": "ru",
+   "text": "Не забудь выключить свет, когда будешь уходить."
+  },
+  {
+   "id": "s-ru-08",
+   "lang": "ru",
+   "text": "Этот магазин открыт до десяти часов вечера."
+  },
+  {
+   "id": "s-ru-09",
+   "lang": "ru",
+   "text": "Она учится в университете на втором курсе."
+  },
+  {
+   "id": "s-ru-10",
+   "lang": "ru",
+   "text": "Летом мы обычно ездим на дачу."
+  },
+  {
+   "id": "s-ru-11",
+   "lang": "ru",
+   "text": "Мне нужно купить подарок для брата."
+  },
+  {
+   "id": "s-ru-12",
+   "lang": "ru",
+   "text": "Из-за дождя матч перенесли на завтра."
+  },
+  {
+   "id": "s-ru-13",
+   "lang": "ru",
+   "text": "Я давно не видел своих школьных друзей."
+  },
+  {
+   "id": "s-ru-14",
+   "lang": "ru",
+   "text": "Дети слепили во дворе большого снеговика."
+  },
+  {
+   "id": "s-ru-15",
+   "lang": "ru",
+   "text": "Если будет время, загляни ко мне в гости."
+  },
+  {
+   "id": "s-ru-16",
+   "lang": "ru",
+   "text": "Врач посоветовал ему больше гулять на свежем воздухе."
+  },
+  {
+   "id": "s-ru-17",
+   "lang": "ru",
+   "text": "Поезд прибывает на третий путь."
+  },
+  {
+   "id": "s-ru-18",
+   "lang": "ru",
+   "text": "Она так волновалась, что не могла уснуть."
+  },
+  {
+   "id": "s-ru-19",
+   "lang": "ru",
+   "text": "Мы сняли квартиру недалеко от центра."
+  },
+  {
+   "id": "s-ru-20",
+   "lang": "ru",
+   "text": "Чтобы выучить язык, нужно заниматься каждый день."
+  },
+  {
+   "id": "s-ru-21",
+   "lang": "ru",
+   "text": "Центральный банк сохранил ключевую ставку на прежнем уровне."
+  },
+  {
+   "id": "s-ru-22",
+   "lang": "ru",
+   "text": "В Москве открылась выставка современного искусства."
+  },
+  {
+   "id": "s-ru-23",
+   "lang": "ru",
+   "text": "Учёные создали новый материал для солнечных батарей."
+  },
+  {
+   "id": "s-ru-24",
+   "lang": "ru",
+   "text": "Правительство утвердило программу развития общественного транспорта."
+  },
+  {
+   "id": "s-ru-25",
+   "lang": "ru",
+   "text": "В ближайшие дни в регионе ожидаются сильные морозы."
+  },
+  {
+   "id": "s-ru-26",
+   "lang": "ru",
+   "text": "Компания объявила о запуске нового завода в Казани."
+  },
+  {
+   "id": "s-ru-27",
+   "lang": "ru",
+   "text": "По данным статистики, число туристов выросло на пятнадцать процентов."
+  },
+  {
+   "id": "s-ru-28",
+   "lang": "ru",
+   "text": "Школьники приняли участие во всероссийской олимпиаде по математике."
+  },
+  {
+   "id": "s-ru-29",
+   "lang": "ru",
+   "text": "В субботу мы ходили в лес за грибами. Погода была тёплая, и мы набрали целую корзину.\n\nВечером бабушка пожарила грибы с картошкой. Это был лучший ужин за всё лето."
+  },
+  {
+   "id": "s-ru-30",
+   "lang": "ru",
+   "text": "Городские власти объявили о ремонте центральной площади. Работы начнутся в апреле и продлятся до осени.\n\nНа время ремонта будет изменено движение автобусов. Подробная схема опубликована на сайте мэрии."
+  }
+ ],
+ "words": [
+  {
+   "id": "w-zh-01",
+   "lang": "zh",
+   "word": "打算",
+   "context": "我打算明年去北京。",
+   "explain_lang": "en"
+  },
+  {
+   "id": "w-zh-02",
+   "lang": "zh",
+   "word": "马马虎虎",
+   "context": "他做事总是马马虎虎的。",
+   "explain_lang": "en"
+  },
+  {
+   "id": "w-zh-03",
+   "lang": "zh",
+   "word": "热闹",
+   "context": "春节的时候，街上特别热闹。",
+   "explain_lang": "en"
+  },
+  {
+   "id": "w-zh-04",
+   "lang": "zh",
+   "word": "图书馆",
+   "context": "我常常去图书馆看书。",
+   "explain_lang": "en"
+  },
+  {
+   "id": "w-zh-05",
+   "lang": "zh",
+   "word": "一举两得",
+   "context": "骑自行车上班既锻炼身体又省钱，真是一举两得。",
+   "explain_lang": "en"
+  },
+  {
+   "id": "w-zh-06",
+   "lang": "zh",
+   "word": "担心",
+   "context": "别担心，一切都会好的。",
+   "explain_lang": "en"
+  },
+  {
+   "id": "w-zh-07",
+   "lang": "zh",
+   "word": "方便",
+   "context": "这里交通很方便。",
+   "explain_lang": "en"
+  },
+  {
+   "id": "w-zh-08",
+   "lang": "zh",
+   "word": "经验",
+   "context": "她有丰富的教学经验。",
+   "explain_lang": "en"
+  },
+  {
+   "id": "w-zh-09",
+   "lang": "zh",
+   "word": "吃醋",
+   "context": "他看到女朋友和别人说话就吃醋了。",
+   "explain_lang": "en"
+  },
+  {
+   "id": "w-zh-10",
+   "lang": "zh",
+   "word": "了解",
+   "context": "我不太了解这个情况。",
+   "explain_lang": "en"
+  },
+  {
+   "id": "w-en-01",
+   "lang": "en",
+   "word": "reluctant",
+   "context": "He was reluctant to leave the party.",
+   "explain_lang": "ru"
+  },
+  {
+   "id": "w-en-02",
+   "lang": "en",
+   "word": "ran",
+   "context": "She ran to the station to catch the last train.",
+   "explain_lang": "ru"
+  },
+  {
+   "id": "w-en-03",
+   "lang": "en",
+   "word": "children",
+   "context": "The children were playing in the garden.",
+   "explain_lang": "ru"
+  },
+  {
+   "id": "w-en-04",
+   "lang": "en",
+   "word": "break the ice",
+   "context": "He told a joke to break the ice.",
+   "explain_lang": "ru"
+  },
+  {
+   "id": "w-en-05",
+   "lang": "en",
+   "word": "thoroughly",
+   "context": "Wash the vegetables thoroughly before cooking.",
+   "explain_lang": "ru"
+  },
+  {
+   "id": "w-en-06",
+   "lang": "en",
+   "word": "borrowed",
+   "context": "I borrowed this book from the library.",
+   "explain_lang": "ru"
+  },
+  {
+   "id": "w-en-07",
+   "lang": "en",
+   "word": "worse",
+   "context": "The weather got worse in the afternoon.",
+   "explain_lang": "ru"
+  },
+  {
+   "id": "w-en-08",
+   "lang": "en",
+   "word": "appointment",
+   "context": "I have a dentist appointment at three.",
+   "explain_lang": "ru"
+  },
+  {
+   "id": "w-en-09",
+   "lang": "en",
+   "word": "give up",
+   "context": "Don't give up, you're almost there!",
+   "explain_lang": "ru"
+  },
+  {
+   "id": "w-en-10",
+   "lang": "en",
+   "word": "mice",
+   "context": "We heard mice in the attic.",
+   "explain_lang": "ru"
+  },
+  {
+   "id": "w-ru-01",
+   "lang": "ru",
+   "word": "книгами",
+   "context": "Он пришёл домой с книгами.",
+   "explain_lang": "en"
+  },
+  {
+   "id": "w-ru-02",
+   "lang": "ru",
+   "word": "пошла",
+   "context": "Она пошла в магазин за хлебом.",
+   "explain_lang": "en"
+  },
+  {
+   "id": "w-ru-03",
+   "lang": "ru",
+   "word": "лучше",
+   "context": "Сегодня мне гораздо лучше.",
+   "explain_lang": "en"
+  },
+  {
+   "id": "w-ru-04",
+   "lang": "ru",
+   "word": "людей",
+   "context": "На площади было много людей.",
+   "explain_lang": "en"
+  },
+  {
+   "id": "w-ru-05",
+   "lang": "ru",
+   "word": "вешать нос",
+   "context": "Не вешай нос, всё получится!",
+   "explain_lang": "en"
+  },
+  {
+   "id": "w-ru-06",
+   "lang": "ru",
+   "word": "красивее",
+   "context": "Этот парк красивее, чем тот.",
+   "explain_lang": "en"
+  },
+  {
+   "id": "w-ru-07",
+   "lang": "ru",
+   "word": "детьми",
+   "context": "Она гуляет с детьми в парке.",
+   "explain_lang": "en"
+  },
+  {
+   "id": "w-ru-08",
+   "lang": "ru",
+   "word": "успел",
+   "context": "Я не успел на автобус.",
+   "explain_lang": "en"
+  },
+  {
+   "id": "w-ru-09",
+   "lang": "ru",
+   "word": "окна",
+   "context": "Из окна открывается вид на реку.",
+   "explain_lang": "en"
+  },
+  {
+   "id": "w-ru-10",
+   "lang": "ru",
+   "word": "съел",
+   "context": "Кто съел мой бутерброд?",
+   "explain_lang": "en"
+  }
+ ]
+}

@@ -1,0 +1,91 @@
+---
+source: crates/core/tests/eval.rs
+assertion_line: 129
+expression: md
+---
+# OfflineGloss evaluation report
+
+| | |
+|---|---|
+| Model | tiny — Tiny |
+| Model version | 1 |
+| File sha256 | abababababababababababababababababababababababababababababababab |
+| Eval set | v1 |
+| Prompt version | 1 |
+| Threads | 4 |
+| Context | 4096 |
+| Device class | desktop |
+| Date | DATE |
+| Run | complete; partial: first 2 per direction and language (--limit) |
+
+## Summary
+
+| Direction | Items | In target language | Median TTFT (ms) | Median tokens/s |
+|---|---|---|---|---|
+| zh → en | 2 | 2/2 (100%) | 0 | – |
+| zh → ru | 2 | 2/2 (100%) | 0 | – |
+| en → zh | 2 | 2/2 (100%) | 0 | – |
+| en → ru | 2 | 2/2 (100%) | 0 | – |
+| ru → zh | 2 | 2/2 (100%) | 0 | – |
+| ru → en | 2 | 2/2 (100%) | 0 | – |
+
+| Words | Items | Structured | Matches dictionary | Median total (s) |
+|---|---|---|---|---|
+| zh | 2 | 2/2 (100%) | – | 0.0 |
+| en | 2 | 2/2 (100%) | – | 0.0 |
+| ru | 2 | 2/2 (100%) | 1/1 (100%) | 0.0 |
+
+## Translations
+
+### zh → en
+
+| # | ID | Input | Output | TTFT ms | Total ms | Tok/s | Target lang | Rating |
+|---|---|---|---|---|---|---|---|---|
+| 1 | s-zh-01>en | 我每天早上七点起床。 | I am reading. | 0 | 0 | – | yes | |
+| 2 | s-zh-02>en | 这家饭馆的饺子很好吃。 | I am reading. | 0 | 0 | – | yes | |
+
+### zh → ru
+
+| # | ID | Input | Output | TTFT ms | Total ms | Tok/s | Target lang | Rating |
+|---|---|---|---|---|---|---|---|---|
+| 1 | s-zh-01>ru | 我每天早上七点起床。 | Я читаю. | 0 | 0 | – | yes | |
+| 2 | s-zh-02>ru | 这家饭馆的饺子很好吃。 | Я читаю. | 0 | 0 | – | yes | |
+
+### en → zh
+
+| # | ID | Input | Output | TTFT ms | Total ms | Tok/s | Target lang | Rating |
+|---|---|---|---|---|---|---|---|---|
+| 1 | s-en-01>zh | I usually walk to work when the weather is nice. | 我在读书。 | 0 | 0 | – | yes | |
+| 2 | s-en-02>zh | Could you tell me where the nearest pharmacy is? | 我在读书。 | 0 | 0 | – | yes | |
+
+### en → ru
+
+| # | ID | Input | Output | TTFT ms | Total ms | Tok/s | Target lang | Rating |
+|---|---|---|---|---|---|---|---|---|
+| 1 | s-en-01>ru | I usually walk to work when the weather is nice. | Я читаю. | 0 | 0 | – | yes | |
+| 2 | s-en-02>ru | Could you tell me where the nearest pharmacy is? | Я читаю. | 0 | 0 | – | yes | |
+
+### ru → zh
+
+| # | ID | Input | Output | TTFT ms | Total ms | Tok/s | Target lang | Rating |
+|---|---|---|---|---|---|---|---|---|
+| 1 | s-ru-01>zh | Я каждый день пью кофе с молоком. | 我在读书。 | 0 | 0 | – | yes | |
+| 2 | s-ru-02>zh | Скажите, пожалуйста, как пройти к вокзалу? | 我在读书。 | 0 | 0 | – | yes | |
+
+### ru → en
+
+| # | ID | Input | Output | TTFT ms | Total ms | Tok/s | Target lang | Rating |
+|---|---|---|---|---|---|---|---|---|
+| 1 | s-ru-01>en | Я каждый день пью кофе с молоком. | I am reading. | 0 | 0 | – | yes | |
+| 2 | s-ru-02>en | Скажите, пожалуйста, как пройти к вокзалу? | I am reading. | 0 | 0 | – | yes | |
+
+## Words
+
+| # | ID | Word | Context | Explanation | TTFT ms | Total ms | Tok/s | Structured | Matches dictionary | Rating |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | w-zh-01 | 打算 | 我打算明年去北京。 | книга (noun): book | 0 | 0 | – | yes | – | |
+| 2 | w-zh-02 | 马马虎虎 | 他做事总是马马虎虎的。 | книга (noun): book | 0 | 0 | – | yes | – | |
+| 3 | w-en-01 | reluctant | He was reluctant to leave the party. | книга (noun): book | 0 | 0 | – | yes | – | |
+| 4 | w-en-02 | ran | She ran to the station to catch the last train. | книга (noun): book | 0 | 0 | – | yes | – | |
+| 5 | w-ru-01 | книгами | Он пришёл домой с книгами. | книга (noun): book | 0 | 0 | – | yes | yes | |
+| 6 | w-ru-02 | пошла | Она пошла в магазин за хлебом. | книга (noun): book | 0 | 0 | – | yes | – | |

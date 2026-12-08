@@ -72,6 +72,8 @@ enum Command {
     Translate(cmd::translate::TranslateArgs),
     /// Explain a word with the dictionary and the local language model
     Explain(cmd::explain::ExplainArgs),
+    /// Run the built-in evaluation set and write a report
+    Eval(cmd::eval::EvalArgs),
     /// Install and manage language models
     Model(cmd::model::ModelArgs),
     #[cfg(feature = "dev-fixtures")]
@@ -111,6 +113,7 @@ fn run(cli: &Cli, out: &mut Output) -> CliResult {
         Command::Config(a) => cmd::config::run(&ctx, a),
         Command::Translate(a) => cmd::translate::run(&ctx, a),
         Command::Explain(a) => cmd::explain::run(&ctx, a),
+        Command::Eval(a) => cmd::eval::run(&ctx, a),
         Command::Model(a) => cmd::model::run(&ctx, a),
         #[cfg(feature = "dev-fixtures")]
         Command::Dev(a) => cmd::dev::run(&ctx, a),

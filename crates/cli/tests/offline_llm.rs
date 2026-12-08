@@ -80,3 +80,14 @@ fn explain_makes_no_connection() {
     std::thread::sleep(std::time::Duration::from_millis(100));
     assert_eq!(hits.load(Ordering::SeqCst), 0);
 }
+
+#[test]
+fn eval_makes_no_connection() {
+    let (e, hits) = offline_env();
+    e.set_script(&offlinegloss_core::test_util::llm::eval_script());
+    let out = e.t.dir.path().join("eval-out");
+    let (code, _, err) = e.run(&["eval", "--limit", "1", "--out", out.to_str().unwrap()]);
+    assert_eq!(code, 0, "{err}");
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    assert_eq!(hits.load(Ordering::SeqCst), 0);
+}

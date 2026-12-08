@@ -414,8 +414,9 @@ pub fn install_test_model(
     std::fs::create_dir_all(paths.models_dir()).expect("models dir");
     let size = TestGguf::qwen35(&format!("Test {id}")).write(&file);
     let meta = crate::llm::gguf::read(&file).expect("valid test gguf").meta;
-    let mut item = publish_test_model(&std::env::temp_dir(), "http://127.0.0.1:1", id, "1");
-    let _ = std::fs::remove_file(std::env::temp_dir().join(format!("{id}-1.gguf")));
+    // A private directory: tests run in parallel and use the same ids.
+    let scratch = tempfile::tempdir().expect("temp dir");
+    let mut item = publish_test_model(scratch.path(), "http://127.0.0.1:1", id, "1");
     item.file_size = size;
     let row = registry::catalog_row(&item, meta, size);
     registry::upsert(&db, &row).expect("insert model");
@@ -434,6 +435,25 @@ pub fn model_catalog_json(models: &[CatalogModel]) -> String {
         models: models.to_vec(),
     })
     .expect("serializable")
+}
+
+/// A script answering every eval item: explanations (a valid JSON with sense "book"),
+/// and translations in the requested target language.
+pub fn eval_script() -> Script {
+    let answer = r#"{"lemma": "книга", "pos": "noun", "pronunciation": "", "meaning_in_context": "a book", "senses": ["book"], "examples": [], "notes": ""}"#;
+    let rule = |contains: &str, text: &str| ScriptedRule {
+        contains: contains.into(),
+        turn: ScriptedTurn::text(&[text]),
+    };
+    Script {
+        rules: vec![
+            rule("Explanation language:", answer),
+            rule("to Simplified Chinese.", "我在读书。"),
+            rule("to English.", "I am reading."),
+            rule("to Russian.", "Я читаю."),
+        ],
+        ..Script::default()
+    }
 }
 
 #[cfg(test)]

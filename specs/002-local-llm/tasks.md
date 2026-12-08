@@ -172,16 +172,16 @@ memory estimate; `§5 <Type>.<field>` = core domain types.
 
 ### Tests for User Story 4 (write first)
 
-- [ ] T063 [P] [US4] Eval set tests in `crates/core/tests/eval.rs`: `eval_v1.json` parses; 90 source sentences (30 per language, 6 multi-paragraph) → 180 items, 30 per direction; 30 words, 10 per language, each with context; stable order; `--limit N` takes the first N per direction/language (research R9)
-- [ ] T064 [P] [US4] Eval runner/report tests in `crates/core/tests/eval.rs` with `ScriptedEngine`: header (model id/name/version/sha256, `eval set v1`, `prompt version 1`, threads, context, device class, date); per-item checks; summary medians; partial and incomplete markers; two runs list the same items in the same order (FR-026, FR-027; insta snapshot of the Markdown with timings redacted)
-- [ ] T065 [P] [US4] CLI tests in `crates/cli/tests/eval.rs`: `--out`, `--only translate|explain`, `--limit`, progress on stderr, summary on stdout, Ctrl-C → report for done items, exit 130 (contracts/cli.md `eval`)
+- [X] T063 [P] [US4] Eval set tests in `crates/core/tests/eval.rs`: `eval_v1.json` parses; 90 source sentences (30 per language, 6 multi-paragraph) → 180 items, 30 per direction; 30 words, 10 per language, each with context; stable order; `--limit N` takes the first N per direction/language (research R9)
+- [X] T064 [P] [US4] Eval runner/report tests in `crates/core/tests/eval.rs` with `ScriptedEngine`: header (model id/name/version/sha256, `eval set v1`, `prompt version 1`, threads, context, device class, date); per-item checks; summary medians; partial and incomplete markers; two runs list the same items in the same order (FR-026, FR-027; insta snapshot of the Markdown with timings redacted)
+- [X] T065 [P] [US4] CLI tests in `crates/cli/tests/eval.rs`: `--out`, `--only translate|explain`, `--limit`, progress on stderr, summary on stdout, Ctrl-C → report for done items, exit 130 (contracts/cli.md `eval`)
 
 ### Implementation for User Story 4
 
-- [ ] T066 [P] [US4] Write the eval set `crates/core/src/llm/eval_v1.json` (90 sentences zh/en/ru, everyday to news register, 6 multi-paragraph; 30 words incl. nouns, verbs, adjectives, an idiom, inflected forms such as `книгами`, each with a context sentence) (research R9)
-- [ ] T067 [US4] Implement `crates/core/src/llm/eval.rs`: load set, iterate via `service::translate`/`service::explain`, collect timings and checks (`in_target_lang`, `structured`, `matches_dictionary`), write `.jsonl` incrementally and the Markdown report with header, per-item table with `rating` column, summaries; stop after the current item on cancel (research R9)
-- [ ] T068 [US4] Implement CLI `eval` in `crates/cli/src/cmd/eval.rs` (default out `<data>/eval/`) (contracts/cli.md `eval`)
-- [ ] T069 [US4] Extend `crates/cli/tests/offline_llm.rs` with `eval --limit 1` (SC-007)
+- [X] T066 [P] [US4] Write the eval set `crates/core/src/llm/eval_v1.json` (90 sentences zh/en/ru, everyday to news register, 6 multi-paragraph; 30 words incl. nouns, verbs, adjectives, an idiom, inflected forms such as `книгами`, each with a context sentence) (research R9)
+- [X] T067 [US4] Implement `crates/core/src/llm/eval.rs`: load set, iterate via `service::translate`/`service::explain`, collect timings and checks (`in_target_lang`, `structured`, `matches_dictionary`), write `.jsonl` incrementally and the Markdown report with header, per-item table with `rating` column, summaries; stop after the current item on cancel (research R9)
+- [X] T068 [US4] Implement CLI `eval` in `crates/cli/src/cmd/eval.rs` (default out `<data>/eval/`) (contracts/cli.md `eval`)
+- [X] T069 [US4] Extend `crates/cli/tests/offline_llm.rs` with `eval --limit 1` (SC-007)
 
 **Checkpoint**: all four stories pass independently; quickstart.md §6 with a real model
 
