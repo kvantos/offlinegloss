@@ -76,6 +76,9 @@ Examples:
 Notes: книгами is the instrumental plural (with the preposition с, "with").
 ```
 
+- `WORD` is at most 100 characters and `--context` at most 1000 (longer → exit 2, usage);
+  a word whose language cannot be told from its script needs `--from` (exit 2 otherwise).
+  Without `--context`, `meaning_in_context` is always omitted (null in JSON).
 - While generating, stderr shows a spinner (the structured answer is printed when complete,
   research R8). Unstructured fallback prints `(unstructured answer)` then the raw text.
 - No dictionary hit: prints `Not in installed dictionaries.` then the explanation with the note

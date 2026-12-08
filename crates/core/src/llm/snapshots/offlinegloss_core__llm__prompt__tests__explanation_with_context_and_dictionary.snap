@@ -1,0 +1,42 @@
+---
+source: crates/core/src/llm/prompt.rs
+assertion_line: 167
+expression: "knigami(Lang::En, Some(\"Он пришёл с книгами.\"), &dict)"
+---
+[system]
+You are a language tutor for learners of Chinese, English and Russian. Explain the word the user gives you. Use the dictionary entries, when there are any, as the reference for its meanings and do not contradict them. Answer with one JSON object with these keys:
+- lemma: the base (dictionary) form of the word
+- pos: its part of speech
+- pronunciation: IPA for Russian and English words, pinyin with tone marks for Chinese
+- meaning_in_context: what the word means in the given sentence; an empty string when there is no sentence
+- senses: 1 to 4 main meanings, each a few words, not sentences
+- examples: up to 2 short example sentences, each with source (in the word's language) and translation (in the explanation language)
+- notes: one or two sentences on grammar or usage, for example which form the word is in
+Write pos, meaning_in_context, senses, translations and notes in the explanation language. Keep every field short.
+
+[user]
+Word: бежала
+Word language: Russian
+Sentence: Она бежала к станции.
+Base form (from the dictionary): бежать
+Dictionary entries:
+бежать (verb)
+1. to run
+2. to flee, to escape
+
+Explanation language: English
+
+[assistant]
+{"lemma": "бежать", "pos": "verb", "pronunciation": "[bʲɪˈʐatʲ]", "meaning_in_context": "was running: she was hurrying to the station on foot", "senses": ["to run", "to flee, to escape"], "examples": [{"source": "Дети бегут в школу.", "translation": "The children are running to school."}], "notes": "бежала is the past tense, feminine singular. бежать is irregular: бегу, бежишь, бегут."}
+
+[user]
+Word: книгами
+Word language: Russian
+Sentence: Он пришёл с книгами.
+Base form (from the dictionary): книга
+Dictionary entries:
+книга (noun)
+1. book
+2. register, ledger
+
+Explanation language: English

@@ -1,10 +1,12 @@
 //! Orchestration over `&dyn LlmEngine` (constitution II): translation (chunked, streamed)
 //! and word explanation. Used by the CLI now and by the server in feature 003.
 
+use super::explain::{self, ExplainRequest, Explanation, ExplanationBody};
 use super::translate::{self, ThinkFilter, TranslateRequest, Translation};
-use super::{GenEnd, GenRequest, LlmEngine, LlmError, prompt};
+use super::{GenEnd, GenRequest, LlmEngine, LlmError, grammar, prompt};
 use crate::CoreError;
 use crate::cancel::CancelFlag;
+use crate::dict::EntryHit;
 
 /// Sampling for translation (research R5).
 pub const TRANSLATE_TEMPERATURE: f32 = 0.2;
@@ -87,4 +89,77 @@ pub fn translate(
         }
     }
     Ok(result)
+}
+
+/// Sampling for explanations (research R8); the retry is greedy.
+pub const EXPLAIN_TEMPERATURE: f32 = 0.2;
+pub const EXPLAIN_MAX_TOKENS: u32 = 400;
+
+/// Explains `req.word` with the model. `hits` is the 001 lookup result for the word
+/// (shown to the user before this is called); its top entries are given to the model as
+/// reference and a resolved headword becomes the base form (FR-018). An answer that is not
+/// a valid explanation is retried once greedily, then returned as `Unstructured` (FR-020).
+/// Cancellation returns [`LlmError::Cancelled`].
+pub fn explain(
+    engine: &dyn LlmEngine,
+    req: &ExplainRequest,
+    hits: &[EntryHit],
+    cancel: &CancelFlag,
+) -> Result<Explanation, LlmError> {
+    let (word, context) = explain::validate(&req.word, req.context.as_deref())?;
+    let dictionary = explain::dictionary_hits(hits);
+    let from = explain::word_lang(&word, req.from, &dictionary)?;
+    let reference = explain::dictionary_reference(&dictionary);
+    let messages = prompt::explanation_messages(&prompt::ExplainPrompt {
+        word: &word,
+        from,
+        context: context.as_deref(),
+        lang: req.lang,
+        base_form: explain::dictionary_lemma(&dictionary),
+        dictionary: &reference,
+    });
+    let mut gen_req = GenRequest {
+        messages,
+        max_tokens: EXPLAIN_MAX_TOKENS,
+        temperature: EXPLAIN_TEMPERATURE,
+        top_p: TRANSLATE_TOP_P,
+        grammar: Some(grammar::explain_gbnf()),
+        json_schema: Some(grammar::explain_json_schema()),
+    };
+    let mut raw = String::new();
+    let mut body = None;
+    for attempt in 0..2 {
+        if attempt == 1 {
+            gen_req.temperature = 0.0;
+        }
+        let outcome = engine.generate(&gen_req, cancel, &mut |_| {})?;
+        if outcome.end == GenEnd::Cancelled || cancel.is_cancelled() {
+            return Err(LlmError::Cancelled);
+        }
+        if !outcome.text.trim().is_empty() || raw.is_empty() {
+            raw = outcome.text;
+        }
+        if let Ok(mut s) = explain::parse(&raw) {
+            explain::apply_dictionary_lemma(&mut s, &dictionary);
+            // FR-019: meaning in context only when there is a context.
+            if context.is_none() {
+                s.meaning_in_context = None;
+            }
+            body = Some(ExplanationBody::Structured(s));
+            break;
+        }
+    }
+    let body = body.unwrap_or_else(|| ExplanationBody::Unstructured {
+        text: explain::unstructured_text(&raw),
+    });
+    Ok(Explanation {
+        word,
+        context,
+        lang: req.lang,
+        from,
+        model_id: engine.model_info().id.clone(),
+        backed_by_dictionary: !dictionary.is_empty(),
+        dictionary,
+        body,
+    })
 }

@@ -4,7 +4,7 @@ use clap::Args;
 use offlinegloss_core::dict::lookup::{self, SUGGESTION_LIMIT};
 use offlinegloss_core::dict::registry;
 use offlinegloss_core::dict::render::entry_to_text;
-use offlinegloss_core::dict::{LookupQuery, LookupResult, MatchKind};
+use offlinegloss_core::dict::{EntryHit, LookupQuery, LookupResult, MatchKind};
 use offlinegloss_core::lang::Lang;
 use offlinegloss_core::userdata::history;
 
@@ -96,10 +96,16 @@ fn print_result(ctx: &Ctx, r: &LookupResult) {
         }
         return;
     }
+    print_hits(ctx, &r.hits);
+}
 
+/// Dictionary hits in the 001 format: form lines, then entries grouped under a rule per
+/// dictionary.
+pub fn print_hits(ctx: &Ctx, hits: &[EntryHit]) {
+    let out = &ctx.out;
     // "книгами → книга  (instrumental plural)" for every lemma reached via a form.
     let mut shown = Vec::new();
-    for h in &r.hits {
+    for h in hits {
         if let MatchKind::Form { form, tags } = &h.matched {
             let line = match tags {
                 Some(t) => format!("{form} → {}  ({t})", out.bold(&h.entry.headword)),
@@ -113,7 +119,7 @@ fn print_result(ctx: &Ctx, r: &LookupResult) {
     }
 
     let mut current: Option<&str> = None;
-    for h in &r.hits {
+    for h in hits {
         if current != Some(h.dict_id.as_str()) {
             let title = format!("── {} ", h.dict_name);
             let pad = RULE_WIDTH

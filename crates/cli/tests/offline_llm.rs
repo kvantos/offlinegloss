@@ -66,3 +66,17 @@ fn translate_makes_no_connection() {
     std::thread::sleep(std::time::Duration::from_millis(100));
     assert_eq!(hits.load(Ordering::SeqCst), 0);
 }
+
+#[test]
+fn explain_makes_no_connection() {
+    let (e, hits) = offline_env();
+    e.set_script(&Script::turns(vec![ScriptedTurn::text(&[
+        r#"{"lemma": "книга", "pos": "noun", "pronunciation": "", "meaning_in_context": "",
+           "senses": ["book"], "examples": [], "notes": ""}"#,
+    ])]));
+    let (code, out, err) = e.run(&["explain", "книгами"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains("1. book"));
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    assert_eq!(hits.load(Ordering::SeqCst), 0);
+}

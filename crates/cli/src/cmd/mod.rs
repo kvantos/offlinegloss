@@ -4,6 +4,7 @@ pub mod config;
 #[cfg(feature = "dev-fixtures")]
 pub mod dev;
 pub mod dict;
+pub mod explain;
 pub mod fav;
 pub mod history;
 pub mod lookup;
