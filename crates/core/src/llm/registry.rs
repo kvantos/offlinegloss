@@ -233,3 +233,151 @@ pub fn catalog_row(
         installed_at: now_rfc3339(),
     }
 }
+
+/// Options of `model import`.
+#[derive(Debug, Clone, Default)]
+pub struct ImportOptions {
+    /// Id to register under (default `file-<slug of the file name>`).
+    pub id: Option<String>,
+    /// Display name (default: GGUF `general.name`, else the file stem).
+    pub name: Option<String>,
+    /// Replace an imported model with the same id.
+    pub replace: bool,
+}
+
+/// `file-<slug>` id for an imported file: lowercase ASCII letters and digits, other runs
+/// become one `-` (data-model.md §2 Models.id).
+pub fn import_id(file_stem: &str) -> String {
+    let mut slug = String::new();
+    for c in file_stem.chars() {
+        if c.is_ascii_alphanumeric() || c == '.' {
+            slug.push(c.to_ascii_lowercase());
+        } else if !slug.ends_with('-') {
+            slug.push('-');
+        }
+    }
+    let slug = slug.trim_matches(['-', '.']);
+    let mut id = format!("file-{}", if slug.is_empty() { "model" } else { slug });
+    id.truncate(64);
+    id.trim_end_matches(['-', '.']).to_owned()
+}
+
+/// `model import` (desktop only, FR-005): checks the file is a usable GGUF, registers it by
+/// absolute path without copying or changing it, and makes it active if no model is.
+pub fn import(
+    db: &UserDb,
+    config_file: &Path,
+    file: &Path,
+    opts: &ImportOptions,
+) -> Result<super::install::InstallOutcome> {
+    if cfg!(target_os = "android") {
+        return Err(CoreError::InvalidInput(
+            "importing model files is not supported on Android; install models from the \
+             catalog"
+                .into(),
+        ));
+    }
+    let path = std::fs::canonicalize(file)
+        .map_err(|e| CoreError::invalid(file, format!("cannot open the file: {e}")))?;
+    let md = std::fs::metadata(&path).map_err(|e| CoreError::invalid(&path, e.to_string()))?;
+    if !md.is_file() {
+        return Err(CoreError::invalid(&path, "not a file"));
+    }
+    let info = gguf::read(&path)?;
+    info.validate(&path)?;
+
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("model");
+    let id = match &opts.id {
+        Some(id) if super::catalog::is_valid_model_id(id) => id.clone(),
+        Some(id) => {
+            return Err(CoreError::InvalidInput(format!(
+                "invalid model id '{id}': use 2–64 lowercase letters, digits, '.' or '-'"
+            )));
+        }
+        None => import_id(stem),
+    };
+    if let Some(existing) = get(db, &id)? {
+        if existing.origin == ModelOrigin::Catalog {
+            return Err(CoreError::Conflict(format!(
+                "'{id}' is a catalog model; choose another id with --id"
+            )));
+        }
+        if !opts.replace {
+            return Err(CoreError::Conflict(format!(
+                "model '{id}' is already installed; use --replace to replace it or --id to \
+                 choose another id"
+            )));
+        }
+    }
+    let mtime = md
+        .modified()
+        .ok()
+        .map(time::OffsetDateTime::from)
+        .map_or_else(|| "unknown".to_owned(), |t| t.date().to_string());
+    let name = opts
+        .name
+        .clone()
+        .or(info.name.clone())
+        .filter(|n| !n.trim().is_empty())
+        .unwrap_or_else(|| stem.to_owned());
+    let row = InstalledModel {
+        id: id.clone(),
+        origin: ModelOrigin::File,
+        path: path.to_string_lossy().into_owned(),
+        name,
+        version: format!("file-{mtime}"),
+        file_size: md.len(),
+        sha256: None,
+        meta: info.meta,
+        installed_at: now_rfc3339(),
+    };
+    upsert(db, &row)?;
+    let settings = Settings::load(config_file)?;
+    let became_active = active(db, &settings)?.is_none();
+    if became_active {
+        set_active(config_file, Some(&id))?;
+    }
+    Ok(super::install::InstallOutcome {
+        model: row,
+        became_active,
+    })
+}
+
+/// `model remove`: deletes a catalog model's file (and partial downloads) but only
+/// unregisters an imported one; clears `model.active` if it named this model.
+pub fn remove(db: &UserDb, paths: &Paths, config_file: &Path, id: &str) -> Result<InstalledModel> {
+    let m = get(db, id)?.ok_or_else(|| {
+        CoreError::NotFound(format!(
+            "model '{id}' is not installed (see `offlinegloss model list`)"
+        ))
+    })?;
+    if m.origin == ModelOrigin::Catalog {
+        let path = m.file_path(paths);
+        match std::fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(CoreError::invalid(&path, format!("cannot delete: {e}"))),
+        }
+        if let Ok(dir) = std::fs::read_dir(paths.models_partial_dir()) {
+            let prefix = format!("{id}-");
+            for entry in dir.flatten() {
+                let name = entry.file_name();
+                let name = name.to_string_lossy();
+                // `<id>-<version>.gguf.part`; versions start with a digit, so the partial
+                // download of a longer id (`<id>-q4km-…`) is not touched.
+                let ours = name
+                    .strip_prefix(&prefix)
+                    .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()));
+                if ours && name.ends_with(".gguf.part") {
+                    let _ = std::fs::remove_file(entry.path());
+                }
+            }
+        }
+    }
+    db.conn()
+        .execute("DELETE FROM models WHERE id = ?1", params![id])?;
+    if Settings::load(config_file)?.model.active.as_deref() == Some(id) {
+        set_active(config_file, None)?;
+    }
+    Ok(m)
+}

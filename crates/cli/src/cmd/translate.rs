@@ -137,14 +137,48 @@ fn interactive(ctx: &Ctx, args: &TranslateArgs) -> CliResult {
             model.id
         );
     }
-    let stdin = std::io::stdin();
-    let mut lines = stdin.lock().lines();
+    // Lines come from a reader thread so the model can be unloaded while idle (FR-010).
+    let (tx, rx) = std::sync::mpsc::channel::<std::io::Result<String>>();
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lock().lines() {
+            if tx.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    let idle = match ctx.settings.model.idle_unload_secs {
+        0 => None,
+        n => Some(Duration::from_secs(n)),
+    };
+    let mut prompt = true;
     loop {
-        if tty {
+        if tty && prompt {
             eprint!("> ");
             let _ = std::io::stderr().flush();
         }
-        let Some(line) = lines.next() else { break };
+        prompt = true;
+        let next = match (idle, loaded.is_some()) {
+            (Some(limit), true) => match rx.recv_timeout(limit) {
+                Ok(l) => Some(l),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                    loaded = None;
+                    eprintln!(
+                        "{}Model unloaded after {} s without a request.",
+                        if tty { "\n" } else { "" },
+                        limit.as_secs()
+                    );
+                    if tty {
+                        eprint!("> ");
+                        let _ = std::io::stderr().flush();
+                    }
+                    prompt = false;
+                    continue;
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => None,
+            },
+            _ => rx.recv().ok(),
+        };
+        let Some(line) = next else { break };
         let line = line.map_err(|e| CliError::Usage(format!("cannot read input: {e}")))?;
         let line = line.trim();
         if line.is_empty() {

@@ -203,3 +203,48 @@ fn second_ctrl_c_exits_immediately() {
     assert!(t.elapsed() < Duration::from_secs(1));
     assert_eq!(code, 130);
 }
+
+// ------------------------------------------------------------------ Story 3 (T057)
+
+fn interactive_env() -> Env {
+    let e = Env::with_dicts();
+    e.model("tiny");
+    e.set_script(&Script {
+        fallback: Some(ScriptedTurn::text(&["ok"])),
+        ..Script::default()
+    });
+    e
+}
+
+#[test]
+fn idle_session_unloads_and_reloads() {
+    let e = interactive_env();
+    e.config("[model]\nactive = \"tiny\"\nidle_unload_secs = 1\n");
+    let mut child = e.spawn(&["translate", "-i", "--to", "en"]);
+    write_stdin(&mut child, "Привет\n");
+    read_until(&mut child, "ok\n");
+    std::thread::sleep(Duration::from_millis(1600));
+    write_stdin(&mut child, "Пока\n");
+    read_until(&mut child, "ok\n");
+    write_stdin(&mut child, ":quit\n");
+    let (code, _, err) = finish(child);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(err.matches("Loading tiny").count(), 2, "{err}");
+    assert!(
+        err.contains("Model unloaded after 1 s without a request."),
+        "{err}"
+    );
+}
+
+#[test]
+fn unload_command_frees_and_next_line_reloads() {
+    let e = interactive_env();
+    let (code, out, err) = e.run_with_stdin(
+        &["translate", "-i", "--to", "en"],
+        "Привет\n:unload\nПока\nЕщё\n",
+    );
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(out, "ok\nok\nok\n");
+    assert!(err.contains("Model unloaded."), "{err}");
+    assert_eq!(err.matches("Loading tiny").count(), 2, "{err}");
+}

@@ -184,3 +184,211 @@ fn offline_refresh_falls_back_with_a_note() {
     assert!(out.contains("gemma-4-e2b-q4km"));
     assert!(err.contains("Offline"), "{err}");
 }
+
+// ------------------------------------------------------------------ Story 3 (T056)
+
+mod story3 {
+    use super::*;
+    use offlinegloss_core::llm::catalog::{ModelCatalog, save_cache};
+    use offlinegloss_core::test_util::llm::{Script, ScriptedLoad, ScriptedTurn, TestGguf};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn import_list_info_remove() {
+        let e = Env::new();
+        let file = e.t.dir.path().join("Some Model.gguf");
+        TestGguf::qwen35("Tiny Qwen").write(&file);
+        let bytes = std::fs::read(&file).unwrap();
+
+        let (code, out, err) = e.run(&["model", "import", file.to_str().unwrap()]);
+        assert_eq!(code, 0, "{err}");
+        assert!(out.contains("Imported file-some-model (Tiny Qwen"), "{out}");
+        assert!(out.contains("file-some-model is now the active model"));
+        assert_eq!(std::fs::read(&file).unwrap(), bytes, "file untouched");
+
+        let (code, _, err) = e.run(&["model", "import", file.to_str().unwrap()]);
+        assert_eq!(code, 5, "conflict: {err}");
+        let (code, v) = e.json(&[
+            "model",
+            "import",
+            file.to_str().unwrap(),
+            "--id",
+            "mine",
+            "--name",
+            "Mine",
+        ]);
+        assert_eq!(code, 0);
+        assert_eq!(
+            (v["id"].as_str(), v["name"].as_str()),
+            (Some("mine"), Some("Mine"))
+        );
+        assert_eq!(v["active"], false);
+        let (code, _, _) = e.run(&[
+            "model",
+            "import",
+            file.to_str().unwrap(),
+            "--id",
+            "mine",
+            "--replace",
+        ]);
+        assert_eq!(code, 0);
+
+        let (_, v) = e.json(&["model", "list"]);
+        let rows = v.as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        assert!(
+            rows.iter()
+                .all(|m| m["origin"] == "file" && m["status"] == "ready")
+        );
+
+        let (code, out, _) = e.run(&["model", "info", "file-some-model"]);
+        assert_eq!(code, 0);
+        for k in [
+            "Origin",
+            "file",
+            "Memory needed",
+            "Memory available",
+            "Active",
+            "yes",
+        ] {
+            assert!(out.contains(k), "{k}: {out}");
+        }
+        let (_, v) = e.json(&["model", "info", "file-some-model"]);
+        assert!(v["mem_required"].as_u64().unwrap() > 512 << 20);
+        assert!(v["available_memory"].is_u64());
+        assert_eq!(v["installed"]["origin"], "file");
+        let (code, v) = e.json(&["model", "info", "gemma-4-e2b-q4km"]);
+        assert_eq!(code, 0, "catalog-only models have info too");
+        assert_eq!(v["status"], "not_installed");
+        assert_eq!(e.run(&["model", "info", "nope"]).0, 1);
+
+        // Remove: without a TTY it needs --yes (exit 2).
+        let (code, _, err) = e.run(&["model", "remove", "file-some-model"]);
+        assert_eq!(code, 2, "{err}");
+        assert!(err.contains("--yes"));
+        let (code, out, _) = e.run(&["model", "remove", "file-some-model", "--yes"]);
+        assert_eq!(code, 0);
+        assert!(out.contains("Removed file-some-model."));
+        assert!(file.exists(), "imported file is kept");
+        let (code, _, err) = e.run(&["translate", "--to", "en", "Привет"]);
+        assert_eq!(code, 6, "active model cleared: {err}");
+    }
+
+    #[test]
+    fn import_of_a_truncated_file_exits_4() {
+        let e = Env::new();
+        let file = e.t.dir.path().join("broken.gguf");
+        TestGguf::qwen35("Q").write(&file);
+        let bytes = std::fs::read(&file).unwrap();
+        std::fs::write(&file, &bytes[..bytes.len() - 64]).unwrap();
+        let (code, _, err) = e.run(&["model", "import", file.to_str().unwrap()]);
+        assert_eq!(code, 4, "{err}");
+        assert!(err.contains("truncated"), "{err}");
+        let (_, v) = e.json(&["model", "list"]);
+        assert_eq!(v.as_array().unwrap().len(), 0);
+    }
+
+    /// Env whose active model `tiny` needs 10 GB per the catalog, and a `small` model
+    /// (200 MB) is in the catalog too.
+    fn big_model_env() -> Env {
+        let mut e = Env::with_dicts();
+        e.model("tiny");
+        let dir = e.t.dir.path().join("pub");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut tiny = publish_test_model(&dir, "http://127.0.0.1:1", "tiny", "1");
+        tiny.mem_required = 10_000_000_000;
+        let small = publish_test_model(&dir, "http://127.0.0.1:1", "small", "1");
+        let catalog = ModelCatalog::parse(&model_catalog_json(&[tiny, small])).unwrap();
+        save_cache(&e.t.paths, "http://127.0.0.1:1/models.json", &catalog).unwrap();
+        e.set_script(&Script::turns(vec![ScriptedTurn::text(&["Hello"])]));
+        e.extra_env.push((
+            "OFFLINEGLOSS_DEBUG_AVAILABLE_MEM".into(),
+            "3000000000".into(),
+        ));
+        e
+    }
+
+    #[test]
+    fn low_memory_refuses_with_exit_7_and_force_load_proceeds() {
+        let e = big_model_env();
+        let (code, out, err) = e.run(&["translate", "--to", "en", "Привет"]);
+        assert_eq!(code, 7, "{err}");
+        assert!(out.is_empty());
+        assert!(err.contains("10.0 GB") && err.contains("3.0 GB"), "{err}");
+        assert!(err.contains("'small'"), "smaller model hint: {err}");
+        assert!(!err.contains("Loading"), "never attempted: {err}");
+        let (code, v) = e.json(&["translate", "--to", "en", "Привет"]);
+        assert_eq!(code, 7);
+        assert_eq!(v["error"]["code"], "memory");
+
+        let (code, out, err) = e.run(&["translate", "--force-load", "--to", "en", "Привет"]);
+        assert_eq!(code, 0, "{err}");
+        assert!(
+            err.contains("--force-load") && err.contains("10.0 GB"),
+            "estimate first: {err}"
+        );
+        assert_eq!(out, "Hello\n");
+
+        let (code, _, err) = e.run(&["explain", "книгами"]);
+        assert_eq!(code, 7, "{err}");
+    }
+
+    #[test]
+    fn tight_memory_warns_and_loads() {
+        let mut e = big_model_env();
+        e.extra_env.pop();
+        e.extra_env.push((
+            "OFFLINEGLOSS_DEBUG_AVAILABLE_MEM".into(),
+            "11000000000".into(),
+        ));
+        let (code, out, err) = e.run(&["translate", "--to", "en", "Привет"]);
+        assert_eq!(code, 0, "{err}");
+        assert!(err.contains("memory is tight"), "{err}");
+        assert_eq!(out, "Hello\n");
+    }
+
+    #[test]
+    fn broken_active_model_is_a_clear_error() {
+        let e = Env::with_dicts();
+        e.model("tiny");
+        std::fs::remove_file(e.t.paths.models_dir().join("tiny.gguf")).unwrap();
+        let (code, _, err) = e.run(&["translate", "--to", "en", "Привет"]);
+        assert_eq!(code, 4, "{err}");
+        assert!(
+            err.contains("model 'tiny' is broken") && err.contains("missing"),
+            "{err}"
+        );
+        let (_, v) = e.json(&["model", "list"]);
+        assert_eq!(v[0]["status"], "broken");
+        let (code, out, _) = e.run(&["lookup", "книгами"]);
+        assert_eq!(code, 0);
+        assert!(out.contains("книга"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn ctrl_c_during_load_exits_130_promptly() {
+        let e = Env::with_dicts();
+        e.model("tiny");
+        e.set_script(&Script {
+            load: Some(ScriptedLoad {
+                steps: 100,
+                delay_ms: 100,
+            }),
+            ..Script::default()
+        });
+        let child = e.spawn(&["translate", "--to", "en", "Привет"]);
+        std::thread::sleep(Duration::from_millis(400));
+        common::interrupt(&child);
+        let t = Instant::now();
+        let (code, out, err) = common::finish(child);
+        assert!(
+            t.elapsed() < Duration::from_secs(1),
+            "took {:?}",
+            t.elapsed()
+        );
+        assert_eq!(code, 130, "{err}");
+        assert!(err.contains("Loading tiny"), "progress shown: {err}");
+        assert!(out.is_empty());
+    }
+}

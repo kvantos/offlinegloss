@@ -91,7 +91,7 @@ and `ai_history` by time; `history clear` clears both; `history delete` gains `-
 [model]
 active = "gemma-4-e2b-q4km"          # installed model id; absent = no active model
 catalog_url = "https://…/models.json" # optional override of the published model catalog
-idle_unload_secs = 300               # interactive sessions (FR-010)
+idle_unload_secs = 300               # interactive sessions (FR-010); 0 = never unload
 threads = 0                          # 0 = physical cores (R5)
 context = 0                          # 0 = default for the device class (R4)
 
