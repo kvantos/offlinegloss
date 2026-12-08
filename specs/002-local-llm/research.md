@@ -100,6 +100,36 @@ Quality, read by hand:
 - Not in the catalog: Qwen3.5 0.8B (quality), Gemma 4 E4B (slower than E2B without better
   results on this test; users can import it).
 
+**Full evaluation (T079, 2026-12-08)**: `offlinegloss eval` with eval set v1 (180 translations,
+30 per direction; 30 words) on the spike laptop, 4 threads, context 4096. Installed
+dictionaries: CC-CEDICT and `wikt-en-ru` (no English monolingual dictionary, so English words
+have no dictionary check). Reports: `<data>/eval/20261208T172838Z-gemma-4-e2b-q4km.md`,
+`20261208T180851Z-qwen3.5-2b-q4km.md`, `20261208T182617Z-qwen3.5-4b-q4km.md` (kept locally).
+
+| Model | Target language, worst direction (SC-004 ≥ 95 %) | Structured (SC-005 ≥ 90 %) | Matches dictionary | First token (median) | Tokens/s | Explanation (median) | Whole run |
+|---|---|---|---|---|---|---|---|
+| Gemma 4 E2B | 30/30 in all 6 directions | 30/30 | 18/18 | 1.4–1.6 s | 10.3–11.1 | 24–27 s | 21 min |
+| Qwen3.5 2B | 29/30 (97 %): zh→ru, en→ru | 30/30 | 18/18 | 1.1 s | 11.9–12.8 | 20–24 s | 17 min |
+| Qwen3.5 4B | 29/30 (97 %): en→ru | 30/30 | 17/18 | 2.7–2.8 s | 5.7–6.2 | 46–52 s | 40 min |
+
+Checked by hand:
+- Not in the target language: Qwen3.5 2B switched to Chinese halfway through a zh→ru sentence
+  ("…искусственный интеллект将对教育行业带来深刻变革。") and left "helpful" in English in
+  en→ru; Qwen3.5 4B left the same "helpful". Gemma 4 E2B had no such item.
+- `matches_dictionary = false`: one item, Qwen3.5 4B on `книгами`: base form `книга` is right
+  and "a written work on paper or electronic media" is the dictionary's "book" in other words,
+  so it does not contradict the first sense; its third sense "a case or container
+  (colloquial)" is wrong. Gemma 4 E2B and Qwen3.5 2B gave "book".
+- With the dictionary reference in the prompt and the dictionary headword overriding the
+  model's base form (R8), Qwen3.5 2B's explanations no longer show the spike's inflected base
+  forms or example sentences as senses; its senses are sometimes redundant ("books; books
+  (plural)"). Qwen3.5 4B's JSON fragments in senses are gone (grammar-constrained output).
+
+**Defaults confirmed**: all three meet SC-004 and SC-005; Gemma 4 E2B is the only one with no
+miss and stays the desktop default; Qwen3.5 2B stays the phone default (lowest memory, fastest,
+both gates met). The catalog `default` flags are unchanged. The reviewer's `rating` column
+(SC-004's ≥ 80 % per direction) is still open (T080).
+
 **Rationale**: SC-002 (speed) and SC-004/SC-005 (quality) on desktop; memory limits on phone.
 The 12-sentence spike set is small: the 180-item evaluation set (R9) re-checks the defaults
 before the catalog is published.
