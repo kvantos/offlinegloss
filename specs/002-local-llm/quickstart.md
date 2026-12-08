@@ -85,7 +85,7 @@ speech noun, the meaning in this sentence, ≥ 1 sense, exit 0.
 
 ```sh
 offlinegloss eval --limit 3          # quick: 3 items per direction + 3 words per language
-offlinegloss eval                    # full v1 set: ~15–20 min with Gemma 4 E2B on a 4-core laptop
+offlinegloss eval                    # full v1 set: ~20 min with Gemma 4 E2B on a 4-core laptop (measured 21 min)
 ```
 Expected: progress on stderr, summary table on stdout (target-language rate, median first
 token, median tokens/s per direction; structured rate per language), files

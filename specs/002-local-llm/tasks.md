@@ -209,7 +209,7 @@ memory estimate; `§5 <Type>.<field>` = core domain types.
 - [ ] T078 Publish `models.json` as an asset of release `models-latest`, the same way 001 publishes the dictionary catalog, matching the built-in copy (research R6)
 - [X] T079 Run the full eval (`offlinegloss eval`) with `gemma-4-e2b-q4km`, `qwen3.5-4b-q4km` and `qwen3.5-2b-q4km`; check SC-004 (≥ 95 % target language per direction) and SC-005 (≥ 90 % structured, and review by hand every structured word with `matches_dictionary = false` to confirm none contradicts the dictionary's first sense); confirm or change the catalog `default` flags in `crates/core/src/llm/models.json` and record the results in `specs/002-local-llm/research.md` R2 (plan.md Implementation Notes)
 - [ ] T080 Manual (bilingual reviewer): fill the `rating` column for the 30-sentence sample per direction of the default desktop model's report and record the rate (≥ 80 % per direction, SC-004) in `specs/002-local-llm/research.md` R2
-- [ ] T081 Run quickstart.md §1–8 end-to-end (incl. `unshare -rn` offline check and the Android emulator check in §8) and fix what fails
+- [X] T081 Run quickstart.md §1–8 end-to-end (incl. `unshare -rn` offline check and the Android emulator check in §8) and fix what fails
 - [X] T082 Delete `spikes/llm/` and the `macos-spike` job, and remove references to it in `specs/002-local-llm/research.md` and plan.md (plan.md Complexity Tracking)
 - [ ] T083 Mark feature 002 done in `docs/roadmap.md`
 

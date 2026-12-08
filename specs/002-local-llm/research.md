@@ -177,6 +177,13 @@ a 6–8 GB phone, which typically leaves 2.5–4 GB to the foreground app, so th
 carries over; Gemma 4 E2B (4.3 GB peak) could not be tried. The emulator ran in a separate,
 memory-capped systemd scope so that a second out-of-memory kill could only stop the emulator.
 
+**Quickstart §8 with the finished CLI (T081, 2026-12-08)**: x86_64 Android build of
+`offlinegloss-cli` (NDK 30, 24.6 MB; arm64-v8a also builds), same 3.5 GB emulator. Qwen3.5 2B
+installed through `model install` from a local copy of the catalog (Android refuses
+`model import` by design); `eval --only translate --limit 5`: 30/30 in the target language,
+**peak memory 1.33 GB** (≤ 2 GB). The memory check refused without `--force-load` (R4, phone
+observation). Emulator speed (8–15 s first token, 2.5–4.8 tokens/s) is not representative.
+
 **Phone speed estimate**: generation is limited by memory bandwidth. Phones with LPDDR5
 (≈ 50–60 GB/s) have about 1.5–2× the bandwidth of the spike laptop (LPDDR3-2133, ≈ 34 GB/s), so
 Qwen3.5 2B should reach roughly 10–20 tokens/s on a recent mid/high-end phone, above
@@ -211,6 +218,14 @@ buffers (sized by vocabulary × batch) and CPU-optimized weight copies (repackin
 
 **Rationale**: FR-008 needs "refuse when clearly insufficient", and an out-of-memory kill on a
 phone is worse than a false refusal; `--force-load` covers estimate errors.
+
+**Phone observation (T081, 2026-12-08)**: the catalog's `mem_required` is measured on desktop
+at context 4096 (Qwen3.5 2B: 2.4 GB), but the Android build at context 2048 peaked at 1.33 GB
+in the emulator, about half; desktop's extra is mostly CPU-specific weight repacking and
+larger compute buffers. On the 3.5 GB emulator (1.7 GB available) the check therefore refused
+a model that fits, and `--force-load` was needed. A 6–8 GB phone with 2.5 GB+ available
+passes. Feature 005 should give catalog entries a phone measurement (e.g. `mem_required` per
+device class) once it measures on a real phone.
 
 **Alternatives considered**: reading `/proc/meminfo` and `vm_stat` by hand (two parsers, a
 subprocess on macOS); `sysinfo` is maintained, cross-platform, and needs no `unsafe` in our
