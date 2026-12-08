@@ -6,9 +6,11 @@ pub mod cancel;
 pub mod dict;
 pub mod error;
 pub mod lang;
+pub mod llm;
 pub mod normalize;
 pub mod paths;
 pub mod settings;
+pub mod sysmem;
 pub mod userdata;
 
 #[cfg(feature = "test-util")]
