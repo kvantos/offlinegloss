@@ -16,7 +16,7 @@ Builds on [001's data model](../001-dictionary-lookup/data-model.md). New storag
 Imported model files are **not** copied: `user.db` records their absolute path (FR-005, "never
 modified"); if the file disappears the model shows as `broken`.
 
-## 1. Model catalog (`models.json`, format 1)
+## 1. Model catalog (`models.json`, format 1): `CatalogModel`
 
 A built-in copy is compiled into `offlinegloss-core` (so `model catalog` works before any
 network access); a newer published copy, if fetched, replaces it in `models.cache.json`
@@ -44,7 +44,7 @@ recommended_for` **and** `mem_required ≤ 0.6 × total RAM`.
 
 ## 2. `user.db` migration 2
 
-### `models` (installed models)
+### `models` (installed models): `Models`
 
 | column | type | notes |
 |---|---|---|
@@ -64,7 +64,7 @@ not installed, no model is active.
 Status (computed, not stored): `ready` (file present, size matches), `broken` (missing, size
 changed, or unreadable header), `update_available` (catalog model whose catalog version differs).
 
-### `ai_history` (translations and explanations, FR-025)
+### `ai_history` (translations and explanations, FR-025): `AiHistory`
 
 | column | type | notes |
 |---|---|---|

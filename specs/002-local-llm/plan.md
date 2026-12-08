@@ -119,6 +119,7 @@ crates/core/src/
 │   ├── db.rs                 # + migration 2
 │   └── ai_history.rs         # translations/explanations history + favorite flag
 └── test_util.rs              # + ScriptedEngine
+crates/core/tests/{gguf, model_catalog, model_registry, translate, explain, memory, eval, ai_history}.rs
 
 crates/llama/                 # offlinegloss-llama (new)
 └── src/{lib.rs, engine.rs, template.rs}   # LlamaEngine: load (progress/cancel), minijinja template, generate loop

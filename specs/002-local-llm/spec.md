@@ -320,9 +320,11 @@ right language, explanation readable as structured), plus a summary.
 **Research outcomes required before planning is fixed**
 
 - **FR-030**: The research phase MUST establish, by measurement, that local inference works on
-  desktop Linux and macOS, and on an arm64 Android emulator configured with 6–8 GB of memory (it
-  builds, loads a phone-class model within that memory, and translates). It MUST choose the
-  default models for desktop and phone, recording desktop quality and speed numbers; phone speed
+  desktop Linux and macOS, and on an Android emulator (it builds for arm64, loads a phone-class
+  model within the memory a 6–8 GB phone leaves to an app, and translates). The emulator was
+  configured with 3.5 GB, because a 6–8 GB emulator does not fit next to the desktop session on
+  the 16 GB development machine (research R3); a real 6–8 GB phone is checked in feature 005.
+  It MUST choose the default models for desktop and phone, recording desktop quality and speed numbers; phone speed
   is estimated, since emulator speed is not representative, and is measured on a real phone in
   feature 005.
 
@@ -367,10 +369,11 @@ right language, explanation readable as structured), plus a summary.
   scenarios.
 - **SC-007**: With the network disabled, translation, explanation and evaluation all work, and no
   network connection is attempted during them (verified by monitoring).
-- **SC-008**: On an arm64 Android emulator with 6–8 GB of memory, the recommended phone model
-  loads, stays within the memory limit together with the program, and completes the evaluation
-  sentences in the target language. (Readable speed on a real phone — at least 5 words per second
-  for English output — is verified in feature 005.)
+- **SC-008**: On an Android emulator with no more memory than a 6–8 GB phone leaves to an app
+  (3.5 GB, research R3), the recommended phone model loads, stays within the memory limit
+  together with the program, and completes the evaluation sentences in the target language.
+  (Readable speed on a real phone — at least 5 words per second for English output — is
+  verified in feature 005.)
 
 ## Assumptions
 
