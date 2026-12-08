@@ -94,7 +94,7 @@ specs/002-local-llm/
 ```text
 Cargo.toml                    # + members crates/llama; + workspace deps llama-cpp-2, minijinja(-contrib), sysinfo
 .github/workflows/ci.yml      # + cmake for llama builds; + cargo-ndk build of offlinegloss-llama (arm64)
-.github/workflows/llm-smoke.yml   # new, non-blocking: real model (Qwen3.5 0.8B) on linux + macos-14; macOS go/no-go
+.github/workflows/llm-smoke.yml   # new, non-blocking: real model (Qwen3.5 0.8B) on linux + macos-latest; macOS go/no-go
 
 crates/core/src/
 ├── lang.rs                   # + letter counts, dominant script, in_target_lang (R9, R11)

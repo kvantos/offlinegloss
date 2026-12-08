@@ -35,7 +35,7 @@ memory estimate; `§5 <Type>.<field>` = core domain types.
 
 **Purpose**: macOS go/no-go, new crate, dependencies, CI
 
-- [ ] T001 Add feature `metal = ["llama-cpp-2/metal"]` to `spikes/llm/Cargo.toml`, then add `.github/workflows/llm-smoke.yml` (`workflow_dispatch` only for now) with job `macos-spike` on `macos-14`: install cmake, build `spikes/llm` with `--features metal`, download Qwen3.5 0.8B Q4_K_M from its pinned Hugging Face URL, run the spike's quick set, upload `results.jsonl` as an artifact (research "Go / no-go", R1)
+- [ ] T001 Add feature `metal = ["llama-cpp-2/metal"]` to `spikes/llm/Cargo.toml`, then add `.github/workflows/llm-smoke.yml` (`workflow_dispatch` only for now) with job `macos-spike` on `macos-latest`: install cmake, build `spikes/llm` with `--features metal`, download Qwen3.5 0.8B Q4_K_M from its pinned Hugging Face URL, run the spike's quick set, upload `results.jsonl` as an artifact (research "Go / no-go", R1)
 - [ ] T002 Run the `macos-spike` job, then record the macOS numbers (build ok, load, peak RAM, first token, tokens/s, translations in target language, JSON valid) in `specs/002-local-llm/research.md` under "Go / no-go" and R1; if it fails, stop and revisit plan.md before merging Story 1
 - [ ] T003 Add workspace dependencies in `Cargo.toml`: `llama-cpp-2 = { version = "=0.1.161", default-features = false, features = ["common"] }`, `minijinja = { version = "3.1", features = ["loop_controls"] }`, `minijinja-contrib = { version = "3.1", features = ["pycompat"] }`, `sysinfo` (memory + CPU only, default features off); add member `crates/llama` (research R1, R7, R4)
 - [ ] T004 [P] Create `crates/llama` skeleton: package `offlinegloss-llama` (deps offlinegloss-core, llama-cpp-2, minijinja, minijinja-contrib; target-specific features `metal` on macOS and `android-static-stdcxx` on Android); `src/lib.rs`, `src/engine.rs`, `src/template.rs` stubs; `[lints] workspace = true` (plan.md Project Structure)
@@ -203,7 +203,7 @@ memory estimate; `§5 <Type>.<field>` = core domain types.
 
 ## Phase 8: Polish & Cross-Cutting Concerns
 
-- [ ] T075 [P] Turn `.github/workflows/llm-smoke.yml` into the real-model smoke job: `workflow_dispatch` + weekly schedule, non-blocking, on `ubuntu-latest` and `macos-14`: build the CLI with `local`, `model import` Qwen3.5 0.8B (downloaded from its pinned URL), run `eval --limit 2`, assert structure only (report exists, all items have output, JSON valid) (research R13; constitution V)
+- [ ] T075 [P] Turn `.github/workflows/llm-smoke.yml` into the real-model smoke job: `workflow_dispatch` + weekly schedule, non-blocking, on `ubuntu-latest` and `macos-latest`: build the CLI with `local`, `model import` Qwen3.5 0.8B (downloaded from its pinned URL), run `eval --limit 2`, assert structure only (report exists, all items have output, JSON valid) (research R13; constitution V)
 - [ ] T076 [P] Update `docs/cli.md` with `translate`, `explain`, `model`, `eval` and history/fav changes from contracts/cli.md
 - [ ] T077 [P] Update `README.md`: build needs `cmake` + C++ compiler, `local` feature, model catalog and licenses/attribution, privacy note (no network during translate/explain/eval)
 - [ ] T078 Publish `models.json` as an asset of release `models-latest`, the same way 001 publishes the dictionary catalog, matching the built-in copy (research R6)

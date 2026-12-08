@@ -18,7 +18,7 @@ env:
 
 jobs:
   macos-spike:
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       # actions/checkout cannot fetch from a SHA-256 repository (it always
       # creates a SHA-1 one), so check out the commit by hand.

@@ -15,7 +15,7 @@ the built-in ARM translation, 4 cores. See R3 for why it ran with 3.5 GB instead
 
 **GO** for local inference with llama.cpp on Linux and Android (x86_64 and arm64 builds; both
 run in the emulator, see R3). **macOS is not yet measured**: no Mac was available. It becomes the first task of
-`/speckit-tasks` (a `workflow_dispatch` CI job on a `macos-14` Apple Silicon runner that builds the
+`/speckit-tasks` (a `workflow_dispatch` CI job on a `macos-latest` Apple Silicon runner that builds the
 spike with Metal and runs it with Qwen3.5 0.8B). Story 1 may start in parallel. If that job
 fails, the plan is revisited before Story 1 is merged.
 
