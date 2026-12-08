@@ -1,8 +1,9 @@
 # Research: Local AI Translation and Word Explanation (002)
 
-Each item: **Decision / Rationale / Alternatives considered**. Measurements come from the spike
-in `spikes/llm/` (a throwaway program outside the workspace; it is deleted when feature 002 is
-merged) run on 2026-12-07. Raw results were kept locally in `target/spike/` (not committed).
+Each item: **Decision / Rationale / Alternatives considered**. Measurements come from a throwaway
+spike program outside the workspace, run on 2026-12-07; it was removed at the end of feature
+002 (commit 82581cc and earlier still contain it as `spikes/llm/`). Raw results were kept
+locally in `target/spike/` (not committed).
 
 **Spike machine (desktop)**: Intel i7-8559U (4 cores / 8 threads, AVX2, 2018 laptop), 16 GB RAM,
 no usable GPU, Linux; 4 threads, context 4096, CPU only. This is at the slow end of the "typical
@@ -14,13 +15,14 @@ the built-in ARM translation, 4 cores. See R3 for why it ran with 3.5 GB instead
 ## Go / no-go
 
 **GO** for local inference with llama.cpp on Linux and Android (x86_64 and arm64 builds; both
-run in the emulator, see R3), and **GO for macOS correctness**: the `macos-spike` job of
-`.github/workflows/llm-smoke.yml` (run 48016731405, 2026-12-08) built the spike with Metal on a
+run in the emulator, see R3), and **GO for macOS correctness**: a one-off `macos-spike` job of
+`.github/workflows/llm-smoke.yml` (run 48016731405, 2026-12-08; the job is now replaced by the
+real-model smoke job) built the spike with Metal on a
 GitHub `macos-latest` runner and ran the quick set with Qwen3.5 0.8B (see R1). **macOS speed is
 not yet measured**: the hosted runner is a virtual machine ("Apple M1 (Virtual)") whose GPU is
 emulated, and generation ran at about 0.1 tokens/s, which says nothing about a real Mac. SC-002
-on macOS stays open until the smoke job (T075) or a manual run on real Apple Silicon hardware
-measures it.
+on macOS stays open until a manual run on real Apple Silicon hardware measures it (the smoke
+job runs on the same kind of VM, so it checks correctness only).
 
 ## R1. Inference runtime and build
 
@@ -350,6 +352,6 @@ usage error stating the limit (spec assumption).
   pinned to a commit URL.
 - Download tests reuse 001's in-process Range-capable HTTP server.
 - Real-model smoke job (non-blocking, `workflow_dispatch` + weekly): downloads Qwen3.5 0.8B,
-  runs `eval --limit 2` on Linux and macOS (this job also covers the macOS go/no-go), and asserts
-  structure only.
+  runs `eval --limit 2` on Linux and a translation-only `--limit 1` on macOS (the hosted macOS
+  VM generates about 0.1 tokens/s, R1), and asserts structure only.
 - CI builds `offlinegloss-llama` for `aarch64-linux-android` (cargo-ndk) to keep 005 unblocked.

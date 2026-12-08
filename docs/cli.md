@@ -1,8 +1,10 @@
 # `offlinegloss` command reference
 
-User guide for the command-line tool. The authoritative contract (exact JSON shapes and
-stability rules) is [specs/001-dictionary-lookup/contracts/cli.md](../specs/001-dictionary-lookup/contracts/cli.md);
-this page must stay consistent with it.
+User guide for the command-line tool. The authoritative contracts (exact JSON shapes and
+stability rules) are [specs/001-dictionary-lookup/contracts/cli.md](../specs/001-dictionary-lookup/contracts/cli.md)
+(dictionaries, history, settings) and
+[specs/002-local-llm/contracts/cli.md](../specs/002-local-llm/contracts/cli.md) (models,
+translation, explanations, evaluation); this page must stay consistent with them.
 
 ## Global options
 
@@ -10,7 +12,7 @@ this page must stay consistent with it.
 |---|---|
 | `--data-dir <PATH>` | data directory (also `OFFLINEGLOSS_DATA_DIR`) |
 | `--json` | one JSON document on stdout, also for errors: `{"error":{"code","message"}}` |
-| `--no-history` | do not record this lookup in the history |
+| `--no-history` | do not record this lookup, translation or explanation in the history |
 | `--color auto\|always\|never` | colors in human output (`NO_COLOR` is respected) |
 
 `OFFLINEGLOSS_CONFIG` sets the path of `config.toml`. Results go to stdout; progress, hints
@@ -24,8 +26,10 @@ and errors to stderr.
 | 1 | not found (lookup without hits, unknown id, word not in history/favorites) | `not_found` |
 | 2 | usage error (bad arguments, empty query, unknown setting, missing `--yes` in a script) | `usage` |
 | 3 | network unavailable or download failed | `network` |
-| 4 | data error (corrupt or incomplete file, checksum mismatch, directory not writable) | `data`, `integrity` |
-| 5 | refused (dictionary id already exists, non-interactive) | `conflict` |
+| 4 | data error (corrupt or incomplete file, checksum mismatch, unsupported model file, directory not writable) | `data`, `integrity` |
+| 5 | refused (dictionary or model id already exists, non-interactive) | `conflict` |
+| 6 | no usable language model (none installed or active, or a build without local AI) | `model_needed` |
+| 7 | not enough memory to load the model (override with `--force-load`) | `memory` |
 | 130 | cancelled with Ctrl-C | `cancelled` |
 
 ## Looking up words
@@ -78,28 +82,116 @@ offlinegloss dict import <PATH.ifo> [--id <ID>] [--replace]
   Imported dictionaries are used for every query language.
 - `dict remove` asks for confirmation; in scripts pass `--yes`.
 
+## Local AI: translation and explanations
+
+Translation and word explanations run a small language model on your computer. Nothing you
+translate or explain leaves the device: these commands make no network connection at all.
+They need a binary built with the `local` feature (the default) and an installed model.
+
+### Models
+
+```sh
+offlinegloss model catalog [--refresh]      # models you can download; ★ = recommended here
+offlinegloss model install <ID>...          # download, verify, install (resumes after Ctrl-C)
+offlinegloss model list                     # installed models; ACTIVE marks the one in use
+offlinegloss model use <ID>                 # make a model the active one
+offlinegloss model info <ID>                # details, license, memory needed vs. available
+offlinegloss model import <FILE.gguf> [--id <ID>] [--name <NAME>] [--replace]
+offlinegloss model remove <ID> [--yes]
+```
+
+- **Catalog**: built into the program, replaced by the published `models.json` (release
+  `models-latest`) when that is newer. Only `--refresh` goes online; offline you get the
+  cached or built-in list with a note. Current models:
+
+  | Id | Size | Memory | For | License |
+  |---|---|---|---|---|
+  | `gemma-4-e2b-q4km` | 3.1 GB | 5.1 GB | desktop (default) | Apache-2.0 |
+  | `qwen3.5-4b-q4km` | 2.7 GB | 5.0 GB | desktop | Apache-2.0 |
+  | `qwen3.5-2b-q4km` | 1.3 GB | 2.4 GB | phone (default), small desktops | Apache-2.0 |
+
+- **Install** works like `dict install`: SHA-256 check, `.part` file kept on Ctrl-C and
+  resumed by the same command. The first installed model becomes the active one.
+- **Import** registers your own GGUF file in place (it is never copied or deleted). The file
+  must be complete, of a supported architecture, and contain a chat template; otherwise
+  exit 4 with the reason. The id defaults to `file-<name>`.
+- **Remove** deletes a downloaded model's file; an imported model is only unregistered.
+- **Memory**: before loading, the model's memory need is compared with the memory available
+  now. Close to the limit you get a warning (a question on a terminal); above it, exit 7 with
+  a hint to use a smaller model. `--force-load` loads anyway.
+
+### Translate
+
+```sh
+offlinegloss translate "Я читаю книгу в библиотеке." --to zh
+echo "图书馆在哪儿？" | offlinegloss translate --to ru
+offlinegloss translate -i                   # interactive: one line = one request
+```
+
+- The source language is detected (`--from` to set it). The target is `--to`, else
+  `translate.target`; if the text is already in that language, English is used (Russian
+  when the default target is English). Text is limited to 10,000 characters.
+- The translation is streamed as it is produced; stderr shows `ru → zh · <model>`.
+- Interactive session commands: `:to <lang>`, `:from <lang>|auto`, `:unload`, `:quit`. The
+  model stays loaded and is unloaded after `model.idle_unload_secs` without a request.
+- Ctrl-C stops the output (`[cancelled]`, exit 130); a cancelled translation is not saved.
+
+### Explain a word
+
+```sh
+offlinegloss explain книгами --context "Он пришёл домой с книгами." [--lang en]
+```
+
+Shows the dictionary entries first, then `── AI explanation (<model>) ──` with base form,
+part of speech, pronunciation, the meaning in your sentence (only with `--context`), up to 4
+senses, up to 2 examples and a note. The installed dictionaries are given to the model as
+reference, and the dictionary's headword wins over the model's. If the word is in no
+installed dictionary, the explanation is marked `(not backed by a dictionary)`. If the model's
+answer cannot be read as a structured explanation, its text is shown as
+`(unstructured answer)`. Limits: word 100 characters, context 1,000. Without a model, the
+dictionary entries are still printed and the command exits 6.
+
+### Evaluate a model
+
+```sh
+offlinegloss eval [--model <ID>] [--only translate|explain] [--limit N] [--out <DIR>]
+```
+
+Runs the built-in evaluation set (v1: 90 sentences translated into both other languages,
+30 per direction, and 30 words to explain) and writes a Markdown report and a JSONL file
+(default `<data>/eval/<time>-<model>.md`). The summary shows, per direction, how often the
+output was in the target language, time to first token and tokens per second, and per word
+language how often the explanation was structured. The report has an empty `rating` column
+for a bilingual reviewer. `--limit N` is a quick check with N items per direction. Ctrl-C
+stops after the current item and writes a report marked incomplete (exit 130).
+
+`translate`, `explain` and `eval` share `--model <ID>`, `--force-load` and `--threads <N>`.
+
 ## History and favorites
 
 ```sh
-offlinegloss history list [--search <TEXT>] [--limit 50]
-offlinegloss history delete <QUERY> [--lang <L>]
+offlinegloss history list [--kind all|lookup|translate|explain] [--search <TEXT>] [--limit 50]
+offlinegloss history show <ID>              # one translation or explanation in full
+offlinegloss history delete <QUERY> [--lang <L>] | --id <ID>
 offlinegloss history clear [--yes]
-offlinegloss fav add <QUERY> [--lang <L>] [--dict <ID> --headword <WORD>]
-offlinegloss fav remove <QUERY> [--lang <L>] [--dict <ID> --headword <WORD>]
+offlinegloss fav add <QUERY> [--lang <L>] [--dict <ID> --headword <WORD>] | --id <ID>
+offlinegloss fav remove <QUERY> [--lang <L>] [--dict <ID> --headword <WORD>] | --id <ID>
 offlinegloss fav list
 ```
 
 Every lookup that finds something is recorded once per word and language, with a count and
-the time of the last lookup; pinyin lookups are recorded as Chinese. Clearing the history
-never removes favorites. A favorite can point to one dictionary entry (`--dict` +
-`--headword`); if that dictionary is removed, the favorite stays and is marked
-"dictionary not installed".
+the time of the last lookup; pinyin lookups are recorded as Chinese. Completed translations
+and explanations are recorded too, each as its own item with a number (`translate #3`,
+`explain #4`); `history list` merges both kinds by time. Clearing the history never removes
+favorites, neither starred words nor starred translations and explanations. A favorite can
+point to one dictionary entry (`--dict` + `--headword`); if that dictionary is removed, the
+favorite stays and is marked "dictionary not installed".
 
 ## Settings
 
 ```sh
 offlinegloss config get <KEY>
-offlinegloss config set <KEY> <VALUE>      # empty value resets catalog_url / data_dir
+offlinegloss config set <KEY> <VALUE>      # empty value resets catalog_url / data_dir / model.*
 ```
 
 | Key | Values | Default |
@@ -108,6 +200,13 @@ offlinegloss config set <KEY> <VALUE>      # empty value resets catalog_url / da
 | `output.color` | `auto` / `always` / `never` | `auto` |
 | `catalog_url` | `https://…` (plain `http://` only for localhost) | `dicts-latest` release |
 | `data_dir` | absolute path | platform data directory |
+| `model.active` | installed model id (empty = none) | first installed model |
+| `model.catalog_url` | `https://…` (plain `http://` only for localhost) | `models-latest` release |
+| `model.idle_unload_secs` | seconds without a request before the model is unloaded (0 = never) | `300` |
+| `model.threads` | CPU threads, 0 = physical cores (at most 8) | `0` |
+| `model.context` | context length in tokens, 0 = default for the device | `0` |
+| `translate.target` | `zh` / `en` / `ru` | `en` |
+| `explain.lang` | language of explanations: `zh` / `en` / `ru` | `en` |
 
 ## Scripting examples
 
@@ -115,4 +214,6 @@ offlinegloss config set <KEY> <VALUE>      # empty value resets catalog_url / da
 offlinegloss --json lookup книгами | jq -r '.hits[0].entry.headword'      # книга
 offlinegloss --json dict list | jq -r '.dictionaries[] | select(.enabled) | .id'
 offlinegloss --json history list --limit 10 | jq -r '.items[].query'
+offlinegloss --json translate "图书馆在哪儿？" --to en | jq -r .text
+offlinegloss --json explain книгами | jq -r '.explanation.senses[]'
 ```

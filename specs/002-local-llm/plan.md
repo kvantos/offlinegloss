@@ -135,7 +135,6 @@ crates/cli/tests/{translate.rs, explain.rs, model.rs, eval.rs, offline_llm.rs}
 
 docs/cli.md                   # + new commands
 README.md                     # + models, build needs cmake
-spikes/llm/                   # spike, deleted at the end of the feature
 ```
 
 **Structure Decision**: the workspace keeps the constitution's layout; this feature adds
@@ -147,7 +146,7 @@ follow the dictionary catalog pattern in core.
 - Order: macOS spike job (go/no-go) → core `llm` types + `ScriptedEngine` → catalog/registry/
   install + `model` commands → `offlinegloss-llama` engine → `translate` (Story 1 MVP) →
   `explain` (Story 2) → memory check, import, idle unload (Story 3) → `eval` (Story 4) →
-  history/favorites → docs, CI android build, delete `spikes/`.
+  history/favorites → docs, CI android build, remove the spike.
 - Story 1 includes the parts of model management it needs (catalog, install, use); Story 3
   adds import, remove, memory refusal UI, interactive idle unload.
 - Prompt decode in 128-token batches with cancel checks; generation checks the flag every token.
@@ -165,4 +164,3 @@ follow the dictionary catalog pattern in core.
 | Dependency `minijinja` + `minijinja-contrib` | render each model's own chat template; Gemma 4 fails with llama.cpp's built-in matcher (R7) | hard-coded templates break with each new model family and for imported models |
 | Dependency `sysinfo` (core) | available memory and physical cores on Linux, macOS, Android (R4, R5) | hand-written `/proc/meminfo` + macOS `vm_stat`/mach code means two parsers or `unsafe` |
 | Build dependency `cmake` | required by llama.cpp's build | none: constitution mandates llama.cpp |
-| Temporary `spikes/llm/` (outside workspace) | reproducible measurements behind research.md | deleted when the feature merges |
