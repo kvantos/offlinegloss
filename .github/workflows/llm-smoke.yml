@@ -1,0 +1,59 @@
+name: LLM smoke
+
+# Non-blocking checks with a real model (constitution V). For now only the macOS go/no-go
+# of feature 002 (research.md "Go / no-go"): build the llama.cpp spike with Metal on Apple
+# Silicon and run its quick set with Qwen3.5 0.8B. The push trigger exists because a
+# workflow_dispatch-only workflow cannot be started before it is on the default branch.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - spikes/llm/**
+      - .github/workflows/llm-smoke.yml
+
+env:
+  CARGO_TERM_COLOR: always
+  MODEL_URL: https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/6ab461498e2023f6e3c1baea90a8f0fe38ab64d0/Qwen3.5-0.8B-Q4_K_M.gguf
+  MODEL_SHA256: bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517
+
+jobs:
+  macos-spike:
+    runs-on: macos-14
+    steps:
+      # actions/checkout cannot fetch from a SHA-256 repository (it always
+      # creates a SHA-1 one), so check out the commit by hand.
+      - name: Checkout (SHA-256 repository)
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git -c http.extraheader="AUTHORIZATION: basic $auth" fetch -q --depth=1 origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Machine
+        run: |
+          sysctl -n machdep.cpu.brand_string hw.memsize hw.physicalcpu
+          cmake --version | head -1
+      - name: Build spike (Metal)
+        working-directory: spikes/llm
+        run: cargo build --release --locked --features metal
+      - name: Download model
+        run: |
+          curl -fL --retry 3 -o model.gguf "$MODEL_URL"
+          echo "$MODEL_SHA256  model.gguf" | shasum -a 256 -c -
+      - name: Run quick set
+        run: |
+          /usr/bin/time -l spikes/llm/target/release/llm-spike model.gguf --quick --threads 4 --ctx 4096 \
+            > results.jsonl 2> stderr.txt || { cat stderr.txt; exit 1; }
+          cat results.jsonl
+          tail -30 stderr.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-spike-results
+          path: |
+            results.jsonl
+            stderr.txt
