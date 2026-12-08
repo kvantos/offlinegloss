@@ -516,3 +516,5 @@ pub fn write_stardict(dir: &Path, stem: &str, spec: &StardictSpec) -> std::path:
     }
     with("ifo")
 }
+
+pub mod llm;

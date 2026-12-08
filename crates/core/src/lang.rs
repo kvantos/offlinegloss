@@ -100,6 +100,72 @@ pub fn detect_script(text: &str) -> ScriptGuess {
     }
 }
 
+/// Letters of each supported script in a text (research R9, R11).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LetterCounts {
+    pub han: usize,
+    pub cyrillic: usize,
+    pub latin: usize,
+}
+
+impl LetterCounts {
+    pub fn of(text: &str) -> Self {
+        let mut c = Self::default();
+        for ch in text.chars() {
+            if is_han(ch) {
+                c.han += 1;
+            } else if is_cyrillic(ch) {
+                c.cyrillic += 1;
+            } else if is_latin(ch) {
+                c.latin += 1;
+            }
+        }
+        c
+    }
+
+    pub fn total(&self) -> usize {
+        self.han + self.cyrillic + self.latin
+    }
+
+    /// Letters of the script of `lang`.
+    pub fn of_lang(&self, lang: Lang) -> usize {
+        match lang {
+            Lang::Zh => self.han,
+            Lang::Ru => self.cyrillic,
+            Lang::En => self.latin,
+        }
+    }
+}
+
+/// The language whose script has the most letters (ties: zh, then ru, then en);
+/// `None` for text without letters. Used for translation source detection, where
+/// mixed text takes its dominant language (spec edge case "Mixed-language input").
+pub fn dominant_lang(text: &str) -> Option<Lang> {
+    let c = LetterCounts::of(text);
+    if c.total() == 0 {
+        return None;
+    }
+    [Lang::Zh, Lang::Ru, Lang::En]
+        .into_iter()
+        .max_by_key(|l| (c.of_lang(*l), std::cmp::Reverse(*l as u8)))
+}
+
+/// Whether `text` is written in `lang`: share of its letters in that script is at least
+/// 70 % Han (zh), 80 % Cyrillic (ru) or 90 % Latin (en). Text without letters fails.
+pub fn in_target_lang(text: &str, lang: Lang) -> bool {
+    let c = LetterCounts::of(text);
+    let total = c.total();
+    if total == 0 {
+        return false;
+    }
+    let min_percent = match lang {
+        Lang::Zh => 70,
+        Lang::Ru => 80,
+        Lang::En => 90,
+    };
+    c.of_lang(lang) * 100 >= min_percent * total
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -138,5 +204,41 @@ mod tests {
     fn parse_lang() {
         assert_eq!("ZH".parse::<Lang>(), Ok(Lang::Zh));
         assert!("de".parse::<Lang>().is_err());
+    }
+
+    #[test]
+    fn dominant_language() {
+        assert_eq!(dominant_lang("我每天早上喝一杯咖啡。"), Some(Lang::Zh));
+        assert_eq!(dominant_lang("Я читаю книгу в библиотеке."), Some(Lang::Ru));
+        assert_eq!(
+            dominant_lang("The library closes at eight."),
+            Some(Lang::En)
+        );
+        assert_eq!(dominant_lang("Он купил 书 и тетрадь."), Some(Lang::Ru));
+        assert_eq!(dominant_lang("Он сказал «你好» мне."), Some(Lang::Ru));
+        assert_eq!(dominant_lang("我喜欢 Python 编程语言和书"), Some(Lang::Zh));
+        assert_eq!(dominant_lang("123 — !?"), None);
+        assert_eq!(dominant_lang(""), None);
+    }
+
+    #[test]
+    fn target_language_thresholds() {
+        assert!(in_target_lang("我正在图书馆看书。", Lang::Zh));
+        assert!(in_target_lang("Я читаю книгу.", Lang::Ru));
+        assert!(in_target_lang("I am reading a book.", Lang::En));
+        // 7 Han of 10 letters = 70 %: passes; 6 of 10 fails.
+        assert!(in_target_lang("图书馆图书馆书abc", Lang::Zh));
+        assert!(!in_target_lang("图书馆图书馆abcd", Lang::Zh));
+        // Russian needs 80 %: 8 of 10 passes, 7 of 10 fails.
+        assert!(in_target_lang("абвгдежз ab", Lang::Ru));
+        assert!(!in_target_lang("абвгдеж abc", Lang::Ru));
+        // English needs 90 %: a Chinese name in English text still passes when short.
+        assert!(in_target_lang(
+            "Xiao Ming lives in 北京 now and works hard",
+            Lang::En
+        ));
+        assert!(!in_target_lang("Я читаю book", Lang::En));
+        assert!(!in_target_lang("", Lang::En));
+        assert!(!in_target_lang("123", Lang::Ru));
     }
 }

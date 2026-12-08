@@ -5,7 +5,12 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::lang::Lang;
 use crate::{CoreError, Result};
+
+/// Model catalog published with the project's releases (specs/002-local-llm research R6).
+pub const DEFAULT_MODEL_CATALOG_URL: &str =
+    "https://github.com/kvantos/offlinegloss/releases/download/models-latest/models.json";
 
 /// Catalog of the latest published dictionary release (see tools/dictbuild/README.md).
 pub const DEFAULT_CATALOG_URL: &str =
@@ -22,6 +27,75 @@ pub struct Settings {
     pub catalog_url: Option<String>,
     pub history: HistorySettings,
     pub output: OutputSettings,
+    pub model: ModelSettings,
+    pub translate: TranslateSettings,
+    pub explain: ExplainSettings,
+}
+
+/// `[model]` (specs/002-local-llm data-model.md §3).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ModelSettings {
+    /// Installed model id used by translate/explain/eval; `None` = no active model.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub active: Option<String>,
+    /// Overrides the published model catalog location.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub catalog_url: Option<String>,
+    /// Interactive sessions unload the model after this many idle seconds.
+    pub idle_unload_secs: u64,
+    /// CPU threads; 0 = physical cores (capped at 8).
+    pub threads: u32,
+    /// Context length in tokens; 0 = default for the device class.
+    pub context: u32,
+}
+
+impl Default for ModelSettings {
+    fn default() -> Self {
+        Self {
+            active: None,
+            catalog_url: None,
+            idle_unload_secs: 300,
+            threads: 0,
+            context: 0,
+        }
+    }
+}
+
+impl ModelSettings {
+    pub fn catalog_url(&self) -> &str {
+        self.catalog_url
+            .as_deref()
+            .unwrap_or(DEFAULT_MODEL_CATALOG_URL)
+    }
+}
+
+/// `[translate]`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct TranslateSettings {
+    /// Default target language.
+    pub target: Lang,
+}
+
+impl Default for TranslateSettings {
+    fn default() -> Self {
+        Self { target: Lang::En }
+    }
+}
+
+/// `[explain]`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ExplainSettings {
+    /// Language explanations are written in.
+    pub lang: Lang,
+}
+
+impl Default for ExplainSettings {
+    fn default() -> Self {
+        Self { lang: Lang::En }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -107,6 +181,51 @@ mod tests {
         };
         s.save(&path).unwrap();
         assert_eq!(Settings::load(&path).unwrap(), s);
+    }
+
+    #[test]
+    fn llm_defaults() {
+        let s = Settings::default();
+        assert_eq!(s.model.active, None);
+        assert_eq!(s.model.idle_unload_secs, 300);
+        assert_eq!(s.model.threads, 0);
+        assert_eq!(s.model.context, 0);
+        assert_eq!(s.model.catalog_url(), DEFAULT_MODEL_CATALOG_URL);
+        assert_eq!(s.translate.target, Lang::En);
+        assert_eq!(s.explain.lang, Lang::En);
+    }
+
+    #[test]
+    fn llm_round_trip_and_partial_sections() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let mut s = Settings::default();
+        s.model.active = Some("gemma-4-e2b-q4km".into());
+        s.model.idle_unload_secs = 10;
+        s.model.threads = 4;
+        s.translate.target = Lang::Zh;
+        s.explain.lang = Lang::Ru;
+        s.save(&path).unwrap();
+        assert_eq!(Settings::load(&path).unwrap(), s);
+
+        fs::write(
+            &path,
+            "[model]\nactive = \"x\"\n[translate]\ntarget = \"ru\"\n",
+        )
+        .unwrap();
+        let s = Settings::load(&path).unwrap();
+        assert_eq!(s.model.active.as_deref(), Some("x"));
+        assert_eq!(s.model.idle_unload_secs, 300);
+        assert_eq!(s.translate.target, Lang::Ru);
+        assert_eq!(s.explain.lang, Lang::En);
+    }
+
+    #[test]
+    fn invalid_language_is_config_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        fs::write(&path, "[translate]\ntarget = \"de\"\n").unwrap();
+        assert!(matches!(Settings::load(&path), Err(CoreError::Config(_))));
     }
 
     #[test]

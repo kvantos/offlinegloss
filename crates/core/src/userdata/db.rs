@@ -41,6 +41,34 @@ const MIGRATIONS: &[&str] = &[
     CREATE UNIQUE INDEX favorites_unique
         ON favorites (query, lang, COALESCE(dict_id, ''), COALESCE(headword, ''));
     ",
+    // 2: installed language models and AI history (specs/002-local-llm data-model.md §2)
+    "
+    CREATE TABLE models (
+        id           TEXT PRIMARY KEY,
+        origin       TEXT NOT NULL CHECK (origin IN ('catalog', 'file')),
+        path         TEXT NOT NULL,
+        name         TEXT NOT NULL,
+        version      TEXT NOT NULL,
+        file_size    INTEGER NOT NULL,
+        sha256       TEXT,
+        meta         TEXT NOT NULL,
+        installed_at TEXT NOT NULL
+    );
+    CREATE TABLE ai_history (
+        id             INTEGER PRIMARY KEY,
+        kind           TEXT NOT NULL CHECK (kind IN ('translate', 'explain')),
+        input          TEXT NOT NULL,
+        context        TEXT,
+        source_lang    TEXT NOT NULL,
+        target_lang    TEXT NOT NULL,
+        result         TEXT NOT NULL,
+        model_id       TEXT NOT NULL,
+        prompt_version INTEGER NOT NULL,
+        favorite       INTEGER NOT NULL DEFAULT 0 CHECK (favorite IN (0, 1)),
+        created_at     TEXT NOT NULL
+    );
+    CREATE INDEX ai_history_created_at ON ai_history (created_at);
+    ",
 ];
 
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);

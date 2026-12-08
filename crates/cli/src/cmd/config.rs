@@ -11,7 +11,9 @@ use serde_json::json;
 use super::Ctx;
 use crate::output::{CliError, CliResult, exit};
 
-const KEYS: &str = "history.enabled, catalog_url, output.color, data_dir";
+const KEYS: &str = "history.enabled, catalog_url, output.color, data_dir, model.active, \
+model.catalog_url, model.idle_unload_secs, model.threads, model.context, translate.target, \
+explain.lang";
 
 #[derive(Debug, Args)]
 pub struct ConfigArgs {
@@ -23,7 +25,8 @@ pub struct ConfigArgs {
 enum ConfigCmd {
     /// Print the effective value of a setting
     Get { key: String },
-    /// Change a setting (an empty value resets catalog_url / data_dir to the default)
+    /// Change a setting (an empty value resets catalog_url, data_dir, model.active and
+    /// model.catalog_url to the default)
     Set { key: String, value: String },
 }
 
@@ -46,6 +49,13 @@ fn get(ctx: &Ctx, s: &Settings, key: &str) -> CliResult<serde_json::Value> {
         "catalog_url" => json!(s.catalog_url()),
         "output.color" => json!(color_name(s.output.color)),
         "data_dir" => json!(ctx.paths.data_dir()),
+        "model.active" => json!(s.model.active),
+        "model.catalog_url" => json!(s.model.catalog_url()),
+        "model.idle_unload_secs" => json!(s.model.idle_unload_secs),
+        "model.threads" => json!(s.model.threads),
+        "model.context" => json!(s.model.context),
+        "translate.target" => json!(s.translate.target),
+        "explain.lang" => json!(s.explain.lang),
         _ => return Err(unknown(key)),
     })
 }
@@ -85,6 +95,36 @@ fn set(s: &mut Settings, key: &str, value: &str) -> CliResult<()> {
             }
             s.data_dir = Some(p);
         }
+        "model.active" if value.is_empty() => s.model.active = None,
+        "model.active" => s.model.active = Some(value.to_owned()),
+        "model.catalog_url" if value.is_empty() => s.model.catalog_url = None,
+        "model.catalog_url" => {
+            if !is_allowed_url(value) {
+                return Err(invalid(
+                    "must be an https:// URL (http:// only for localhost)",
+                ));
+            }
+            s.model.catalog_url = Some(value.to_owned());
+        }
+        "model.idle_unload_secs" => {
+            s.model.idle_unload_secs = value
+                .parse()
+                .map_err(|_| invalid("expected a number of seconds"))?
+        }
+        "model.threads" => {
+            s.model.threads = value
+                .parse()
+                .map_err(|_| invalid("expected a number (0 = physical cores)"))?
+        }
+        "model.context" => {
+            s.model.context = value
+                .parse()
+                .map_err(|_| invalid("expected a number of tokens (0 = default)"))?
+        }
+        "translate.target" => {
+            s.translate.target = value.parse().map_err(|e: String| invalid(&e))?
+        }
+        "explain.lang" => s.explain.lang = value.parse().map_err(|e: String| invalid(&e))?,
         _ => return Err(unknown(key)),
     }
     Ok(())

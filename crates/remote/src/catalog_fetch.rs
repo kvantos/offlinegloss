@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use offlinegloss_core::CoreError;
 use offlinegloss_core::dict::catalog::{self, Catalog};
+use offlinegloss_core::llm::catalog::{self as model_catalog, ModelCatalog};
 use offlinegloss_core::paths::Paths;
 
 use crate::RemoteError;
@@ -39,6 +40,71 @@ pub async fn fetch_catalog(
         }
         Err(e @ (RemoteError::Network(_) | RemoteError::Http { .. })) => cached(paths).ok_or(e),
         Err(e) => Err(e),
+    }
+}
+
+/// The model catalog to use (specs/002-local-llm research R6) and where it came from.
+#[derive(Debug, Clone)]
+pub struct FetchedModelCatalog {
+    pub catalog: ModelCatalog,
+    /// `fetched`: downloaded now and newer than the built-in copy; `cached`: an earlier
+    /// download newer than the built-in copy; `builtin`: the copy in this build.
+    pub source: &'static str,
+    /// The network was needed but unavailable (an offline note is shown).
+    pub offline: bool,
+}
+
+/// Fetches the published model catalog at `url`, caches it, and returns whichever is
+/// newer: the fetched or the built-in catalog. Offline: the cached or built-in catalog
+/// with `offline: true` (never an error, contracts/cli.md `model catalog`). A fetched
+/// catalog that fails validation is an error.
+pub async fn fetch_model_catalog(
+    client: &reqwest::Client,
+    url: &str,
+    paths: &Paths,
+) -> Result<FetchedModelCatalog, RemoteError> {
+    match fetch_live(client, url).await {
+        Ok(text) => {
+            let fetched = ModelCatalog::parse(&text)?;
+            model_catalog::save_cache(paths, url, &fetched)?;
+            let builtin = ModelCatalog::builtin();
+            Ok(if fetched.is_newer_than(&builtin) {
+                FetchedModelCatalog {
+                    catalog: fetched,
+                    source: "fetched",
+                    offline: false,
+                }
+            } else {
+                FetchedModelCatalog {
+                    catalog: builtin,
+                    source: "builtin",
+                    offline: false,
+                }
+            })
+        }
+        Err(RemoteError::Network(_) | RemoteError::Http { .. }) => {
+            let mut c = local_model_catalog(paths);
+            c.offline = true;
+            Ok(c)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// The model catalog without network access: cached if newer, else built-in.
+pub fn local_model_catalog(paths: &Paths) -> FetchedModelCatalog {
+    let builtin = ModelCatalog::builtin();
+    match model_catalog::load_cache(paths) {
+        Some(c) if c.catalog.is_newer_than(&builtin) => FetchedModelCatalog {
+            catalog: c.catalog,
+            source: "cached",
+            offline: false,
+        },
+        _ => FetchedModelCatalog {
+            catalog: builtin,
+            source: "builtin",
+            offline: false,
+        },
     }
 }
 

@@ -13,3 +13,245 @@ pub mod prompt;
 pub mod registry;
 pub mod service;
 pub mod translate;
+
+use serde::{Deserialize, Serialize};
+
+use crate::CoreError;
+use crate::cancel::CancelFlag;
+
+/// Author of a chat message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Role {
+    System,
+    User,
+    Assistant,
+}
+
+impl Role {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Role::System => "system",
+            Role::User => "user",
+            Role::Assistant => "assistant",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatMessage {
+    pub role: Role,
+    pub content: String,
+}
+
+impl ChatMessage {
+    pub fn system(content: impl Into<String>) -> Self {
+        Self {
+            role: Role::System,
+            content: content.into(),
+        }
+    }
+    pub fn user(content: impl Into<String>) -> Self {
+        Self {
+            role: Role::User,
+            content: content.into(),
+        }
+    }
+    pub fn assistant(content: impl Into<String>) -> Self {
+        Self {
+            role: Role::Assistant,
+            content: content.into(),
+        }
+    }
+}
+
+/// One generation request (data-model.md §5 GenRequest).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GenRequest {
+    pub messages: Vec<ChatMessage>,
+    pub max_tokens: u32,
+    /// 0 = greedy.
+    pub temperature: f32,
+    pub top_p: f32,
+    /// GBNF grammar constraining the output (local engine).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grammar: Option<String>,
+    /// The same constraint as JSON Schema, for engines that take one (Ollama in 003).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub json_schema: Option<serde_json::Value>,
+}
+
+/// Why generation ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GenEnd {
+    Stop,
+    MaxTokens,
+    Cancelled,
+}
+
+/// Result of one generation (data-model.md §5 GenOutcome).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GenOutcome {
+    pub text: String,
+    pub end: GenEnd,
+    /// Milliseconds from the start of the request to the first generated text.
+    pub ttft_ms: u64,
+    /// Generated tokens.
+    pub tokens: u32,
+}
+
+/// What a loaded engine reports about its model.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ModelInfo {
+    /// Installed model id.
+    pub id: String,
+    pub name: String,
+    /// Context length in tokens.
+    pub n_ctx: u32,
+    pub threads: u32,
+}
+
+/// A loaded language model. Implemented by `offlinegloss-llama` (`LlamaEngine`) and by the
+/// test `ScriptedEngine`; feature 003 adds a remote engine. Calls are synchronous: the
+/// caller runs them on a worker thread and cancels through `cancel`.
+pub trait LlmEngine: Send + Sync {
+    fn model_info(&self) -> &ModelInfo;
+
+    /// Tokens `text` takes for this model. The default is an estimate (one token per Han
+    /// character, about four characters per token otherwise), used for chunking.
+    fn count_tokens(&self, text: &str) -> usize {
+        estimate_tokens(text)
+    }
+
+    /// Generates a reply to `req`, passing text to `on_text` as it is produced. Must stop
+    /// within one token (or one prompt batch) after `cancel` is set, returning
+    /// `GenEnd::Cancelled` with the text produced so far.
+    fn generate(
+        &self,
+        req: &GenRequest,
+        cancel: &CancelFlag,
+        on_text: &mut dyn FnMut(&str),
+    ) -> Result<GenOutcome, LlmError>;
+}
+
+/// Rough token count without a tokenizer (see [`LlmEngine::count_tokens`]).
+pub fn estimate_tokens(text: &str) -> usize {
+    let (mut han, mut other) = (0usize, 0usize);
+    for c in text.chars() {
+        if crate::lang::is_han(c) {
+            han += 1;
+        } else {
+            other += 1;
+        }
+    }
+    han + other.div_ceil(4)
+}
+
+/// Errors of the LLM layer (data-model.md §5 LlmError). `code()` gives the CLI's JSON
+/// error codes (contracts/cli.md "Exit codes").
+#[derive(Debug, thiserror::Error)]
+pub enum LlmError {
+    /// No usable model: none installed, none active, or a build without local support.
+    #[error("{0}")]
+    ModelNeeded(String),
+    #[error(
+        "not enough memory to load the model: needs about {}, {} available{}",
+        fmt_bytes(*need),
+        fmt_bytes(*available),
+        hint.as_deref().map(|h| format!(". {h}")).unwrap_or_default()
+    )]
+    InsufficientMemory {
+        need: u64,
+        available: u64,
+        hint: Option<String>,
+    },
+    #[error("cannot load model: {0}")]
+    ModelLoad(String),
+    #[error("cancelled")]
+    Cancelled,
+    #[error("the model's answer could not be read")]
+    InvalidOutput { raw: String },
+    #[error("inference failed: {0}")]
+    Engine(String),
+    #[error(transparent)]
+    Core(#[from] CoreError),
+}
+
+impl LlmError {
+    pub fn code(&self) -> &'static str {
+        match self {
+            LlmError::ModelNeeded(_) => "model_needed",
+            LlmError::InsufficientMemory { .. } => "memory",
+            LlmError::ModelLoad(_) | LlmError::InvalidOutput { .. } | LlmError::Engine(_) => "data",
+            LlmError::Cancelled => "cancelled",
+            LlmError::Core(e) => e.code(),
+        }
+    }
+}
+
+/// `1.2 GB` style (decimal units, as the catalog shows sizes).
+pub fn fmt_bytes(n: u64) -> String {
+    const UNITS: [&str; 4] = ["B", "KB", "MB", "GB"];
+    let mut v = n as f64;
+    let mut u = 0;
+    while v >= 1000.0 && u < UNITS.len() - 1 {
+        v /= 1000.0;
+        u += 1;
+    }
+    if u == 0 {
+        format!("{n} B")
+    } else {
+        format!("{v:.1} {}", UNITS[u])
+    }
+}
+
+/// Removes a `<think>…</think>` block (R7): everything up to the closing tag, or an
+/// unterminated opening block entirely.
+pub fn strip_think(text: &str) -> &str {
+    if let Some(end) = text.find("</think>") {
+        return text[end + "</think>".len()..].trim_start();
+    }
+    match text.find("<think>") {
+        Some(start) => text[..start].trim_end(),
+        None => text,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn error_codes() {
+        assert_eq!(LlmError::ModelNeeded("x".into()).code(), "model_needed");
+        let e = LlmError::InsufficientMemory {
+            need: 5_100_000_000,
+            available: 1_000_000_000,
+            hint: Some("Try a smaller model".into()),
+        };
+        assert_eq!(e.code(), "memory");
+        assert_eq!(
+            e.to_string(),
+            "not enough memory to load the model: needs about 5.1 GB, 1.0 GB available. \
+             Try a smaller model"
+        );
+        assert_eq!(LlmError::Cancelled.code(), "cancelled");
+        assert_eq!(LlmError::from(CoreError::Cancelled).code(), "cancelled");
+        assert_eq!(LlmError::ModelLoad("x".into()).code(), "data");
+    }
+
+    #[test]
+    fn think_blocks_are_removed() {
+        assert_eq!(strip_think("<think>\n\n</think>\n\nПривет"), "Привет");
+        assert_eq!(strip_think("Hi <think>hmm"), "Hi");
+        assert_eq!(strip_think("plain"), "plain");
+    }
+
+    #[test]
+    fn token_estimate() {
+        assert_eq!(estimate_tokens("图书馆"), 3);
+        assert_eq!(estimate_tokens("abcdefgh"), 2);
+        assert_eq!(estimate_tokens(""), 0);
+    }
+}

@@ -1426,6 +1426,7 @@ dependencies = [
  "axum",
  "offlinegloss-core",
  "reqwest",
+ "serde_json",
  "tempfile",
  "thiserror",
  "tokio",

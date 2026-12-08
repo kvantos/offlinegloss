@@ -35,7 +35,7 @@ network access); a newer published copy, if fetched, replaces it in `models.cach
 | `recommended_for` | `["desktop"]` | subset of `desktop`, `phone` |
 | `langs` | `["zh","en","ru"]` | languages it is recommended for |
 | `license`, `attribution`, `source_url` | `Apache-2.0`, `Google DeepMind; GGUF by Unsloth`, model card URL | required |
-| `default` | `true` | at most one per device class: recommended first choice |
+| `default` | `true` | recommended first choice for the model's main device class (the first entry of `recommended_for`); at most one per class |
 
 ### Device class and recommendation (FR-003)
 

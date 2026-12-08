@@ -1,0 +1,59 @@
+{
+  "format": 1,
+  "generated_at": "2026-12-08T00:00:00Z",
+  "models": [
+    {
+      "id": "gemma-4-e2b-q4km",
+      "name": "Gemma 4 E2B (4-bit)",
+      "family": "gemma4",
+      "params_b": 2.0,
+      "version": "2026-07-17",
+      "file_size": 3106738272,
+      "sha256": "740185b21d22ceb83a11c3aa62ad5842ef32c70f6096d756bbee85a1e4ec34b8",
+      "url": "https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/resolve/0314792d7f1f7e229411f620751375812bb9faf2/gemma-4-E2B-it-Q4_K_M.gguf",
+      "mem_required": 5100000000,
+      "recommended_for": ["desktop"],
+      "langs": ["zh", "en", "ru"],
+      "license": "Apache-2.0",
+      "attribution": "Google DeepMind; GGUF by Unsloth",
+      "source_url": "https://huggingface.co/google/gemma-4-E2B",
+      "description": "Best quality of the small models; desktop default.",
+      "default": true
+    },
+    {
+      "id": "qwen3.5-4b-q4km",
+      "name": "Qwen3.5 4B (4-bit)",
+      "family": "qwen35",
+      "params_b": 4.0,
+      "version": "2026-03-02",
+      "file_size": 2740937888,
+      "sha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
+      "url": "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_K_M.gguf",
+      "mem_required": 5050000000,
+      "recommended_for": ["desktop"],
+      "langs": ["zh", "en", "ru"],
+      "license": "Apache-2.0",
+      "attribution": "Qwen Team, Alibaba Cloud; GGUF by Unsloth",
+      "source_url": "https://huggingface.co/Qwen/Qwen3.5-4B",
+      "description": "Second model family for comparison; slower than Gemma 4 E2B."
+    },
+    {
+      "id": "qwen3.5-2b-q4km",
+      "name": "Qwen3.5 2B (4-bit)",
+      "family": "qwen35",
+      "params_b": 2.0,
+      "version": "2026-03-02",
+      "file_size": 1280835840,
+      "sha256": "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223",
+      "url": "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/f6d5376be1edb4d416d56da11e5397a961aca8ae/Qwen3.5-2B-Q4_K_M.gguf",
+      "mem_required": 2370000000,
+      "recommended_for": ["phone", "desktop"],
+      "langs": ["zh", "en", "ru"],
+      "license": "Apache-2.0",
+      "attribution": "Qwen Team, Alibaba Cloud; GGUF by Unsloth",
+      "source_url": "https://huggingface.co/Qwen/Qwen3.5-2B",
+      "description": "Small and fast; phone default and for desktops with little memory.",
+      "default": true
+    }
+  ]
+}
