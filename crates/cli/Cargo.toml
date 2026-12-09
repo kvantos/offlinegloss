@@ -12,7 +12,11 @@ name = "offlinegloss"
 path = "src/main.rs"
 
 [features]
-# Hidden `dev install-fixtures` command for manual testing without real dictionaries.
+default = ["local"]
+# Local inference with llama.cpp (translate, explain, eval). Needs cmake + a C++ compiler.
+local = ["dep:offlinegloss-llama"]
+# Hidden `dev install-fixtures` command and the scripted LLM engine
+# (OFFLINEGLOSS_TEST_ENGINE) for tests without real dictionaries or models.
 dev-fixtures = ["offlinegloss-core/test-util"]
 
 [dependencies]
@@ -22,6 +26,7 @@ serde.workspace = true
 serde_json.workspace = true
 owo-colors.workspace = true
 offlinegloss-remote.workspace = true
+offlinegloss-llama = { workspace = true, optional = true }
 tokio.workspace = true
 indicatif.workspace = true
 unicode-width.workspace = true

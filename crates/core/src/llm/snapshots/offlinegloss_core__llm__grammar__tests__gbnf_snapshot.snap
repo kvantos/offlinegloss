@@ -1,0 +1,14 @@
+---
+source: crates/core/src/llm/grammar.rs
+assertion_line: 94
+expression: explain_gbnf()
+---
+root ::= "{" ws "\"lemma\":" ws str1 "," ws "\"pos\":" ws str1 "," ws "\"pronunciation\":" ws str "," ws "\"meaning_in_context\":" ws str "," ws "\"senses\":" ws senses "," ws "\"examples\":" ws examples "," ws "\"notes\":" ws notes ws "}"
+senses ::= "[" ws str1 (ws "," ws str1){0,3} ws "]"
+examples ::= "[" ws "]" | "[" ws example (ws "," ws example){0,1} ws "]"
+example ::= "{" ws "\"source\":" ws str1 "," ws "\"translation\":" ws str1 ws "}"
+str ::= "\"" char{0,200} "\""
+str1 ::= "\"" char{1,200} "\""
+notes ::= "\"" char{0,300} "\""
+char ::= [^"\\\x7F\x00-\x1F] | "\\" (["\\/bfnrt] | "u" [0-9a-fA-F]{4})
+ws ::= [ \t\n]{0,2}

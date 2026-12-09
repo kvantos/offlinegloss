@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/remote", "crates/cli", "tools/dictbuild"]
+members = ["crates/core", "crates/llama", "crates/remote", "crates/cli", "tools/dictbuild"]
 
 [workspace.package]
 version = "0.1.0"
@@ -27,7 +27,14 @@ ruzstd = "0.9"
 flate2 = "1"
 time = { version = "0.3", features = ["formatting", "parsing", "macros"] }
 tempfile = "3"
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 
+
+# local inference (feature 002, research R1/R7)
+offlinegloss-llama = { path = "crates/llama" }
+llama-cpp-2 = { version = "=0.1.161", default-features = false, features = ["common"] }
+minijinja = { version = "3.1", features = ["loop_controls"] }
+minijinja-contrib = { version = "3.1", features = ["pycompat"] }
 
 # network
 offlinegloss-remote = { path = "crates/remote" }

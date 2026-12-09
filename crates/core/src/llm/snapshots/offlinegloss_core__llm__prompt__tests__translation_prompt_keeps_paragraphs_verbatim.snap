@@ -1,0 +1,12 @@
+---
+source: crates/core/src/llm/prompt.rs
+assertion_line: 64
+expression: render(&msgs)
+---
+[system]
+You are a professional translator. Translate the user's text from Russian to English. Output only the translation, nothing else: no notes, no explanations, no quotation marks around it. Keep the paragraph breaks and line breaks of the original.
+
+[user]
+Первый абзац.
+
+Второй абзац.

@@ -1,0 +1,93 @@
+name: LLM smoke
+
+# Non-blocking checks with a real model (constitution V; specs/002-local-llm research R13):
+# build the CLI with local inference, import Qwen3.5 0.8B from its pinned URL, run a short
+# `eval` and check the report's structure only (never its quality). Not part of CI's
+# required checks; runs weekly and on demand.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 4 * * 1"   # Mondays 04:17 UTC
+
+env:
+  CARGO_TERM_COLOR: always
+  MODEL_URL: https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/6ab461498e2023f6e3c1baea90a8f0fe38ab64d0/Qwen3.5-0.8B-Q4_K_M.gguf
+  MODEL_SHA256: bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517
+
+jobs:
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            eval_args: --limit 2
+            expected_items: 18   # 6 directions × 2 + 3 word languages × 2
+          # The hosted macOS runner is a VM whose emulated GPU generates about 0.1 tokens/s
+          # (research.md R1), so it runs one short translation per direction only.
+          - os: macos-latest
+            eval_args: --only translate --limit 1
+            expected_items: 6
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    env:
+      OFFLINEGLOSS_DATA_DIR: ${{ github.workspace }}/smoke/data
+      OFFLINEGLOSS_CONFIG: ${{ github.workspace }}/smoke/config.toml
+    steps:
+      # actions/checkout cannot fetch from a SHA-256 repository (it always
+      # creates a SHA-1 one), so check out the commit by hand.
+      - name: Checkout (SHA-256 repository)
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git -c http.extraheader="AUTHORIZATION: basic $auth" fetch -q --depth=1 origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cmake --version
+      - name: Build CLI (local inference)
+        run: cargo build --release --locked -p offlinegloss-cli
+      - name: Download model
+        shell: bash
+        run: |
+          mkdir -p smoke
+          curl -fL --retry 3 -o smoke/model.gguf "$MODEL_URL"
+          if command -v sha256sum >/dev/null; then sum=sha256sum; else sum="shasum -a 256"; fi
+          echo "$MODEL_SHA256  smoke/model.gguf" | $sum -c -
+      - name: Import model
+        shell: bash
+        run: |
+          target/release/offlinegloss model import smoke/model.gguf --id qwen3.5-0.8b
+          target/release/offlinegloss model info qwen3.5-0.8b
+      - name: Run eval
+        shell: bash
+        run: |
+          target/release/offlinegloss eval --model qwen3.5-0.8b --force-load --threads 4 \
+            --out smoke/eval ${{ matrix.eval_args }} | tee smoke/summary.txt
+      - name: Check report structure
+        shell: bash
+        env:
+          EXPECTED: ${{ matrix.expected_items }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          reports=(smoke/eval/*.md); lines=(smoke/eval/*.jsonl)
+          [ ${#reports[@]} -eq 1 ] && [ ${#lines[@]} -eq 1 ] || { echo "expected one report"; ls -l smoke/eval; exit 1; }
+          jq -e . "${lines[0]}" > /dev/null    # every line is valid JSON
+          count=$(wc -l < "${lines[0]}" | tr -d ' ')
+          [ "$count" -eq "$EXPECTED" ] || { echo "items: $count, expected $EXPECTED"; exit 1; }
+          bad=$(jq -c 'select(.error != null or .output == null or .output == "") | .id' "${lines[0]}")
+          [ -z "$bad" ] || { echo "items without output: $bad"; exit 1; }
+          jq -e -s 'map(select(.kind == "explain")) | all(.explanation != null)' "${lines[0]}" > /dev/null
+          grep -qF "| Eval set | v1 |" "${reports[0]}" || { echo "report header missing"; exit 1; }
+          echo "OK: $count items"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: llm-smoke-${{ matrix.os }}
+          path: smoke/eval/
+          if-no-files-found: ignore

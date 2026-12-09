@@ -39,9 +39,18 @@ pub async fn download(
     mut on_progress: impl FnMut(Progress),
     cancel: &CancelFlag,
 ) -> Result<Progress, RemoteError> {
-    let io = |e| RemoteError::Io {
-        path: part.to_path_buf(),
-        source: e,
+    let io = |e: std::io::Error| {
+        // ENOSPC: keep the `.part` and say how to continue (spec edge case "Disk full").
+        if e.kind() == std::io::ErrorKind::StorageFull || e.raw_os_error() == Some(28) {
+            RemoteError::DiskFull {
+                path: part.to_path_buf(),
+            }
+        } else {
+            RemoteError::Io {
+                path: part.to_path_buf(),
+                source: e,
+            }
+        }
     };
     let existing = match tokio::fs::metadata(part).await {
         Ok(m) => m.len(),

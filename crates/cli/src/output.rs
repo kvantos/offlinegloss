@@ -4,6 +4,7 @@
 use std::io::IsTerminal;
 
 use offlinegloss_core::CoreError;
+use offlinegloss_core::llm::LlmError;
 use offlinegloss_core::settings::ColorMode;
 use offlinegloss_remote::RemoteError;
 use owo_colors::OwoColorize;
@@ -17,6 +18,8 @@ pub mod exit {
     pub const NETWORK: u8 = 3;
     pub const DATA: u8 = 4;
     pub const CONFLICT: u8 = 5;
+    pub const MODEL_NEEDED: u8 = 6;
+    pub const MEMORY: u8 = 7;
     pub const CANCELLED: u8 = 130;
 }
 
@@ -24,7 +27,17 @@ pub mod exit {
 pub enum CliError {
     Core(CoreError),
     Remote(RemoteError),
+    Llm(LlmError),
     Usage(String),
+}
+
+impl From<LlmError> for CliError {
+    fn from(e: LlmError) -> Self {
+        match e {
+            LlmError::Core(c) => CliError::Core(c),
+            other => CliError::Llm(other),
+        }
+    }
 }
 
 impl From<RemoteError> for CliError {
@@ -47,6 +60,7 @@ impl CliError {
         match self {
             CliError::Core(e) => e.code(),
             CliError::Remote(e) => e.code(),
+            CliError::Llm(e) => e.code(),
             CliError::Usage(_) => "usage",
         }
     }
@@ -57,6 +71,8 @@ impl CliError {
             "usage" => exit::USAGE,
             "network" => exit::NETWORK,
             "conflict" => exit::CONFLICT,
+            "model_needed" => exit::MODEL_NEEDED,
+            "memory" => exit::MEMORY,
             "cancelled" => exit::CANCELLED,
             _ => exit::DATA,
         }
@@ -66,6 +82,7 @@ impl CliError {
         match self {
             CliError::Core(e) => e.to_string(),
             CliError::Remote(e) => e.to_string(),
+            CliError::Llm(e) => e.to_string(),
             CliError::Usage(m) => m.clone(),
         }
     }

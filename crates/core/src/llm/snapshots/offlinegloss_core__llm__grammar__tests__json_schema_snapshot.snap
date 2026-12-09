@@ -1,0 +1,81 @@
+---
+source: crates/core/src/llm/grammar.rs
+assertion_line: 99
+expression: "serde_json::to_string_pretty(&explain_json_schema()).unwrap()"
+---
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "examples": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "translation": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "translation"
+        ],
+        "type": "object"
+      },
+      "maxItems": 2,
+      "minItems": 0,
+      "type": "array"
+    },
+    "lemma": {
+      "maxLength": 200,
+      "minLength": 1,
+      "type": "string"
+    },
+    "meaning_in_context": {
+      "maxLength": 200,
+      "minLength": 0,
+      "type": "string"
+    },
+    "notes": {
+      "maxLength": 300,
+      "minLength": 0,
+      "type": "string"
+    },
+    "pos": {
+      "maxLength": 200,
+      "minLength": 1,
+      "type": "string"
+    },
+    "pronunciation": {
+      "maxLength": 200,
+      "minLength": 0,
+      "type": "string"
+    },
+    "senses": {
+      "items": {
+        "maxLength": 200,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 4,
+      "minItems": 1,
+      "type": "array"
+    }
+  },
+  "required": [
+    "lemma",
+    "pos",
+    "pronunciation",
+    "meaning_in_context",
+    "senses",
+    "examples",
+    "notes"
+  ],
+  "type": "object"
+}

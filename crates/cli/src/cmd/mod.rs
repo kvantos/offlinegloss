@@ -4,9 +4,13 @@ pub mod config;
 #[cfg(feature = "dev-fixtures")]
 pub mod dev;
 pub mod dict;
+pub mod eval;
+pub mod explain;
 pub mod fav;
 pub mod history;
 pub mod lookup;
+pub mod model;
+pub mod translate;
 
 use std::io::{BufRead, Write};
 

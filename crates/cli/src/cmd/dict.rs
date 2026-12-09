@@ -333,7 +333,7 @@ async fn install_one(
     cancel: &CancelFlag,
 ) -> CliResult<u64> {
     let part = item.part_path(&ctx.paths);
-    let mut reporter = ProgressReporter::new(ctx, item);
+    let mut reporter = ProgressReporter::new(ctx, &item.id, &item.version, item.download_size);
     download(client, &item.url, &part, |p| reporter.update(p), cancel).await?;
     reporter.finish();
     if !ctx.out.json {
@@ -345,7 +345,7 @@ async fn install_one(
 
 /// Download progress on stderr: a bar on terminals, plain lines otherwise,
 /// nothing with `--json`.
-struct ProgressReporter {
+pub(crate) struct ProgressReporter {
     bar: Option<ProgressBar>,
     plain: bool,
     started: bool,
@@ -353,10 +353,10 @@ struct ProgressReporter {
 }
 
 impl ProgressReporter {
-    fn new(ctx: &Ctx, item: &CatalogItem) -> Self {
+    pub(crate) fn new(ctx: &Ctx, id: &str, version: &str, size: u64) -> Self {
         let tty = std::io::stderr().is_terminal();
         let bar = (!ctx.out.json && tty).then(|| {
-            let b = ProgressBar::new(item.download_size);
+            let b = ProgressBar::new(size);
             b.set_style(
                 ProgressStyle::with_template(
                     "{msg} [{bar:30}] {bytes}/{total_bytes} {binary_bytes_per_sec} {eta}",
@@ -364,26 +364,21 @@ impl ProgressReporter {
                 .expect("valid template")
                 .progress_chars("=> "),
             );
-            b.set_message(item.id.clone());
+            b.set_message(id.to_owned());
             b
         });
         if !ctx.out.json && !tty {
-            eprintln!(
-                "Downloading {} {} ({})",
-                item.id,
-                item.version,
-                human_bytes(item.download_size)
-            );
+            eprintln!("Downloading {id} {version} ({})", human_bytes(size));
         }
         Self {
             bar,
             plain: !ctx.out.json && !tty,
             started: false,
-            id: item.id.clone(),
+            id: id.to_owned(),
         }
     }
 
-    fn update(&mut self, p: Progress) {
+    pub(crate) fn update(&mut self, p: Progress) {
         if !self.started {
             self.started = true;
             if p.resumed {
@@ -403,7 +398,7 @@ impl ProgressReporter {
         }
     }
 
-    fn finish(&self) {
+    pub(crate) fn finish(&self) {
         if let Some(b) = &self.bar {
             b.finish_and_clear();
         }

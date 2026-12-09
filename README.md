@@ -2,22 +2,27 @@
 
 Privacy-first offline dictionary and translator for **Chinese, English and Russian**.
 
-- **Offline**: dictionaries are downloaded once and every lookup runs on your device. Nothing you
-  look up is sent anywhere; the only network access is the dictionary catalog and downloads you
-  start yourself.
+- **Offline**: dictionaries and language models are downloaded once and every lookup,
+  translation and explanation runs on your device. Nothing you look up, translate or explain is
+  sent anywhere; the only network access is the catalogs and downloads you start yourself.
+- **Local AI translation** between the three languages, streamed as it is written, and
+  **word explanations** in context (base form, senses, examples), checked against your
+  installed dictionaries. Runs on the CPU (Metal on Apple Silicon) with a small open model.
 - **Smart lookup**: inflected Russian forms (`книгами` → `книга`), stress marks and ё/е ignored,
   Chinese by simplified or traditional characters or by pinyin with or without tones
   (`tushuguan`, `tu2 shu1 guan3`), prefix suggestions when nothing matches.
 - **Your own dictionaries**: import StarDict files (`.ifo` + `.idx` + `.dict`/`.dict.dz`).
 - **History and favorites** stored locally; history can be turned off.
 
-Status: feature 001 (dictionary lookup, command line) is implemented. Local AI translation,
-a home server mode, the desktop GUI and the Android app follow — see
+Status: features 001 (dictionary lookup) and 002 (local AI translation and explanations) are
+implemented, on the command line. A home server mode, the desktop GUI and the Android app
+follow — see
 [docs/roadmap.md](docs/roadmap.md).
 
 ## Quick start
 
-Requires [Rust](https://rustup.rs) 1.85 or newer (Linux or macOS). No system SQLite or OpenSSL.
+Requires [Rust](https://rustup.rs) 1.85 or newer, [CMake](https://cmake.org) and a C++
+compiler (Linux or macOS; they build llama.cpp). No system SQLite or OpenSSL.
 
 ```sh
 cargo install --git https://github.com/kvantos/offlinegloss offlinegloss-cli
@@ -31,6 +36,15 @@ offlinegloss lookup 图书馆
   1. library
 ```
 
+For translation, install a language model (3.1 GB download, needs about 5 GB of free
+memory; `qwen3.5-2b-q4km` is smaller):
+
+```sh
+offlinegloss model install gemma-4-e2b-q4km
+offlinegloss translate "Я читаю книгу в библиотеке." --to zh
+offlinegloss explain книгами --context "Он пришёл домой с книгами."
+```
+
 More dictionaries: `offlinegloss dict catalog`, then `offlinegloss dict install wikt-en-ru`
 (Russian→English with inflected forms), `wikt-en-zh`, `wikt-en-en`, … See the full
 [command reference](docs/cli.md).
@@ -42,7 +56,9 @@ offlinegloss lookup книгами            # → книга (instrumental plu
 offlinegloss lookup tushuguan          # pinyin without tones
 offlinegloss suggest кни               # headwords starting with a prefix
 offlinegloss dict import ~/dicts/My/My.ifo
-offlinegloss history list
+offlinegloss translate -i               # interactive translation, model stays loaded
+offlinegloss model catalog              # models and how much memory they need
+offlinegloss history list               # lookups, translations and explanations
 offlinegloss fav add книга
 offlinegloss config set history.enabled false
 ```
@@ -53,11 +69,16 @@ Add `--json` to any command for scripting (stable output, see [docs/cli.md](docs
 
 ```sh
 git clone https://github.com/kvantos/offlinegloss && cd offlinegloss
-cargo build --release            # binary: target/release/offlinegloss
-cargo test --workspace           # no internet needed
+cargo build --release            # binary: target/release/offlinegloss (needs cmake + C++)
+cargo test --workspace           # no internet and no real model needed
 ```
 
-Workspace: `crates/core` (dictionaries, lookup, user data — no network or UI code),
+Local AI is the `local` feature, on by default. Without CMake you can still build the
+dictionary-only program with `cargo build --release --no-default-features`; then
+`translate`, `explain` and `eval` exit with code 6.
+
+Workspace: `crates/core` (dictionaries, lookup, prompts and parsing, user data — no network,
+UI or llama.cpp code), `crates/llama` (local inference via llama.cpp),
 `crates/remote` (downloads), `crates/cli` (the `offlinegloss` command),
 `tools/dictbuild` (builds the curated dictionary catalog; see its
 [README](tools/dictbuild/README.md)). Design documents live in [specs/](specs/) and
@@ -66,12 +87,13 @@ Workspace: `crates/core` (dictionaries, lookup, user data — no network or UI c
 ## Data, privacy and storage
 
 Everything is stored in one data directory (override with `--data-dir` or
-`OFFLINEGLOSS_DATA_DIR`): the dictionaries, and `user.db` with your dictionary list, history
-and favorites. Default location: `~/.local/share/offlinegloss` on Linux,
+`OFFLINEGLOSS_DATA_DIR`): the dictionaries, the downloaded models (`models/`), and `user.db`
+with your dictionary and model lists, history and favorites. Default location: `~/.local/share/offlinegloss` on Linux,
 `~/Library/Application Support/offlinegloss` on macOS. Settings are in
 `config.toml` in the platform config directory (`OFFLINEGLOSS_CONFIG` to override).
 No telemetry; the download client sends no user or device information beyond a generic
-`offlinegloss/<version>` user agent.
+`offlinegloss/<version>` user agent. `translate`, `explain` and `eval` never open a network
+connection: the text you give them stays on your device (the test suite checks this).
 
 Installed size of the catalog dictionaries (December 2026 sources; download in brackets):
 CC-CEDICT 37 MB (10 MB), `wikt-en-ru` 133 MB (21 MB), `wikt-en-zh` 73 MB (18 MB),
@@ -94,3 +116,19 @@ dictionary. Imported StarDict dictionaries keep whatever license they came with.
 **Known gap**: direct Chinese↔Russian coverage is limited to what the Russian and Chinese
 Wiktionaries contain, which is small. Large zh↔ru dictionaries (e.g. BKRS) have no clear
 redistribution license, so they are not in the catalog; if you own a StarDict copy, import it.
+
+## Language models and licenses
+
+The models are separate works, downloaded from Hugging Face at pinned versions and checked by
+SHA-256; they are never bundled with the program. `offlinegloss model info <id>` shows the
+license and attribution.
+
+| Model | Source | License |
+|---|---|---|
+| `gemma-4-e2b-q4km` (desktop default) | [Gemma 4 E2B](https://huggingface.co/google/gemma-4-E2B), Google DeepMind; GGUF by [Unsloth](https://huggingface.co/unsloth) | Apache-2.0 |
+| `qwen3.5-4b-q4km`, `qwen3.5-2b-q4km` (phone default) | [Qwen3.5](https://huggingface.co/Qwen), Qwen Team, Alibaba Cloud; GGUF by Unsloth | Apache-2.0 |
+
+Inference uses [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT) through the
+`llama-cpp-2` crate. You can also import your own GGUF file with `offlinegloss model import`.
+Small models make mistakes: check important translations, and note that `explain` always
+shows the dictionary entries before the AI explanation.

@@ -25,6 +25,12 @@ pub enum RemoteError {
         #[source]
         source: std::io::Error,
     },
+    #[error(
+        "not enough disk space to write {}: free some space and run the same command again \
+         to resume the download",
+        path.display()
+    )]
+    DiskFull { path: PathBuf },
     #[error(transparent)]
     Core(#[from] CoreError),
     #[error("cancelled")]
@@ -36,7 +42,7 @@ impl RemoteError {
     pub fn code(&self) -> &'static str {
         match self {
             RemoteError::Network(_) | RemoteError::Http { .. } => "network",
-            RemoteError::Io { .. } => "data",
+            RemoteError::Io { .. } | RemoteError::DiskFull { .. } => "data",
             RemoteError::Core(e) => e.code(),
             RemoteError::Cancelled => "cancelled",
         }

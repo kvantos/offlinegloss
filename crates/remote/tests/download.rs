@@ -314,3 +314,122 @@ async fn insecure_catalog_url_is_refused() {
     .unwrap_err();
     assert_eq!(err.code(), "usage");
 }
+
+// ------------------------------------------------------------------ 002 T027: models
+
+use offlinegloss_core::llm::catalog::ModelCatalog;
+use offlinegloss_core::test_util::llm::{model_catalog_json, publish_test_model};
+use offlinegloss_remote::catalog_fetch::{fetch_model_catalog, local_model_catalog};
+
+#[tokio::test]
+async fn model_download_resumes_and_verifies() {
+    let t = TestData::new();
+    let src = tempfile::tempdir().unwrap();
+    let base = serve(src.path().to_path_buf()).await;
+    let m = publish_test_model(src.path(), &format!("{base}/files"), "tiny", "1");
+    let full = std::fs::read(src.path().join("tiny-1.gguf")).unwrap();
+
+    // Interrupted download: the first half is already in the .part.
+    let part = m.part_path(&t.paths);
+    std::fs::write(&part, &full[..full.len() / 2]).unwrap();
+    let p = download(
+        &client().unwrap(),
+        &m.url,
+        &part,
+        |_| {},
+        &CancelFlag::new(),
+    )
+    .await
+    .unwrap();
+    assert!(p.resumed);
+    assert_eq!(std::fs::read(&part).unwrap(), full);
+
+    let config = t.dir.path().join("config.toml");
+    let out = offlinegloss_core::llm::install::install_from_part(
+        &t.db(),
+        &t.paths,
+        &config,
+        &m,
+        &part,
+        &CancelFlag::new(),
+    )
+    .unwrap();
+    assert_eq!(out.model.id, "tiny");
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn disk_full_is_a_clear_error() {
+    let t = TestData::new();
+    payload(t.dir.path());
+    let base = serve(t.dir.path().to_path_buf()).await;
+    // Every write to /dev/full fails with ENOSPC.
+    let err = download(
+        &client().unwrap(),
+        &format!("{base}/files/big.bin"),
+        Path::new("/dev/full"),
+        |_| {},
+        &CancelFlag::new(),
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, RemoteError::DiskFull { .. }), "{err:?}");
+    assert_eq!(err.code(), "data");
+    assert!(err.to_string().contains("run the same command again"));
+}
+
+#[tokio::test]
+async fn model_catalog_newer_fetched_copy_is_used_and_cached() {
+    let t = TestData::new();
+    let src = tempfile::tempdir().unwrap();
+    let base = serve(src.path().to_path_buf()).await;
+    let m = publish_test_model(src.path(), &format!("{base}/files"), "tiny", "1");
+    std::fs::write(src.path().join("models.json"), model_catalog_json(&[m])).unwrap();
+
+    let url = format!("{base}/files/models.json");
+    let c = fetch_model_catalog(&client().unwrap(), &url, &t.paths)
+        .await
+        .unwrap();
+    assert_eq!((c.source, c.offline), ("fetched", false));
+    assert_eq!(c.catalog.models[0].id, "tiny");
+    assert_eq!(local_model_catalog(&t.paths).source, "cached");
+
+    // Offline: cached copy, marked offline, not an error.
+    let c = fetch_model_catalog(&client().unwrap(), &closed_port_url(), &t.paths)
+        .await
+        .unwrap();
+    assert_eq!((c.catalog.models[0].id.as_str(), c.offline), ("tiny", true));
+}
+
+#[tokio::test]
+async fn model_catalog_older_than_builtin_is_ignored() {
+    let t = TestData::new();
+    let src = tempfile::tempdir().unwrap();
+    let base = serve(src.path().to_path_buf()).await;
+    let mut old: serde_json::Value =
+        serde_json::from_str(&model_catalog_json(&[publish_test_model(
+            src.path(),
+            &format!("{base}/files"),
+            "tiny",
+            "1",
+        )]))
+        .unwrap();
+    old["generated_at"] = "2020-01-01T00:00:00Z".into();
+    std::fs::write(src.path().join("models.json"), old.to_string()).unwrap();
+    let c = fetch_model_catalog(
+        &client().unwrap(),
+        &format!("{base}/files/models.json"),
+        &t.paths,
+    )
+    .await
+    .unwrap();
+    assert_eq!(c.source, "builtin");
+    assert_eq!(c.catalog, ModelCatalog::builtin());
+
+    // Offline without any cache: the built-in catalog.
+    let fresh = TestData::new();
+    let c = fetch_model_catalog(&client().unwrap(), &closed_port_url(), &fresh.paths)
+        .await
+        .unwrap();
+    assert_eq!((c.source, c.offline), ("builtin", true));
+}

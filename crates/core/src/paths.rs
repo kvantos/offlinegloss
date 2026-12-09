@@ -67,6 +67,22 @@ impl Paths {
     pub fn catalog_cache(&self) -> PathBuf {
         self.data_dir.join("catalog.cache.json")
     }
+    /// Installed catalog models (`<id>.gguf`, specs/002-local-llm data-model.md).
+    pub fn models_dir(&self) -> PathBuf {
+        self.data_dir.join("models")
+    }
+    /// In-progress model downloads (`*.part`).
+    pub fn models_partial_dir(&self) -> PathBuf {
+        self.models_dir().join(".partial")
+    }
+    /// Last fetched model catalog.
+    pub fn model_catalog_cache(&self) -> PathBuf {
+        self.data_dir.join("models.cache.json")
+    }
+    /// Evaluation reports.
+    pub fn eval_dir(&self) -> PathBuf {
+        self.data_dir.join("eval")
+    }
 
     /// Creates the directory layout, checks it is writable and removes stale
     /// temporary files left by interrupted imports/installs (`.partial/*.tmp`).
@@ -76,6 +92,8 @@ impl Paths {
             self.data_dir.clone(),
             self.dictionaries_dir(),
             self.partial_dir(),
+            self.models_dir(),
+            self.models_partial_dir(),
         ] {
             fs::create_dir_all(&dir).map_err(|e| not_writable_or_io(&dir, e))?;
         }
