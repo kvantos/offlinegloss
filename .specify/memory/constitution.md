@@ -73,8 +73,13 @@ Rationale: LLM output is non-deterministic; the code around it must not be.
   service, protocol or abstraction layer MUST be justified in the feature's plan
   (Complexity Tracking).
 - Explicitly out of scope unless the constitution is amended: plugin systems, built-in
-  TLS, user accounts, history sync, machine-translation engines other than LLMs,
-  custom binary storage formats (SQLite is used instead).
+  TLS, user accounts, history sync, machine-translation engines or runtimes other than
+  the local LLM engine (e.g. CTranslate2, ONNX, Marian), custom binary storage formats
+  (SQLite is used instead).
+- Translation-only models (e.g. MADLAD-400) are allowed when they run through the same
+  local inference engine as the LLMs (llama.cpp via `llama-cpp-2`, GGUF files); they MUST
+  NOT add a second inference engine or runtime. Word explanations still require a general
+  LLM.
 - Dependencies are chosen for maintenance health and cross-platform buildability
   (pure Rust or vendored-from-source builds; rustls, not OpenSSL).
 
@@ -117,4 +122,4 @@ Rationale: the project must stay maintainable by one person.
 - The original architecture plan lives in `docs/architecture.md` as background; where it
   conflicts with this constitution or a ratified spec, the constitution/spec wins.
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-06 | **Last Amended**: 2026-12-06
+**Version**: 1.1.0 | **Ratified**: 2026-12-06 | **Last Amended**: 2026-12-10
