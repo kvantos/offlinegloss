@@ -20,7 +20,7 @@ New fields (all optional in the schema, with defaults, so format 2 is a superset
 | `prompt_format` | `"chat"` / `"lang_tag"` | default `chat` (002 behavior: model's chat template). `lang_tag` = input is `<2xx> text`, run as encoder-decoder (R1). Required `lang_tag` when `kind = translation` |
 | `speed` | `{"cpu": 9.5, "apple": 20.0, "apple_estimated": true}` | median generation tokens/s from the full eval on the reference machines (R4): `cpu` = 4-core laptop (CPU only), `apple` = Apple Silicon 16 GB. `apple_estimated` = derived, not measured. Optional; without it no speed is shown |
 | `ttft_ms` | `{"cpu": 1400}` | median first-token time in the eval (cpu reference), optional |
-| `caveat` | `"Fast, but a bit weaker … Good as a backup."` | optional, one sentence, ≤ 160 chars: a known quality limit from the eval (R1). Shown by `model catalog --json`, `model install` and `model use` |
+| `note` | `"Fast, but a bit weaker … Good as a backup."` | optional, one sentence, ≤ 160 chars: a strength or known limit from the eval (FR-020; R1, R2). Shown by `model catalog --json`, `model install` and `model use` |
 
 `langs` keeps its meaning (languages the model is recommended for); for a translation model it
 lists the languages verified by the eval (`zh`, `en`, `ru`), not all 400+ the model knows.
@@ -61,14 +61,28 @@ Shown as words per second ≈ 0.75 × tokens/s (English output; research R4).
 [translate]
 target = "en"        # 002
 model = ""           # NEW: installed model id used for translations; "" = use model.active
+
+[model.by_language]  # NEW (FR-017): language → installed model id; only listed languages
+zh = "qwen3.5-4b-q4km"
 ```
 
-Model roles (FR-008, FR-009): `model.active` = the **general model** (explanations, and
-translations when `translate.model` is empty); `translate.model` = optional **translation
-model** (any kind). Resolution for `translate`: `--model` > `translate.model` > `model.active`;
-for `explain`: `--model` > `model.active`, and the resolved model must be `general`.
+Model roles (FR-008, FR-009, FR-017, FR-018): `model.active` = the **general model**
+(explanations, and translations when `translate.model` is empty); `translate.model` = optional
+**translation model** (any kind); `model.by_language` = optional **language rules** (keys `zh`,
+`en`, `ru`; values installed model ids, any kind). Resolution:
+
+- `translate`: `--model` > rule for the source language > rule for the target language >
+  `translate.model` > `model.active`.
+- `explain`: `--model` > rule for the word's language, if that model is `general` >
+  `model.active`; the resolved model must be `general`.
+
+`ModelChoice { id, reason }` carries why a model was chosen (`explicit`, `lang:zh`,
+`translate`, `active`) for the stderr header and `--json`.
 Fallback (edge case): if `translate.model` names a model that is missing or broken, translate
 uses `model.active` and prints `note: translation model '<id>' is <status>; using '<active>'`.
+A rule whose model is missing or broken is skipped the same way (`note: model for zh '<id>' is
+<status>; using '<next>'`), and resolution continues with the next step. Removing a model
+(`model remove`) also removes rules that name it.
 
 `model use <ID> [--for translate|explain|both]` (contracts/cli.md): default `both` for a
 general model (sets `model.active`, clears `translate.model`), `translate` for a translation

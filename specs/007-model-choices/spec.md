@@ -33,6 +33,12 @@ candidates because of non-commercial licenses; NLLB/M2M-100 do not run in llama.
 - Q: Offer models for 32 GB machines? → A: No. The catalog stops at the 16 GB tier for now;
   models that need more can still be imported. Apple Silicon speed figures ship as estimates and
   the maintainer measures them on a Mac after the first release.
+- Q: How should a user who reads Chinese with one model and Russian/English with another switch
+  between them? → A: Per-language model rules: the user assigns an installed model to a language
+  (e.g. Chinese → Qwen3.5 4B); requests that involve that language use it automatically, others
+  use the usual translation/general model (User Story 4).
+- Q: Catalog notes? → A: Catalog models may carry a one-line note shown to users: MADLAD-400
+  ("a bit weaker for Russian and Chinese; good as a backup"), Qwen3.5 4B ("strong for Chinese").
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -105,6 +111,46 @@ general model with a notice.
    long text, an interactive session, or input from a script, **Then** the same guarantees as in
    feature 002 hold: progressive output, cancellation within 1 second, idle unload, translation
    history, and no network access.
+
+---
+
+### User Story 4 - Pick the model by language automatically (Priority: P2)
+
+A learner works with Chinese and with Russian and English. The eval showed that one model is
+better for Chinese (Qwen3.5 4B) and another for Russian and English (Gemma 4 E2B). The user
+assigns Qwen3.5 4B to Chinese once. From then on, any translation from or into Chinese and any
+explanation of a Chinese word uses Qwen3.5 4B, and everything else keeps using Gemma, without
+switching models by hand, including within one interactive session.
+
+**Why this priority**: it lets users get the best installed model for each language with no
+extra steps. It builds on the model roles of Story 2, so it comes after it; it is independent of
+the evaluation comparison (Story 3).
+
+**Independent Test**: With two general models installed, one active, assign the other to
+Chinese. `ru → zh` and `zh → en` translations and an explanation of a Chinese word name the
+assigned model; `ru → en` and an explanation of a Russian word name the active model. Remove the
+rule and everything uses the active model again.
+
+**Acceptance Scenarios**:
+
+1. **Given** a model is assigned to Chinese, **When** the user translates from or into Chinese,
+   **Then** the assigned model is used and named in the output.
+2. **Given** the same rule, **When** the user translates between Russian and English, **Then**
+   the usual translation/general model is used.
+3. **Given** the same rule and a general model assigned, **When** the user asks for an
+   explanation of a Chinese word, **Then** the assigned model explains it.
+4. **Given** a translation-only model is assigned to a language, **When** the user asks for an
+   explanation of a word in that language, **Then** the general model is used (translation-only
+   models never explain).
+5. **Given** an interactive translation session, **When** consecutive requests need different
+   models, **Then** the session switches models between requests (only one in memory), telling
+   the user which model it loads.
+6. **Given** both languages of a request have rules naming different models, **When** the user
+   translates, **Then** the source language's rule wins, and this is documented.
+7. **Given** the assigned model is removed or broken, **When** a request matches the rule,
+   **Then** the usual model is used with a one-line notice.
+8. **Given** the user names a model explicitly for one request, **When** the request runs,
+   **Then** the explicit model is used regardless of rules.
 
 ---
 
@@ -197,6 +243,18 @@ the explanation section shows "not supported" for the translation-only model.
 - **FR-010**: When the only installed model is translation-only, translation MUST work without
   extra setup, and explanation MUST show the dictionary entries and say that a general model is
   needed.
+- **FR-017**: Users MUST be able to assign an installed model to a language (Chinese, English
+  or Russian) and remove that assignment. A request that involves an assigned language uses that
+  model: for translation the source language's rule first, then the target language's; for
+  explanation the word's language. A model named explicitly for a request always wins; a request
+  with no matching rule uses the translation/general model as before.
+- **FR-018**: A translation-only model assigned to a language MUST be used only for
+  translations; explanations of words in that language use the general model.
+- **FR-019**: When a rule's model is missing or broken, the request MUST fall back to the usual
+  model with a one-line notice. An interactive session MUST switch models between requests when
+  the rule demands it, holding at most one model in memory and saying which model it loads.
+- **FR-020**: A catalog model MAY carry a one-line note on its quality (a strength or a known
+  limit, from the evaluation); it MUST be shown when the user installs the model or chooses it.
 - **FR-011**: Translation output MUST name the model that produced it, and the translation
   history (feature 002) MUST record it.
 - **FR-012**: Translation with a translation-only model MUST keep every translation guarantee of
@@ -224,7 +282,8 @@ the explanation section shows "not supported" for the translation-only model.
   and speed expectations for reference machine classes (CPU-only laptop, Apple Silicon); a
   translation-only model also lists the languages it supports.
 - **Model roles** (user settings): the general model (feature 002's active model, used for
-  explanations and, by default, for translations) and an optional translation model.
+  explanations and, by default, for translations), an optional translation model, and optional
+  per-language rules (language → installed model).
 - **Evaluation comparison**: a document built from two or more evaluation reports of the same
   set version, holding per-model, per-direction and per-language figures side by side.
 
@@ -252,6 +311,10 @@ the explanation section shows "not supported" for the translation-only model.
 - **SC-007**: A comparison of three evaluation reports (desktop default, a larger general model,
   MADLAD-400 3B) is produced with one command and shows every direction for all three and the
   explanation results for the two general models.
+- **SC-008**: With a model assigned to Chinese, every translation from or into Chinese and every
+  explanation of a Chinese word (by a general model) in a test run of at least 10 mixed requests
+  names the assigned model, every other request names the usual model, and an interactive session
+  switches between them without being restarted.
 
 ## Assumptions
 

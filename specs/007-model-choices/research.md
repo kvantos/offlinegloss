@@ -17,8 +17,8 @@ conversion `mtsdurica/madlad400-3b-mt-Q4_K_M-GGUF` (llama.cpp `convert_hf_to_ggu
 catalog is decided by SC-004 (FR-014): the target-language check passes, and the reviewer
 (2026-12-10, side-by-side review of all 180 items against Gemma 4 E2B) accepted it: generally good,
 with occasional strange errors, weaker than the general models for Russian and Chinese. **It goes
-into the catalog as a fast backup translation model, never a default, with a quality caveat shown
-to users** (`caveat` field, data-model §1): "Fast, but a bit weaker than the general models for
+into the catalog as a fast backup translation model, never a default, with a quality note shown
+to users** (`note` field, data-model §1): "Fast, but a bit weaker than the general models for
 Russian and Chinese; may drop details. Good as a backup." 
 
 **How it runs** (throwaway spike program outside the workspace, `llama-cpp-2 =0.1.161`, the
@@ -75,6 +75,9 @@ dependency.
 **Qwen3.5 9B** is not added to the catalog; users can still `model import` it. The catalog
 stops at the 16 GB tier (decided 2026-12-10: larger models are too much for this app's use);
 users with more memory can import bigger models (e.g. Gemma 4 26B-A4B) themselves.
+
+Qwen3.5 4B (already in the catalog from 002) gets the note "Strong for Chinese." (reviewer,
+2026-12-10, from the Chinese→English and Chinese word results).
 
 **Measurements** (full eval set, 180 translations + 30 explanations, this 16 GB laptop, CPU,
 `--force-load` because available memory was below the check; peak = VmHWM of the process):
@@ -160,6 +163,16 @@ Explanation always resolves to a general model.
 **Rationale**: 002's single active model keeps working unchanged (empty `translate.model`), so
 002 configs and scripts need no migration. A user can also pick a different general model for
 translation, e.g. a larger model for translating and a small one for explaining.
+
+**Per-language rules** (added 2026-12-10, FR-017): the eval shows that the best model depends on
+the language (Qwen3.5 4B for Chinese: natural zh→en, 10/10 Chinese words with fresh examples;
+Gemma for Russian/English), so `model.by_language` maps a language to a model. Rules match the
+request's languages, source first; unmapped languages fall through to the roles above, so a user
+maps only the language that needs a special model. In an interactive session a rule can change
+the model between requests: the session unloads the old model and loads the new one (one model in
+memory, 002; load takes about 1.5–2 s on the laptop). Considered: target-first matching (rejected:
+understanding the source matters more for reading); a per-pair table (rejected: 6 entries for 3
+languages, more than users need).
 
 **Alternatives considered**: a list of role → model in config (more general, no current need);
 choosing the translation model automatically when one is installed (surprising, and it hides

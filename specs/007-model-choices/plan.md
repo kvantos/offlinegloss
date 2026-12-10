@@ -17,7 +17,11 @@ runtime:
    existing `llama-cpp-2` engine via its encoder API. The spike translated the full eval set
    (R1). A new `translate.model` setting selects the translation model separately from the
    general model, and explanations always use a general model (R5).
-3. **Evaluation comparison**: eval writes a summary JSON per run, and `eval compare` puts
+3. **Language rules**: `model.by_language` assigns an installed model to a language (e.g.
+   Chinese → Qwen3.5 4B); translations and explanations involving that language use it
+   automatically, also within an interactive session (R5, Story 4). Catalog models can carry a
+   one-line quality note (MADLAD-400: weaker for Russian/Chinese; Qwen3.5 4B: strong for Chinese).
+4. **Evaluation comparison**: eval writes a summary JSON per run, and `eval compare` puts
    several runs side by side. Translation-only models run translation items only (R8).
 
 The catalog moves to **format 2** (`models-v2.json`), because 002 binaries reject unknown
@@ -52,7 +56,7 @@ memory per process at a time; 002 binaries keep working with the published catal
 inference engine (constitution 1.1.0, VI)
 
 **Scale/Scope**: catalog grows from 3 to 5 models: Gemma 4 E4B (16 GB tier) and MADLAD-400 3B
-(a backup translation model with a quality caveat; R1, R2). Translation-only inputs are split
+(a backup translation model with a quality note; R1, R2); Qwen3.5 4B gains a note. Translation-only inputs are split
 into pieces of ≤ 200 tokens (R7).
 
 All unknowns are resolved in [research.md](research.md) R1–R10, except the **Apple Silicon speed
@@ -133,7 +137,7 @@ the generated one), so the two files cannot drift.
   1. catalog format 2 and compatibility (R9)
   2. tiers, suitability and speed display (Story 1)
   3. larger-model catalog entries from R2
-  4. model roles and `translate.model`
+  4. model roles, `translate.model` and language rules `model.by_language` (Story 2, Story 4)
   5. the Seq2Seq engine path and MADLAD (Story 2)
   6. sentence splitting
   7. eval translation-only, summary and compare (Story 3)

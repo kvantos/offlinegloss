@@ -173,11 +173,11 @@
             }
           }
         },
-        "caveat": {
+        "note": {
           "type": "string",
           "minLength": 1,
           "maxLength": 160,
-          "description": "known quality limit from the eval, shown to users (research R1)"
+          "description": "strength or known limit from the eval, shown to users (FR-020; research R1, R2)"
         }
       },
       "allOf": [

@@ -49,6 +49,25 @@ general model (SC-005). Then:
 | `offlinegloss translate -i` with the translation model, two lines, Ctrl-C during output | streaming, `[cancelled]` within 1 s, exit 130 |
 | `unshare -rn offlinegloss translate --to en "Я читаю книгу."` | works offline (SC-006) |
 
+## 3b. Story 4: model by language
+
+```sh
+offlinegloss model install qwen3.5-4b-q4km        # prints the note "Strong for Chinese."
+offlinegloss model use qwen3.5-4b-q4km --lang zh  # → "Model for zh: …"
+offlinegloss translate --to zh "Я читаю книгу."   # header: ru → zh · qwen3.5-4b-q4km (zh)
+offlinegloss translate --to en "Я читаю книгу."   # header names model.active
+offlinegloss explain 图书馆                        # explained by qwen3.5-4b-q4km
+offlinegloss explain книгами                      # explained by model.active
+```
+
+| Step | Expected |
+|---|---|
+| `offlinegloss translate -i`, lines `我每天早上七点起床。` then `:to zh` + `Я читаю книгу.` then `:to en` + `Я читаю книгу.` | `loading <id> (…)` only when the model changes; each header names the right model (SC-008) |
+| `offlinegloss model list` | ROLE shows `zh` for Qwen |
+| `offlinegloss model use madlad400-3b-q4km --lang ru`, then `explain книгами` | `note: explanations of ru words keep using …`; explanation by the general model |
+| `offlinegloss model remove qwen3.5-4b-q4km` | says the zh rule was removed; zh requests use the usual model |
+| `offlinegloss model use --lang zh --clear` | rule removed |
+
 ## 4. Story 3: evaluation and comparison
 
 ```sh
