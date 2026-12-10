@@ -14,8 +14,12 @@ conversion `mtsdurica/madlad400-3b-mt-Q4_K_M-GGUF` (llama.cpp `convert_hf_to_ggu
 `llama-quantize`, b3325), pinned to commit `7f55e827c4c2fd1fdc52893879e18966d2867dba`, file
 `madlad400-3b-mt-q4_k_m.gguf`, 1,858,124,864 bytes, sha256
 `fc56f16d215db71e856de3c3770974c867e3d95a782d415d4cfabc9fb470b8e4`. Whether it enters the
-catalog is decided by SC-004 (FR-014): the target-language check passes, and the human rating
-is still open.
+catalog is decided by SC-004 (FR-014): the target-language check passes, and the reviewer
+(2026-12-10, side-by-side review of all 180 items against Gemma 4 E2B) accepted it: generally good,
+with occasional strange errors, weaker than the general models for Russian and Chinese. **It goes
+into the catalog as a fast backup translation model, never a default, with a quality caveat shown
+to users** (`caveat` field, data-model §1): "Fast, but a bit weaker than the general models for
+Russian and Chinese; may drop details. Good as a backup." 
 
 **How it runs** (throwaway spike program outside the workspace, `llama-cpp-2 =0.1.161`, the
 project's pin, deleted after the measurements):

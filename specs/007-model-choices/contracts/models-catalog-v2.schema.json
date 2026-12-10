@@ -172,6 +172,12 @@
               "minimum": 1
             }
           }
+        },
+        "caveat": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "known quality limit from the eval, shown to users (research R1)"
         }
       },
       "allOf": [

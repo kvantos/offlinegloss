@@ -20,6 +20,7 @@ New fields (all optional in the schema, with defaults, so format 2 is a superset
 | `prompt_format` | `"chat"` / `"lang_tag"` | default `chat` (002 behavior: model's chat template). `lang_tag` = input is `<2xx> text`, run as encoder-decoder (R1). Required `lang_tag` when `kind = translation` |
 | `speed` | `{"cpu": 9.5, "apple": 20.0, "apple_estimated": true}` | median generation tokens/s from the full eval on the reference machines (R4): `cpu` = 4-core laptop (CPU only), `apple` = Apple Silicon 16 GB. `apple_estimated` = derived, not measured. Optional; without it no speed is shown |
 | `ttft_ms` | `{"cpu": 1400}` | median first-token time in the eval (cpu reference), optional |
+| `caveat` | `"Fast, but a bit weaker … Good as a backup."` | optional, one sentence, ≤ 160 chars: a known quality limit from the eval (R1). Shown by `model catalog --json`, `model install` and `model use` |
 
 `langs` keeps its meaning (languages the model is recommended for); for a translation model it
 lists the languages verified by the eval (`zh`, `en`, `ru`), not all 400+ the model knows.

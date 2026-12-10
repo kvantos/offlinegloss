@@ -28,7 +28,8 @@ Human table gains `KIND`, `TIER` and `SPEED` and keeps the 002 columns:
 Before downloading a model whose speed class here is `slow`, prints on stderr:
 `note: <id> is slow on this machine (about <n> words per second; <size> download).`
 On a TTY it asks `Continue? [y/N]` (exit 130 on no); in scripts it continues. `--yes` skips
-the question. Everything else is 002 behavior.
+the question. A model with a `caveat` (data-model §1) prints `note: <caveat>` on stderr before the
+download. Everything else is 002 behavior.
 
 ## `model use`
 
@@ -42,6 +43,7 @@ offlinegloss model use <ID> [--for translate|explain|both]
   `--for explain|both` → exit 2 `usage`: `madlad400-3b-q4km is a translation-only model; it
   cannot explain words`.
 - Output: `Translation model: <id> (<name>).` and/or `Explanation model: <id> (<name>).`
+  A model with a `caveat` also prints `note: <caveat>` on stderr.
 
 ## `model list`
 

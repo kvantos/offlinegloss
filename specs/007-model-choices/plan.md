@@ -52,7 +52,7 @@ memory per process at a time; 002 binaries keep working with the published catal
 inference engine (constitution 1.1.0, VI)
 
 **Scale/Scope**: catalog grows from 3 to 5 models: Gemma 4 E4B (16 GB tier) and MADLAD-400 3B
-(the latter pending the reviewer rating; R1, R2). Translation-only inputs are split
+(a backup translation model with a quality caveat; R1, R2). Translation-only inputs are split
 into pieces of ≤ 200 tokens (R7).
 
 All unknowns are resolved in [research.md](research.md) R1–R10, except the **Apple Silicon speed
