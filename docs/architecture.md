@@ -13,6 +13,11 @@ Decisions from Q&A:
 - Server: **LAN, plain HTTP + bearer token**; remote access documented via Caddy/Tailscale; client accepts `https://` URLs. No built-in TLS.
 - Android entry points: **Share target** (ACTION_SEND text/plain) + **Copy result**.
 - No history sync. A Mac is available (for testing/signing; CI can still build macOS).
+- Writing tools (added 2026-12-10, features 008/009): the maintainer works with texts, so the app
+  also analyzes and improves the user's own English writing (readability highlights, intent
+  templates, tone, missing parts) and finds other ways to say things (synonyms, idioms, phrasal
+  verbs). Suggestions with reasons only, never a silent full rewrite. Core + CLI first, GUI tabs
+  in 004.
 
 ---
 
@@ -156,6 +161,12 @@ Base path `/v1`, JSON, `Authorization: Bearer <token>` on everything except `/v1
 - **Translate**: language pair (auto-detect source, swap), multiline input, Translate / Cancel, streaming output, Copy, ☆ favorite. In dict-only mode: button disabled with explanation + link to settings. Single-word input → hint "Look up in dictionary".
 - **Dictionary**: search box with prefix suggestions (pinyin and inflected forms accepted), entries grouped by dictionary, optional "context sentence" field, **Explain with AI** button (streams structured explanation below the instant dictionary entry). Copy, ☆.
 - **History / Favorites**: list with search, filter ☆, delete, clear all; toggle "save history" in settings.
+- **Writing** (008): editor with colored highlights (long/complex, hard to read, simpler word,
+  adverb/passive/filler, grammar/clarity/style), a readability summary, an intent picker (email,
+  request, report…) and audience/tone picker; side panel lists suggestions with the reason; each
+  can be accepted or dismissed, or the user edits the text directly.
+- **Phrases** (009): search box for a word or an idea; results grouped as synonyms, alternative
+  phrasings, idioms, phrasal verbs, sayings, each with meaning, register and an example; copy.
 - **Settings**: Backend (Local / Server / Dictionary only); Server (URL, token, Test); Models (catalog with size + "fits your RAM" badge, download/progress/cancel/delete, active model, import file on desktop); Dictionaries (catalog download, import StarDict/DSL, enable/order); default languages; theme; About + data licenses.
 - GUI logic in plain-Rust view-model modules (testable without Slint); Slint `.slint` files only bind properties/callbacks. Tokio runtime on a background thread; UI updates via `slint::invoke_from_event_loop`.
 
