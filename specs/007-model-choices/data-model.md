@@ -37,12 +37,11 @@ passes without a warning.
 |---|---|
 | `8 GB` | `fit_ram ≤ 8 GiB` |
 | `16 GB` | `8 GiB < fit_ram ≤ 16 GiB` |
-| `32 GB` | `16 GiB < fit_ram ≤ 32 GiB` |
-| `64 GB` | above |
+| `>16 GB` | above (imported models only; the catalog has no such entry, R2) |
 
 `suitable` (this machine) = `device_class ∈ recommended_for` **and** `fit_ram ≤ total RAM`.
 This replaces 002's `mem_required ≤ 0.6 × total` rule for the ★ mark (stricter on 8 GB,
-looser on 32 GB; on 16 GB 002's three models keep their ★). `default` (recommended first
+looser above 16 GB; on 16 GB 002's three models keep their ★). `default` (recommended first
 choice) is unchanged.
 
 Speed class for this machine (`machine_class` = `apple` on macOS/aarch64, else `cpu`):
@@ -111,7 +110,7 @@ pub struct GenRequest { /* 002 fields */ pub input: GenInput }
 pub enum GenInput { Chat(Vec<ChatMessage>), Seq2Seq(String) }   // engine picks encode path
 
 pub struct SpeedRef { pub cpu: Option<f32>, pub apple: Option<f32>, pub apple_estimated: bool }
-pub enum SizeTier { Gb8, Gb16, Gb32, Gb64 }
+pub enum SizeTier { Gb8, Gb16, Above16 }
 pub enum SpeedClass { Fast, Usable, Slow }
 ```
 

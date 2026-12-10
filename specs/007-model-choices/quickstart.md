@@ -14,7 +14,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace          # ScriptedEngine incl. Seq2Seq rules; no model, no internet
 ```
 Covers: catalog format 2 parsing and format 1 compatibility, tier/suitability/speed class at
-simulated memory sizes (8/16/32 GB, SC-001), model roles and fallback, translation-only refusal
+simulated memory sizes (8/16 GB and above, SC-001), model roles and fallback, translation-only refusal
 for explain, eval of a translation-only model, `eval compare`.
 
 ## 2. Story 1: larger models (16 GB machine)

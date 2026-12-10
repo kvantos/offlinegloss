@@ -56,8 +56,8 @@ inference engine (constitution 1.1.0, VI)
 into pieces of ≤ 200 tokens (R7).
 
 All unknowns are resolved in [research.md](research.md) R1–R10, except the **Apple Silicon speed
-figures**, which are estimates until someone measures on a real Mac (R4), and the **32 GB tier**,
-which needs a machine with 32 GB (R2).
+figures**, which ship as estimates; the maintainer measures them on a Mac after the first
+release (R4). The catalog stops at the 16 GB tier (R2).
 
 ## Constitution Check
 

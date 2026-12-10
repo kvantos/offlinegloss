@@ -65,12 +65,12 @@ dependency.
   community file turns out to be broken.
 - MADLAD-400 7B/10B: better on paper, 2–3× larger and slower; not measured. Users can import them.
 
-## R2. Larger general models (16 GB and 32 GB tiers)
+## R2. Larger general models (16 GB tier)
 
 **Decision**: the 16 GB tier gets **Gemma 4 E4B** as its catalog entry (opt-in, not a default).
-**Qwen3.5 9B** is not added to the catalog; users can still `model import` it. The **32 GB tier**
-stays empty until it is measured on a machine with 32 GB. Until then, R10 and the docs point
-32 GB users at importing Gemma 4 26B-A4B or Qwen3.5 35B-A3B.
+**Qwen3.5 9B** is not added to the catalog; users can still `model import` it. The catalog
+stops at the 16 GB tier (decided 2026-12-10: larger models are too much for this app's use);
+users with more memory can import bigger models (e.g. Gemma 4 26B-A4B) themselves.
 
 **Measurements** (full eval set, 180 translations + 30 explanations, this 16 GB laptop, CPU,
 `--force-load` because available memory was below the check; peak = VmHWM of the process):
@@ -93,12 +93,11 @@ stays empty until it is measured on a machine with 32 GB. Until then, R10 and th
 
 **Rationale**: E4B is the only measured model that improves on the defaults at an acceptable speed
 on a 16 GB machine. A catalog entry that is slower and weaker than another 16 GB entry would only
-confuse users (FR-002). Without measurements the 32 GB entries would break SC-003, which needs
-speed figures within 2× of measured.
+confuse users (FR-002). Models above the 16 GB tier are out of scope for the catalog.
 
 **Alternatives considered**: list Qwen3.5 9B as a second 16 GB choice (rejected: slower and weaker
-than E4B, see above); add Gemma 4 12B or the 32 GB models with estimated figures only (rejected:
-FR-002 and SC-003 need eval evidence; revisit when a larger machine is available).
+than E4B, see above); add Gemma 4 12B with estimated figures only (rejected: it
+could not be measured here, and SC-003 needs speed figures within 2× of measured).
 
 
 Candidates, all Apache-2.0, Unsloth GGUF builds pinned to commits:
@@ -108,8 +107,8 @@ Candidates, all Apache-2.0, Unsloth GGUF builds pinned to commits:
 | Gemma 4 E4B | 4.98 GB (`gemma-4-E4B-it-GGUF` @ `bfc15c3`) | 16 GB | full eval: **catalog** |
 | Qwen3.5 9B | 5.68 GB (`Qwen3.5-9B-GGUF` @ `3885219`) | 16 GB | full eval: import only |
 | Gemma 4 12B | 7.12 GB | 16 GB (borderline) | no: estimated need (~10 GB) exceeds the 5–7.6 GB available on this laptop |
-| Gemma 4 26B-A4B (MoE, 4B active) | 16.95 GB (UD-Q4_K_M) | 32 GB | no (needs 32 GB) |
-| Qwen3.5 35B-A3B (MoE, 3B active) | 22.0 GB | 32 GB | no (needs 32 GB) |
+| Gemma 4 26B-A4B (MoE, 4B active) | 16.95 GB (UD-Q4_K_M) | >16 GB | no: out of scope (import only) |
+| Qwen3.5 35B-A3B (MoE, 3B active) | 22.0 GB | >16 GB | no: out of scope (import only) |
 
 ## R3. Size tiers and "suitable for this machine"
 
@@ -137,7 +136,8 @@ full eval on two reference machine classes: `cpu` (the 4-core laptop) and `apple
 16 GB). The CLI shows the figure for this machine's class, as words/s ≈ 0.75 × tokens/s, with
 a class: fast ≥ 8, usable 4–8, slow < 4 tokens/s.
 
-**Apple figures are estimates** (`apple_estimated: true`) until someone measures on a real Mac.
+**Apple figures are estimates** (`apple_estimated: true`) in the first release; the maintainer
+measures them on an Apple Silicon Mac after it and updates `models-v2.json` (no new binary needed).
 The hosted macOS runner is a VM with an emulated GPU (002 research R1). The estimate uses
 memory bandwidth, which limits generation speed: M1/M2 base ≈ 68–100 GB/s vs the laptop's
 ≈ 34 GB/s, so roughly 2× the `cpu` figure. SC-003 (within 2×) is therefore only claimed for

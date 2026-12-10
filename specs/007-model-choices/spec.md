@@ -30,6 +30,9 @@ candidates because of non-commercial licenses; NLLB/M2M-100 do not run in llama.
   translation models from this feature? → A: Amend (constitution 1.1.0): translation-only
   models are allowed when they run through the same local inference engine; no second engine
   or runtime.
+- Q: Offer models for 32 GB machines? → A: No. The catalog stops at the 16 GB tier for now;
+  models that need more can still be imported. Apple Silicon speed figures ship as estimates and
+  the maintainer measures them on a Mac after the first release.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -164,7 +167,8 @@ the explanation section shows "not supported" for the translation-only model.
 
 - **FR-001**: The catalog MUST include, in addition to feature 002's models, larger general
   models for machines with more memory, so that there is at least one suitable general model for
-  each of these machine sizes: 8 GB, 16 GB, and 32 GB or more of total memory.
+  each of these machine sizes: 8 GB and 16 GB of total memory. The catalog offers no model that
+  needs more than a 16 GB machine; such models can still be imported (002 import).
 - **FR-002**: Every catalog model MUST state its kind: general (translation and explanation) or
   translation-only.
 - **FR-003**: The catalog listing MUST show, for the current machine, whether each model is
@@ -229,7 +233,7 @@ the explanation section shows "not supported" for the translation-only model.
 ### Measurable Outcomes
 
 - **SC-001**: On a machine with 16 GB of memory, the catalog marks at least one general model
-  larger than the desktop default as suitable, and on 8 GB, 16 GB and 32 GB machines (real or
+  larger than the desktop default as suitable, and on 8 GB and 16 GB machines (real or
   simulated) no model marked suitable is refused or warned about by the memory check at load.
 - **SC-002**: The larger general model recommended for 16 GB machines does at least as well as
   the desktop default of feature 002 on the evaluation (at least 95% in the target language in
@@ -257,8 +261,9 @@ the explanation section shows "not supported" for the translation-only model.
   phase verifies this, measures memory and speed, and
   converts or pins a trustworthy model file. If it cannot run reliably, Story 2 ships the
   translation-model setting and import support, and the catalog entry is dropped (FR-014).
-- Model size tiers refer to total machine memory: about 8 GB, 16 GB, and 32 GB or more. Larger
-  general models are roughly 8–14 billion parameters, 4-bit compressed (about 5–9 GB files).
+- Model size tiers refer to total machine memory: about 8 GB and 16 GB; nothing larger is in
+  the catalog in this feature. Larger general models are roughly 4–9 billion parameters, 4-bit
+  compressed (about 5–6 GB files).
 - Speed on desktops without Apple Silicon is limited by the CPU: larger models are expected to be
   2–4 times slower than the defaults there, which is why they are opt-in. Using a discrete GPU
   on Linux is out of scope for this feature (a possible later feature).
