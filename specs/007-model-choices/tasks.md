@@ -221,7 +221,7 @@ T003 model_catalog.rs (format)   T005 settings.rs   T006 test_util/llm.rs
 
 # US2 tests together:
 T024 prompt.rs   T025/T026 translate.rs   T027 model_registry.rs   T028 gguf.rs
-T030 cli model.rs   T031 cli translate.rs/explain.rs   T032 cli import.rs
+T030 cli model.rs   T031 cli translate.rs/explain.rs   T032 cli import.rs   T033 cli offline_llm.rs
 
 # US4 tests together:
 T045/T046 model_registry.rs   T047 cli model.rs   T048/T049 cli translate.rs/explain.rs
