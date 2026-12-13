@@ -67,7 +67,8 @@
       },
       "ttft_ms": {
         "cpu": 2788
-      }
+      },
+      "note": "Sometimes better explanations; translations can be less precise than Gemma 4 E2B."
     },
     {
       "id": "qwen3.5-4b-q4km",

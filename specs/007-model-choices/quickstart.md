@@ -29,6 +29,17 @@ for explain, eval of a translation-only model, `eval compare`.
 SC-001 load check: on the 16 GB reference laptop with an idle desktop, loading each model
 marked suitable passes the memory check without a warning.
 
+**Outcome (T023, 2026-12-14, 16 GB CPU laptop):**
+- `model install gemma-4-e4b-q4km` printed the catalog note, downloaded 5.0 GB from the
+  pinned URL, verified the checksum and activated the model.
+- `model catalog` showed it as `·` (fits, not ★), 16 GB tier, `usable (~4.6 words/s)`.
+- Loading was refused at first: with the usual desktop session open, 6.1 GB was available
+  against the 6.3 GB figure. With `--force-load`, `translate` (ru→en, en→ru) and `explain`
+  (`успеть`) worked and named `gemma-4-e4b-q4km`. The ru→en sentence took 11 s, including
+  the load.
+- On this laptop the desktop uses about 10 GB, not the 2.5 GiB idle figure in data-model §2.
+  The `·` mark promises a fit only on a lightly loaded machine.
+
 ## 3. Story 2: dedicated translation model
 
 ```sh

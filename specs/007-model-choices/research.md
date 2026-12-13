@@ -101,6 +101,13 @@ Qwen3.5 4B (already in the catalog from 002) gets the note "Strong for Chinese."
   At under 4 tok/s it is "slow" here, and it uses more memory. Reports:
   `20261210T114226Z-qwen3.5-9b-q4km`.
 
+**Maintainer review (T021, SC-002, 2026-12-14)**, side by side in `target/llm-check/e4b-review.md`:
+E4B is mostly the same as E2B and sometimes better, but less stable. It sometimes gives
+slightly imprecise translations. E2B is plainer but steadier: even a translation that is not
+excellent is correct. Verdict: about as good overall, not a clear improvement. E4B stays in the
+catalog as an opt-in 16 GB model, never a default, with the note "Sometimes better
+explanations; translations can be less precise than Gemma 4 E2B." (FR-020).
+
 **Rationale**: E4B is the only measured model that improves on the defaults at an acceptable speed
 on a 16 GB machine. A catalog entry that is slower and weaker than another 16 GB entry would only
 confuse users (FR-002). Models above the 16 GB tier are out of scope for the catalog.
