@@ -3,7 +3,7 @@
 
 use super::explain::{self, ExplainRequest, Explanation, ExplanationBody};
 use super::translate::{self, ThinkFilter, TranslateRequest, Translation};
-use super::{GenEnd, GenRequest, LlmEngine, LlmError, grammar, prompt};
+use super::{GenEnd, GenInput, GenRequest, LlmEngine, LlmError, grammar, prompt};
 use crate::CoreError;
 use crate::cancel::CancelFlag;
 use crate::dict::EntryHit;
@@ -63,7 +63,7 @@ pub fn translate(
             break;
         }
         let gen_req = GenRequest {
-            messages: prompt::translation_messages(&part.text, from, req.to),
+            input: GenInput::Chat(prompt::translation_messages(&part.text, from, req.to)),
             max_tokens: translate::max_output_tokens(engine.count_tokens(&part.text)),
             temperature: TRANSLATE_TEMPERATURE,
             top_p: TRANSLATE_TOP_P,
@@ -119,7 +119,7 @@ pub fn explain(
         dictionary: &reference,
     });
     let mut gen_req = GenRequest {
-        messages,
+        input: GenInput::Chat(messages),
         max_tokens: EXPLAIN_MAX_TOKENS,
         temperature: EXPLAIN_TEMPERATURE,
         top_p: TRANSLATE_TOP_P,

@@ -58,10 +58,12 @@ fn interactive_session_reuses_the_model() {
         rules: vec![
             ScriptedRule {
                 contains: "to English".into(),
+                seq2seq: false,
                 turn: ScriptedTurn::text(&["Hello"]),
             },
             ScriptedRule {
                 contains: "to Simplified Chinese".into(),
+                seq2seq: false,
                 turn: ScriptedTurn::text(&["你好"]),
             },
         ],

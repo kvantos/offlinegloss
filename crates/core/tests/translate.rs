@@ -40,13 +40,13 @@ fn detects_source_and_streams_only_the_translation() {
     assert_eq!(t.model_id, "scripted");
 
     let sent = &e.requests()[0];
-    assert_eq!(sent.messages[0].role, Role::System);
+    assert_eq!(sent.messages()[0].role, Role::System);
     assert!(
-        sent.messages[0]
+        sent.messages()[0]
             .content
             .contains("from Russian to Simplified Chinese")
     );
-    assert_eq!(sent.messages[1].content, "Я читаю книгу в библиотеке.");
+    assert_eq!(sent.messages()[1].content, "Я читаю книгу в библиотеке.");
     assert_eq!(sent.temperature, 0.2);
     assert_eq!(sent.top_p, 0.9);
     // 2 × input tokens (estimate) + 64
@@ -93,10 +93,10 @@ fn long_text_is_translated_in_parts_and_joined_with_original_breaks() {
     let sent = e.requests();
     assert_eq!(sent.len(), 2);
     assert_eq!(
-        sent[0].messages[1].content,
+        sent[0].messages()[1].content,
         "Первый абзац, довольно длинный."
     );
-    assert_eq!(sent[1].messages[1].content, "Второй абзац.");
+    assert_eq!(sent[1].messages()[1].content, "Второй абзац.");
 }
 
 #[test]
@@ -104,7 +104,7 @@ fn several_short_paragraphs_go_in_one_request() {
     let e = ScriptedEngine::new(Script::turns(vec![ScriptedTurn::text(&["A.\n\nB."])]));
     let (out, _) = run(&e, &req("А.\n\nБ.", None, Lang::En), 1000);
     assert_eq!(out.unwrap(), "A.\n\nB.");
-    assert_eq!(e.requests()[0].messages[1].content, "А.\n\nБ.");
+    assert_eq!(e.requests()[0].messages()[1].content, "А.\n\nБ.");
 }
 
 #[test]

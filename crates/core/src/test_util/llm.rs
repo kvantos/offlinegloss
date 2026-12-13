@@ -172,7 +172,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 use crate::cancel::CancelFlag;
-use crate::llm::{GenEnd, GenOutcome, GenRequest, LlmEngine, LlmError, ModelInfo};
+use crate::llm::{GenEnd, GenInput, GenOutcome, GenRequest, LlmEngine, LlmError, ModelInfo};
 
 /// One scripted reply: text chunks streamed with a delay before each.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -201,10 +201,14 @@ impl ScriptedTurn {
     }
 }
 
-/// A reply chosen when some message of the request contains `contains`.
+/// A reply chosen when some message of the request contains `contains`; with `seq2seq`,
+/// when a `Seq2Seq` input (tag and text, e.g. `<2ru> 我在读书`) contains it instead. Chat
+/// rules never match `Seq2Seq` inputs and the other way round.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ScriptedRule {
     pub contains: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub seq2seq: bool,
     #[serde(flatten)]
     pub turn: ScriptedTurn,
 }
@@ -324,7 +328,12 @@ impl ScriptedEngine {
         }
         self.rules
             .iter()
-            .find(|r| req.messages.iter().any(|m| m.content.contains(&r.contains)))
+            .find(|r| match &req.input {
+                GenInput::Chat(msgs) => {
+                    !r.seq2seq && msgs.iter().any(|m| m.content.contains(&r.contains))
+                }
+                GenInput::Seq2Seq(text) => r.seq2seq && text.contains(&r.contains),
+            })
             .map_or_else(|| self.fallback.clone(), |r| r.turn.clone())
     }
 }
@@ -398,6 +407,11 @@ pub fn publish_test_model(dir: &Path, base_url: &str, id: &str, version: &str) -
         source_url: "https://example.org/model".into(),
         description: None,
         default: false,
+        kind: crate::llm::ModelKind::General,
+        prompt_format: crate::llm::PromptFormat::Chat,
+        speed: None,
+        ttft_ms: None,
+        note: None,
     }
 }
 
@@ -443,6 +457,7 @@ pub fn eval_script() -> Script {
     let answer = r#"{"lemma": "книга", "pos": "noun", "pronunciation": "", "meaning_in_context": "a book", "senses": ["book"], "examples": [], "notes": ""}"#;
     let rule = |contains: &str, text: &str| ScriptedRule {
         contains: contains.into(),
+        seq2seq: false,
         turn: ScriptedTurn::text(&[text]),
     };
     Script {
@@ -463,7 +478,7 @@ mod tests {
 
     fn req(text: &str) -> GenRequest {
         GenRequest {
-            messages: vec![ChatMessage::user(text)],
+            input: GenInput::Chat(vec![ChatMessage::user(text)]),
             max_tokens: 10,
             temperature: 0.0,
             top_p: 1.0,
@@ -486,7 +501,7 @@ mod tests {
             (out.text.as_str(), out.end, out.tokens),
             ("Я читаю", GenEnd::Stop, 2)
         );
-        assert_eq!(e.requests()[0].messages[0].content, "hi");
+        assert_eq!(e.requests()[0].messages()[0].content, "hi");
     }
 
     #[test]
@@ -494,6 +509,7 @@ mod tests {
         let script = Script {
             rules: vec![ScriptedRule {
                 contains: "Chinese".into(),
+                seq2seq: false,
                 turn: ScriptedTurn::text(&["你好"]),
             }],
             ..Script::default()
@@ -510,6 +526,100 @@ mod tests {
             e.generate(&req("other"), &c, &mut |_| {}).unwrap().text,
             "ok"
         );
+    }
+
+    fn seq2seq(text: &str) -> GenRequest {
+        GenRequest {
+            input: GenInput::Seq2Seq(text.to_owned()),
+            ..req("")
+        }
+    }
+
+    fn seq2seq_script() -> Script {
+        Script {
+            rules: vec![
+                ScriptedRule {
+                    contains: "<2ru> 我在读书".into(),
+                    seq2seq: true,
+                    turn: ScriptedTurn::slow(&["Я ", "читаю ", "книгу."], 20),
+                },
+                ScriptedRule {
+                    contains: "Chinese".into(),
+                    seq2seq: false,
+                    turn: ScriptedTurn::text(&["你好"]),
+                },
+            ],
+            ..Script::default()
+        }
+    }
+
+    #[test]
+    fn seq2seq_rules_match_tag_and_text_and_stream() {
+        let e = ScriptedEngine::new(seq2seq_script());
+        let mut seen = Vec::new();
+        let out = e
+            .generate(
+                &seq2seq("<2ru> 我在读书。"),
+                &CancelFlag::new(),
+                &mut |t| seen.push(t.to_owned()),
+            )
+            .unwrap();
+        assert_eq!(seen, ["Я ", "читаю ", "книгу."]);
+        assert_eq!(
+            (out.text.as_str(), out.end),
+            ("Я читаю книгу.", GenEnd::Stop)
+        );
+        // Another target tag does not match.
+        let c = CancelFlag::new();
+        assert_eq!(
+            e.generate(&seq2seq("<2en> 我在读书。"), &c, &mut |_| {})
+                .unwrap()
+                .text,
+            "ok"
+        );
+        assert_eq!(
+            e.requests()[0].input,
+            GenInput::Seq2Seq("<2ru> 我在读书。".into())
+        );
+    }
+
+    #[test]
+    fn chat_and_seq2seq_rules_never_cross() {
+        let e = ScriptedEngine::new(seq2seq_script());
+        let c = CancelFlag::new();
+        // A chat request containing the tag text does not use the Seq2Seq rule.
+        assert_eq!(
+            e.generate(&req("<2ru> 我在读书。"), &c, &mut |_| {})
+                .unwrap()
+                .text,
+            "ok"
+        );
+        // A Seq2Seq input containing a chat rule's text does not use the chat rule.
+        assert_eq!(
+            e.generate(&seq2seq("<2zh> Chinese"), &c, &mut |_| {})
+                .unwrap()
+                .text,
+            "ok"
+        );
+        assert_eq!(
+            e.generate(&req("into Chinese"), &c, &mut |_| {})
+                .unwrap()
+                .text,
+            "你好"
+        );
+    }
+
+    #[test]
+    fn seq2seq_honours_cancellation() {
+        let e = ScriptedEngine::new(seq2seq_script());
+        let cancel = CancelFlag::new();
+        let c2 = cancel.clone();
+        let out = e
+            .generate(&seq2seq("<2ru> 我在读书。"), &cancel, &mut |_| {
+                c2.cancel()
+            })
+            .unwrap();
+        assert_eq!((out.text.as_str(), out.end), ("Я ", GenEnd::Cancelled));
     }
 
     #[test]
@@ -575,11 +685,13 @@ mod tests {
     #[test]
     fn script_json_round_trip() {
         let json = r#"{"turns":[{"chunks":["a"],"delay_ms":5}],
-                       "rules":[{"contains":"x","chunks":["y"]}],
+                       "rules":[{"contains":"x","chunks":["y"]},
+                                {"contains":"<2ru>","seq2seq":true,"chunks":["z"]}],
                        "load":{"steps":2,"delay_ms":1}}"#;
         let s: Script = serde_json::from_str(json).unwrap();
         assert_eq!(s.turns[0].delay_ms, 5);
         assert_eq!(s.rules[0].turn.chunks, ["y"]);
+        assert!(!s.rules[0].seq2seq && s.rules[1].seq2seq);
         assert_eq!(s.load.unwrap().steps, 2);
     }
 }

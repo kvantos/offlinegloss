@@ -65,10 +65,65 @@ impl ChatMessage {
     }
 }
 
+/// What a model does (specs/007-model-choices data-model.md §1 CatalogModel.kind).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModelKind {
+    /// Translates and explains words (chat models).
+    #[default]
+    General,
+    /// Translates only; never used for explanations (FR-009).
+    Translation,
+}
+
+impl ModelKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ModelKind::General => "general",
+            ModelKind::Translation => "translation",
+        }
+    }
+
+    pub fn is_general(self) -> bool {
+        self == ModelKind::General
+    }
+}
+
+/// How the model's input is built (specs/007-model-choices data-model.md §1
+/// CatalogModel.prompt_format).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PromptFormat {
+    /// The model's chat template (002).
+    #[default]
+    Chat,
+    /// `<2{to}> {text}`, run as encoder-decoder (007 research R1).
+    LangTag,
+}
+
+impl PromptFormat {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PromptFormat::Chat => "chat",
+            PromptFormat::LangTag => "lang_tag",
+        }
+    }
+}
+
+/// The model input of one request (specs/007-model-choices data-model.md §6 GenInput).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GenInput {
+    /// Chat messages, rendered with the model's chat template.
+    Chat(Vec<ChatMessage>),
+    /// One plain input for an encoder-decoder model, e.g. `<2ru> 我在读书。`.
+    Seq2Seq(String),
+}
+
 /// One generation request (data-model.md §5 GenRequest).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GenRequest {
-    pub messages: Vec<ChatMessage>,
+    pub input: GenInput,
     pub max_tokens: u32,
     /// 0 = greedy.
     pub temperature: f32,
@@ -79,6 +134,16 @@ pub struct GenRequest {
     /// The same constraint as JSON Schema, for engines that take one (Ollama in 003).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub json_schema: Option<serde_json::Value>,
+}
+
+impl GenRequest {
+    /// The chat messages; empty for a `Seq2Seq` input.
+    pub fn messages(&self) -> &[ChatMessage] {
+        match &self.input {
+            GenInput::Chat(m) => m,
+            GenInput::Seq2Seq(_) => &[],
+        }
+    }
 }
 
 /// Why generation ended.

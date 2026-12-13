@@ -350,3 +350,46 @@ mod import {
         assert!(import_id(&"a".repeat(100)).len() <= 64);
     }
 }
+
+/// 007 T010: kind and prompt format live in `models.meta` (specs/007-model-choices
+/// data-model.md §4); rows written by 002 read as general/chat.
+#[test]
+fn meta_stores_kind_and_prompt_format() {
+    use offlinegloss_core::llm::{ModelKind, PromptFormat};
+    let e = env();
+    let db = e.t.db();
+    let mut m = publish_test_model(e.src.path(), "http://127.0.0.1:1", "transl", "1");
+    m.kind = ModelKind::Translation;
+    m.prompt_format = PromptFormat::LangTag;
+    let meta = offlinegloss_core::llm::gguf::read(&e.src.path().join("transl-1.gguf"))
+        .unwrap()
+        .meta;
+    assert_eq!(
+        meta.kind,
+        ModelKind::General,
+        "a GGUF read alone is general"
+    );
+    let row = registry::catalog_row(&m, meta, 1);
+    registry::upsert(&db, &row).unwrap();
+    let back = registry::get(&db, "transl").unwrap().unwrap();
+    assert_eq!(
+        (back.meta.kind, back.meta.prompt_format),
+        (ModelKind::Translation, PromptFormat::LangTag)
+    );
+
+    // A 002 row: meta JSON without the new keys.
+    let mut old: serde_json::Value = serde_json::to_value(&back.meta).unwrap();
+    old.as_object_mut().unwrap().remove("kind");
+    old.as_object_mut().unwrap().remove("prompt_format");
+    db.conn()
+        .execute(
+            "UPDATE models SET meta = ?1 WHERE id = 'transl'",
+            [old.to_string()],
+        )
+        .unwrap();
+    let back = registry::get(&db, "transl").unwrap().unwrap();
+    assert_eq!(
+        (back.meta.kind, back.meta.prompt_format),
+        (ModelKind::General, PromptFormat::Chat)
+    );
+}

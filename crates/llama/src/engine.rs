@@ -21,7 +21,7 @@ use llama_cpp_2::model::{LlamaChatMessage, LlamaModel};
 use llama_cpp_2::sampling::LlamaSampler;
 use offlinegloss_core::cancel::CancelFlag;
 use offlinegloss_core::llm::{
-    GenEnd, GenOutcome, GenRequest, LlmEngine, LlmError, ModelInfo, estimate_tokens,
+    GenEnd, GenInput, GenOutcome, GenRequest, LlmEngine, LlmError, ModelInfo, estimate_tokens,
 };
 
 use crate::template::ChatTemplate;
@@ -268,13 +268,21 @@ fn render_prompt(
     template: Option<&ChatTemplate>,
     req: &GenRequest,
 ) -> Result<String, LlmError> {
-    if let Some(Ok(p)) = template.map(|t| t.render(&req.messages)) {
+    let messages = match &req.input {
+        GenInput::Chat(m) => m,
+        // The encoder-decoder path comes with translation-only models (007 T034).
+        GenInput::Seq2Seq(_) => {
+            return Err(LlmError::Engine(
+                "this engine does not run encoder-decoder (translation-only) models yet".into(),
+            ));
+        }
+    };
+    if let Some(Ok(p)) = template.map(|t| t.render(messages)) {
         return Ok(p);
     }
     let engine_err = |e: &dyn std::fmt::Display| LlmError::Engine(format!("chat template: {e}"));
     let builtin = model.chat_template(None).map_err(|e| engine_err(&e))?;
-    let msgs = req
-        .messages
+    let msgs = messages
         .iter()
         .map(|m| LlamaChatMessage::new(m.role.as_str().into(), m.content.clone()))
         .collect::<Result<Vec<_>, _>>()

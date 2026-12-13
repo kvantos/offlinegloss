@@ -64,7 +64,8 @@ impl Env {
             .env("OFFLINEGLOSS_CONFIG", &self.config)
             .env("OFFLINEGLOSS_TEST_ENGINE", &self.script)
             .env_remove("OFFLINEGLOSS_DATA_DIR")
-            .env_remove("OFFLINEGLOSS_DEBUG_AVAILABLE_MEM");
+            .env_remove("OFFLINEGLOSS_DEBUG_AVAILABLE_MEM")
+            .env_remove("OFFLINEGLOSS_DEBUG_TOTAL_MEM");
         for (k, v) in &self.extra_env {
             c.env(k, v);
         }

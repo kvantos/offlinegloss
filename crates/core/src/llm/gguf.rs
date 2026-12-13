@@ -8,6 +8,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use super::{ModelKind, PromptFormat};
 use crate::{CoreError, Result};
 
 const MAGIC: &[u8; 4] = b"GGUF";
@@ -146,6 +147,13 @@ pub struct ModelMeta {
     pub value_length: u32,
     pub n_ctx_train: u32,
     pub has_chat_template: bool,
+    /// What the model does (specs/007-model-choices data-model.md §4): from the catalog
+    /// entry, or detected on import. Rows written by 002 have none: `general`.
+    #[serde(default)]
+    pub kind: ModelKind,
+    /// How its input is built (§4); rows written by 002: `chat`.
+    #[serde(default)]
+    pub prompt_format: PromptFormat,
 }
 
 impl ModelMeta {
@@ -477,6 +485,8 @@ pub fn read(path: &Path) -> Result<GgufInfo> {
         n_ctx_train: u("context_length").unwrap_or(0),
         has_chat_template: str_of("tokenizer.chat_template").is_some(),
         arch: arch.clone(),
+        kind: ModelKind::General,
+        prompt_format: PromptFormat::Chat,
     };
     Ok(GgufInfo {
         version,

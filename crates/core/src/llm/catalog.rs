@@ -1,5 +1,10 @@
 //! Curated model catalog (data-model.md §1, contracts/models-catalog.schema.json): types,
 //! validation, the built-in copy, the fetched cache and per-model status.
+//!
+//! Feature 007 adds format 2 (`models-v2.json`, specs/007-model-choices data-model.md §1):
+//! model kind, prompt format, speed figures and a quality note. Format 1 (`models.json`) is
+//! still read, and is generated from format 2 for 002 binaries ([`format1_from_v2`],
+//! research R9).
 
 use std::fs;
 use std::path::PathBuf;
@@ -9,6 +14,7 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 use super::registry::InstalledModel;
+use super::{ModelKind, PromptFormat};
 use crate::dict::catalog::is_allowed_url;
 use crate::lang::Lang;
 use crate::paths::Paths;
@@ -16,10 +22,49 @@ use crate::sysmem::DeviceClass;
 use crate::userdata::db::now_rfc3339;
 use crate::{CoreError, Result};
 
-pub const MODEL_CATALOG_FORMAT: u32 = 1;
+/// Current catalog format (`models-v2.json`).
+pub const MODEL_CATALOG_FORMAT: u32 = 2;
+/// The format 002 binaries read (`models.json`).
+pub const MODEL_CATALOG_FORMAT_1: u32 = 1;
 
-/// The catalog compiled into this build (research R6).
-const BUILTIN: &str = include_str!("models.json");
+/// Fields a format-1 document must not contain (002 binaries reject unknown fields).
+const FORMAT2_FIELDS: [&str; 5] = ["kind", "prompt_format", "speed", "ttft_ms", "note"];
+
+/// Longest quality note, in characters (FR-020).
+pub const MAX_NOTE_CHARS: usize = 160;
+
+/// The catalog compiled into this build (research R6; format 2 since 007).
+const BUILTIN: &str = include_str!("models-v2.json");
+
+/// Median generation speed in tokens/s from the full eval on the reference machines
+/// (specs/007-model-choices data-model.md §1 CatalogModel.speed, research R4).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpeedRef {
+    /// 4-core CPU-only laptop.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpu: Option<f64>,
+    /// Apple Silicon with 16 GB.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub apple: Option<f64>,
+    /// The `apple` figure is derived, not measured.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub apple_estimated: bool,
+}
+
+/// Median first-token time in ms from the full eval (data-model.md §1 CatalogModel.ttft_ms).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TtftRef {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpu: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub apple: Option<u32>,
+}
+
+fn is_default<T: Default + PartialEq>(v: &T) -> bool {
+    *v == T::default()
+}
 
 /// One downloadable model (data-model.md §1 CatalogModel).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -46,6 +91,21 @@ pub struct CatalogModel {
     pub description: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub default: bool,
+    /// Format 2: general (translate + explain) or translation-only.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub kind: ModelKind,
+    /// Format 2: chat template or `<2xx>` language tag (encoder-decoder).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub prompt_format: PromptFormat,
+    /// Format 2: speed figures for the reference machines.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speed: Option<SpeedRef>,
+    /// Format 2: first-token time for the reference machines.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ttft_ms: Option<TtftRef>,
+    /// Format 2: one-line strength or known limit, shown on install and use (FR-020).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -129,6 +189,31 @@ impl CatalogModel {
             }
             seen.push(*c);
         }
+        if self.kind == ModelKind::Translation {
+            if self.prompt_format != PromptFormat::LangTag {
+                return fail("a translation model needs prompt_format lang_tag");
+            }
+            if self.default {
+                return fail("a translation model cannot be a default");
+            }
+        }
+        if let Some(sp) = &self.speed {
+            for v in [sp.cpu, sp.apple].into_iter().flatten() {
+                if !(v.is_finite() && v > 0.0) {
+                    return fail("speed figures must be positive");
+                }
+            }
+        }
+        if let Some(t) = &self.ttft_ms {
+            if [t.cpu, t.apple].into_iter().flatten().any(|v| v < 1) {
+                return fail("ttft_ms figures must be at least 1");
+            }
+        }
+        if let Some(n) = &self.note {
+            if n.trim().is_empty() || n.chars().count() > MAX_NOTE_CHARS {
+                return fail(&format!("note must be 1–{MAX_NOTE_CHARS} characters"));
+            }
+        }
         Ok(())
     }
 
@@ -157,11 +242,29 @@ impl CatalogModel {
 }
 
 impl ModelCatalog {
-    /// Parses and validates a catalog; any invalid entry rejects the whole catalog.
+    /// Parses and validates a catalog of format 1 or 2; any invalid entry rejects the whole
+    /// catalog.
     pub fn parse(json: &str) -> Result<Self> {
-        let c: ModelCatalog = serde_json::from_str(json)
+        let raw: serde_json::Value = serde_json::from_str(json)
             .map_err(|e| CoreError::invalid("models.json", e.to_string()))?;
-        if c.format != MODEL_CATALOG_FORMAT {
+        let format = raw.get("format").and_then(serde_json::Value::as_u64);
+        if format == Some(u64::from(MODEL_CATALOG_FORMAT_1)) {
+            let uses_v2 = raw["models"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|m| FORMAT2_FIELDS.iter().any(|f| m.get(f).is_some()));
+            if uses_v2 {
+                return Err(CoreError::invalid(
+                    "models.json",
+                    "a format 1 catalog cannot use format 2 fields (kind, prompt_format, speed, \
+                     ttft_ms, note)",
+                ));
+            }
+        }
+        let c: ModelCatalog = serde_json::from_value(raw)
+            .map_err(|e| CoreError::invalid("models.json", e.to_string()))?;
+        if c.format != MODEL_CATALOG_FORMAT && c.format != MODEL_CATALOG_FORMAT_1 {
             return Err(CoreError::invalid(
                 "models.json",
                 format!("unsupported model catalog format {}", c.format),
@@ -195,7 +298,14 @@ impl ModelCatalog {
 
     /// The catalog compiled into this build.
     pub fn builtin() -> Self {
-        Self::parse(BUILTIN).expect("built-in models.json is valid (tested)")
+        Self::parse(BUILTIN).expect("built-in models-v2.json is valid (tested)")
+    }
+
+    /// Pretty JSON with a trailing newline, as the published files are written.
+    pub fn to_pretty_json(&self) -> String {
+        let mut text = serde_json::to_string_pretty(self).expect("catalog is serializable");
+        text.push('\n');
+        text
     }
 
     pub fn get(&self, id: &str) -> Option<&CatalogModel> {
@@ -219,6 +329,28 @@ impl ModelCatalog {
             (Some(a), Some(b)) => a > b,
             _ => false,
         }
+    }
+}
+
+/// The format-1 copy of a format-2 catalog for 002 binaries (research R9): general models
+/// only, without the format-2 fields, same `generated_at`.
+pub fn format1_from_v2(v2: &ModelCatalog) -> ModelCatalog {
+    ModelCatalog {
+        format: MODEL_CATALOG_FORMAT_1,
+        generated_at: v2.generated_at.clone(),
+        models: v2
+            .models
+            .iter()
+            .filter(|m| m.kind == ModelKind::General)
+            .map(|m| CatalogModel {
+                kind: ModelKind::General,
+                prompt_format: PromptFormat::Chat,
+                speed: None,
+                ttft_ms: None,
+                note: None,
+                ..m.clone()
+            })
+            .collect(),
     }
 }
 

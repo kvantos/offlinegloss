@@ -218,9 +218,12 @@ pub fn use_model(
 /// Builds the registry row for a verified catalog download already in `models/`.
 pub fn catalog_row(
     item: &super::catalog::CatalogModel,
-    meta: ModelMeta,
+    mut meta: ModelMeta,
     file_size: u64,
 ) -> InstalledModel {
+    // The catalog decides what a catalog model is (data-model.md §4).
+    meta.kind = item.kind;
+    meta.prompt_format = item.prompt_format;
     InstalledModel {
         id: item.id.clone(),
         origin: ModelOrigin::Catalog,
