@@ -41,8 +41,17 @@ prompts small and fast on a laptop CPU.
 | green | redundant words | "sum of", "total", repeated words in every list item | I SI 4.1, SI 4.3 |
 
 Readability summary for the whole text: sentences, words, grade, counts per category, estimated
-reading time. Open question for the spec: how strict the thresholds are and whether the user
-can change them (e.g. 20 words for email, 25 for documentation).
+reading time.
+
+**Limits are advice, not errors** (maintainer, 2026-12-13): "a yellow card, not a red card; it
+is a rule, but sometimes rules need to be broken". So:
+- no finding blocks anything or counts as a failure; each one can be dismissed, and a dismissed
+  finding stays dismissed for that text;
+- the reason says what the rule is for ("long sentences are harder to scan in email"), so the
+  user can decide whether it applies;
+- limits come in **profiles**, which the user can change: *email* (sentence 20 words, body 5
+  sentences, grade ≈ 8) and *document* (sentence 25 words, no body limit, grade ≈ 10). The
+  numbers are starting values to be tuned with the eval set.
 
 ## 3. Structure checks (all text types)
 
@@ -155,6 +164,12 @@ The user picks an audience; the LLM checks the tone against it and explains any 
 | manager | purpose and decision first, options with a recommendation, no unnecessary detail, polite requests (could/would) |
 | customer / external | formal, no contractions, no `!`, full introduction on first contact, appreciation |
 | general / announcement | direct and confident, action verbs |
+
+**Contractions** (can't, won't, I'm) are a register choice, not an error. Older business-writing
+courses taught avoiding them in formal letters; current style guides (plain-language guidance,
+many corporate style guides) accept or recommend them for a friendly, natural tone. So the tool
+only *mentions* them, as a low-priority tone note, when the audience is *manager* or
+*external* and the rest of the text is formal; never for co-workers (maintainer, 2026-12-13).
 
 Cross-cutting tone checks: negative or demanding language (N "avoid negative or demanding
 language"), blame (suggest neutral passive), culture (I SA 3.2: directness; N "consider
