@@ -5,7 +5,8 @@ codes and JSON fields not mentioned here are unchanged; all changes are additive
 
 ## `model catalog`
 
-Human table gains `KIND`, `TIER` and `SPEED` and keeps the 002 columns:
+Human table gains `KIND`, `TIER` and `SPEED HERE`; 002's `LANGS` and `FOR` move to `--json`
+only (the table must fit a terminal), the other 002 columns stay:
 
 ```
   ID                 NAME                    KIND       SIZE    MEMORY  TIER   SPEED HERE        LICENSE     STATUS
@@ -22,7 +23,7 @@ Human table gains `KIND`, `TIER` and `SPEED` and keeps the 002 columns:
 - Rows are ordered: general models by tier, then translation models.
 - `--json`: each model gains `kind`, `prompt_format`, `tier` (`"8GB"`…), `suitable` (bool),
   `speed` (`{"class":"fast","tokens_per_s":9.5,"words_per_s":7.1,"estimated":false}` or `null`).
-  `recommended` (002) keeps its meaning (= suitable and default).
+  `recommended` marks the ★ model (at most one); `default` is unchanged from 002.
 
 ## `model install`
 

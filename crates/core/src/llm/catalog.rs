@@ -18,7 +18,7 @@ use super::{ModelKind, PromptFormat};
 use crate::dict::catalog::is_allowed_url;
 use crate::lang::Lang;
 use crate::paths::Paths;
-use crate::sysmem::DeviceClass;
+use crate::sysmem::{DeviceClass, MachineClass};
 use crate::userdata::db::now_rfc3339;
 use crate::{CoreError, Result};
 
@@ -32,6 +32,95 @@ const FORMAT2_FIELDS: [&str; 5] = ["kind", "prompt_format", "speed", "ttft_ms", 
 
 /// Longest quality note, in characters (FR-020).
 pub const MAX_NOTE_CHARS: usize = 160;
+
+/// Memory an idle desktop uses besides the model (data-model.md §2 fit_ram).
+pub const IDLE_DESKTOP_RESERVE: u64 = 5 << 29;
+
+/// Words per token for English output (research R4).
+pub const WORDS_PER_TOKEN: f64 = 0.75;
+
+const GIB: u64 = 1 << 30;
+
+/// Catalog memory tier (data-model.md §2, §6 SizeTier).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub enum SizeTier {
+    #[serde(rename = "8GB")]
+    Gb8,
+    #[serde(rename = "16GB")]
+    Gb16,
+    #[serde(rename = ">16GB")]
+    Above16,
+}
+
+impl SizeTier {
+    pub fn for_fit(fit_ram: u64) -> Self {
+        if fit_ram <= 8 * GIB {
+            Self::Gb8
+        } else if fit_ram <= 16 * GIB {
+            Self::Gb16
+        } else {
+            Self::Above16
+        }
+    }
+
+    /// JSON value.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Gb8 => "8GB",
+            Self::Gb16 => "16GB",
+            Self::Above16 => ">16GB",
+        }
+    }
+
+    /// Table text.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Gb8 => "8 GB",
+            Self::Gb16 => "16 GB",
+            Self::Above16 => ">16 GB",
+        }
+    }
+}
+
+/// Speed on this machine (data-model.md §2, §6 SpeedClass).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SpeedClass {
+    Fast,
+    Usable,
+    Slow,
+}
+
+impl SpeedClass {
+    /// fast ≥ 8, usable 4–8, slow < 4 tokens/s.
+    pub fn of(tokens_per_s: f64) -> Self {
+        if tokens_per_s >= 8.0 {
+            Self::Fast
+        } else if tokens_per_s >= 4.0 {
+            Self::Usable
+        } else {
+            Self::Slow
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Fast => "fast",
+            Self::Usable => "usable",
+            Self::Slow => "slow",
+        }
+    }
+}
+
+/// A model's reference speed for this machine class.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct SpeedHere {
+    pub class: SpeedClass,
+    pub tokens_per_s: f64,
+    pub words_per_s: f64,
+    /// The figure is an estimate, not a measurement.
+    pub estimated: bool,
+}
 
 /// The catalog compiled into this build (research R6; format 2 since 007).
 const BUILTIN: &str = include_str!("models-v2.json");
@@ -222,9 +311,37 @@ impl CatalogModel {
         self.recommended_for[0]
     }
 
-    /// FR-003: for this device class and fits comfortably (≤ 60 % of total RAM).
-    pub fn is_recommended(&self, class: DeviceClass, total_ram: u64) -> bool {
-        self.recommended_for.contains(&class) && self.mem_required as f64 <= 0.6 * total_ram as f64
+    /// Total memory a machine needs so that, with an idle desktop using
+    /// [`IDLE_DESKTOP_RESERVE`], the load-time check passes without a warning
+    /// (data-model.md §2: `mem_required / 0.85 + 2.5 GiB`).
+    pub fn fit_ram(&self) -> u64 {
+        (self.mem_required as f64 / 0.85).ceil() as u64 + IDLE_DESKTOP_RESERVE
+    }
+
+    /// Memory tier shown in the catalog (data-model.md §2, §6 SizeTier).
+    pub fn tier(&self) -> SizeTier {
+        SizeTier::for_fit(self.fit_ram())
+    }
+
+    /// For this device class and its tier fits this machine (data-model.md §2 suitable).
+    pub fn suitable(&self, class: DeviceClass, total_ram: u64) -> bool {
+        self.recommended_for.contains(&class) && self.fit_ram() <= total_ram
+    }
+
+    /// The reference speed for `machine` (data-model.md §2, §6 SpeedRef); `None` without a
+    /// figure for it.
+    pub fn speed_here(&self, machine: MachineClass) -> Option<SpeedHere> {
+        let s = self.speed.as_ref()?;
+        let (tokens_per_s, estimated) = match machine {
+            MachineClass::Cpu => (s.cpu?, false),
+            MachineClass::Apple => (s.apple?, s.apple_estimated),
+        };
+        Some(SpeedHere {
+            class: SpeedClass::of(tokens_per_s),
+            tokens_per_s,
+            words_per_s: tokens_per_s * WORDS_PER_TOKEN,
+            estimated,
+        })
     }
 
     /// Installed file name in `models/`.
@@ -310,6 +427,26 @@ impl ModelCatalog {
 
     pub fn get(&self, id: &str) -> Option<&CatalogModel> {
         self.models.iter().find(|m| m.id == id)
+    }
+
+    /// The ★ model for this machine (data-model.md §2 recommended): the default for `class`
+    /// if suitable, else the first suitable general model in catalog order, else none.
+    pub fn recommended(&self, class: DeviceClass, total_ram: u64) -> Option<&CatalogModel> {
+        self.default_for(class)
+            .filter(|m| m.suitable(class, total_ram))
+            .or_else(|| {
+                self.models
+                    .iter()
+                    .find(|m| m.kind.is_general() && m.suitable(class, total_ram))
+            })
+    }
+
+    /// The smallest general model for `class` (for the no-fit note).
+    pub fn smallest_general(&self, class: DeviceClass) -> Option<&CatalogModel> {
+        self.models
+            .iter()
+            .filter(|m| m.kind.is_general() && m.recommended_for.contains(&class))
+            .min_by_key(|m| m.mem_required)
     }
 
     /// The recommended first choice for `class`.

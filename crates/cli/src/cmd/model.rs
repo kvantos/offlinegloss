@@ -5,7 +5,10 @@ use std::io::IsTerminal;
 use clap::{Args, Subcommand};
 use offlinegloss_core::CoreError;
 use offlinegloss_core::cancel::CancelFlag;
-use offlinegloss_core::llm::catalog::{self, CatalogModel, CatalogStatus, ModelCatalog};
+use offlinegloss_core::llm::ModelKind;
+use offlinegloss_core::llm::catalog::{
+    self, CatalogModel, CatalogStatus, ModelCatalog, SpeedClass, SpeedHere,
+};
 use offlinegloss_core::llm::install::install_from_part;
 use offlinegloss_core::llm::memory;
 use offlinegloss_core::llm::registry::{self, ImportOptions, InstalledModel, ModelStatus};
@@ -37,6 +40,9 @@ enum ModelCmd {
     Install {
         #[arg(required = true, value_name = "ID")]
         ids: Vec<String>,
+        /// Do not ask before downloading a model that is slow on this machine
+        #[arg(long)]
+        yes: bool,
     },
     /// List installed models
     List,
@@ -69,7 +75,7 @@ enum ModelCmd {
 pub fn run(ctx: &Ctx, args: &ModelArgs) -> CliResult {
     match &args.cmd {
         ModelCmd::Catalog { refresh } => runtime()?.block_on(show_catalog(ctx, *refresh)),
-        ModelCmd::Install { ids } => runtime()?.block_on(install(ctx, ids)),
+        ModelCmd::Install { ids, yes } => runtime()?.block_on(install(ctx, ids, *yes)),
         ModelCmd::List => list(ctx),
         ModelCmd::Use { id } => use_model(ctx, id),
         ModelCmd::Import {
@@ -129,86 +135,203 @@ fn classes(v: &[DeviceClass]) -> String {
     v.iter().map(|c| c.as_str()).collect::<Vec<_>>().join(",")
 }
 
+/// Status of an installed catalog model that the catalog no longer lists (007 spec edge case).
+const NO_LONGER_OFFERED: &str = "no longer offered";
+
+/// `fast (~8.1 words/s)`, `(est.)` for estimates, `–` without a figure.
+fn speed_text(s: Option<&SpeedHere>) -> String {
+    s.map_or_else(
+        || "–".to_owned(),
+        |s| {
+            let words = if s.words_per_s >= 10.0 {
+                format!("{:.0}", s.words_per_s)
+            } else {
+                format!("{:.1}", s.words_per_s)
+            };
+            let est = if s.estimated { " (est.)" } else { "" };
+            format!("{} (~{words} words/s){est}", s.class.as_str())
+        },
+    )
+}
+
+fn kind_text(k: ModelKind) -> &'static str {
+    match k {
+        ModelKind::General => "general",
+        ModelKind::Translation => "translate",
+    }
+}
+
+/// Installed catalog models that the catalog no longer lists.
+fn not_offered<'a>(
+    installed: &'a [InstalledModel],
+    catalog: &ModelCatalog,
+) -> Vec<&'a InstalledModel> {
+    installed
+        .iter()
+        .filter(|m| m.origin == registry::ModelOrigin::Catalog && catalog.get(&m.id).is_none())
+        .collect()
+}
+
 async fn show_catalog(ctx: &Ctx, refresh: bool) -> CliResult {
     let fetched = get_catalog(ctx, refresh).await?;
     let installed = registry::list(&ctx.db()?)?;
     let class = DeviceClass::current();
+    let machine = sysmem::machine_class();
     let total = sysmem::total_memory();
-    let rows: Vec<(&CatalogModel, CatalogStatus, bool)> = fetched
-        .catalog
+    let catalog = &fetched.catalog;
+    let star = catalog.recommended(class, total).map(|m| m.id.as_str());
+
+    struct Row<'a> {
+        m: &'a CatalogModel,
+        status: CatalogStatus,
+        suitable: bool,
+        recommended: bool,
+        speed: Option<SpeedHere>,
+    }
+    let mut rows: Vec<Row> = catalog
         .models
         .iter()
-        .map(|m| {
-            (
-                m,
-                catalog::status(m, &installed, &ctx.paths),
-                m.is_recommended(class, total),
-            )
+        .map(|m| Row {
+            m,
+            status: catalog::status(m, &installed, &ctx.paths),
+            suitable: m.suitable(class, total),
+            recommended: star == Some(m.id.as_str()),
+            speed: m.speed_here(machine),
         })
         .collect();
+    // General models by tier, then translation models; catalog order within (stable sort).
+    rows.sort_by_key(|r| (!r.m.kind.is_general(), r.m.tier()));
+    let gone = not_offered(&installed, catalog);
 
     if ctx.out.json {
-        let items: Vec<Value> = rows
+        let mut items: Vec<Value> = rows
             .iter()
-            .map(|(m, s, rec)| {
+            .map(|r| {
+                let m = r.m;
                 json!({
                     "id": m.id, "name": m.name, "version": m.version,
+                    "kind": m.kind, "prompt_format": m.prompt_format,
                     "file_size": m.file_size, "mem_required": m.mem_required,
+                    "tier": m.tier(), "suitable": r.suitable, "speed": r.speed,
                     "langs": m.langs, "recommended_for": m.recommended_for,
-                    "recommended": rec, "default": m.default, "license": m.license,
-                    "attribution": m.attribution, "source_url": m.source_url, "status": s,
+                    "recommended": r.recommended, "default": m.default, "license": m.license,
+                    "attribution": m.attribution, "source_url": m.source_url,
+                    "note": m.note, "status": r.status,
                 })
             })
             .collect();
+        items.extend(gone.iter().map(|m| {
+            json!({
+                "id": m.id, "name": m.name, "version": m.version,
+                "kind": m.meta.kind, "prompt_format": m.meta.prompt_format,
+                "file_size": m.file_size, "status": "no_longer_offered",
+            })
+        }));
         ctx.out.print_json(&json!({
             "source": fetched.source,
             "offline": fetched.offline,
             "device_class": class,
+            "machine_class": machine,
             "models": items,
         }));
         return Ok(exit::OK);
     }
-    let table: Vec<[String; 8]> = rows
+    let mark = |r: &Row| {
+        if r.recommended {
+            "★ "
+        } else if r.suitable {
+            "· "
+        } else {
+            "  "
+        }
+    };
+    let mut table: Vec<[String; 9]> = rows
         .iter()
-        .map(|(m, s, rec)| {
+        .map(|r| {
             [
-                format!("{}{}", if *rec { "★ " } else { "  " }, m.id),
-                m.name.clone(),
-                human_bytes(m.file_size),
-                human_bytes(m.mem_required),
-                join(&m.langs),
-                classes(&m.recommended_for),
-                m.license.clone(),
-                status_text(*s).to_owned(),
+                format!("{}{}", mark(r), r.m.id),
+                r.m.name.clone(),
+                kind_text(r.m.kind).to_owned(),
+                human_bytes(r.m.file_size),
+                human_bytes(r.m.mem_required),
+                r.m.tier().label().to_owned(),
+                speed_text(r.speed.as_ref()),
+                r.m.license.clone(),
+                status_text(r.status).to_owned(),
             ]
         })
         .collect();
+    table.extend(gone.iter().map(|m| {
+        [
+            format!("  {}", m.id),
+            m.name.clone(),
+            kind_text(m.meta.kind).to_owned(),
+            human_bytes(m.file_size),
+            "–".into(),
+            "–".into(),
+            "–".into(),
+            "–".into(),
+            NO_LONGER_OFFERED.into(),
+        ]
+    }));
     print_table(
         ctx,
         [
-            "  ID", "NAME", "SIZE", "MEMORY", "LANGS", "FOR", "LICENSE", "STATUS",
+            "  ID",
+            "NAME",
+            "KIND",
+            "SIZE",
+            "MEMORY",
+            "TIER",
+            "SPEED HERE",
+            "LICENSE",
+            "STATUS",
         ],
         &table,
     );
     if fetched.offline {
         eprintln!("Offline: showing the {} model catalog.", fetched.source);
     }
-    if !rows.iter().any(|(_, s, _)| *s == CatalogStatus::Installed) {
-        let pick = rows
-            .iter()
-            .find(|(m, _, rec)| *rec && m.default)
-            .or(rows.iter().find(|r| r.2));
-        if let Some((m, _, _)) = pick {
+    if star.is_none() {
+        if let Some(m) = catalog.smallest_general(class) {
             eprintln!(
-                "Install the recommended model with: offlinegloss model install {}",
+                "note: no catalog model fits this machine's memory well; the smallest is {}",
                 m.id
             );
+        }
+    }
+    if !rows.iter().any(|r| r.status == CatalogStatus::Installed) {
+        if let Some(id) = star {
+            eprintln!("Install the recommended model with: offlinegloss model install {id}");
         }
     }
     Ok(exit::OK)
 }
 
-async fn install(ctx: &Ctx, ids: &[String]) -> CliResult {
+/// FR-006, FR-020: the slow-note and the catalog note before a download; `false` when the
+/// user declines on a terminal.
+fn before_download(ctx: &Ctx, item: &CatalogModel, yes: bool) -> bool {
+    if let Some(s) = item.speed_here(sysmem::machine_class()) {
+        if s.class == SpeedClass::Slow {
+            eprintln!(
+                "note: {} is slow on this machine (about {:.1} words per second; {} download).",
+                item.id,
+                s.words_per_s,
+                human_bytes(item.file_size)
+            );
+            let tty = std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
+            if tty && !yes && !ctx.out.json && !confirm("Continue?") {
+                return false;
+            }
+        }
+    }
+    if let Some(note) = &item.note {
+        eprintln!("note: {note}");
+    }
+    true
+}
+
+async fn install(ctx: &Ctx, ids: &[String], yes: bool) -> CliResult {
     let fetched = catalog_fetch::local_model_catalog(&ctx.paths);
     let db = ctx.db()?;
     let config = engine::config_file()?;
@@ -242,6 +365,10 @@ async fn install(ctx: &Ctx, ids: &[String]) -> CliResult {
             }
             up_to_date.push(json!({"id": id, "version": item.version}));
             continue;
+        }
+        if !before_download(ctx, item, yes) {
+            eprintln!("{id} was not downloaded.");
+            return Ok(exit::CANCELLED);
         }
         let part = item.part_path(&ctx.paths);
         let mut reporter = ProgressReporter::new(ctx, &item.id, &item.version, item.file_size);
@@ -325,6 +452,9 @@ fn list(ctx: &Ctx) -> CliResult {
                     "id": m.id, "name": m.name, "version": m.version, "origin": m.origin,
                     "path": m.file_path(&ctx.paths), "file_size": m.file_size,
                     "mem_required": need, "status": st.as_str(), "active": act,
+                    "kind": m.meta.kind,
+                    "offered": m.origin != registry::ModelOrigin::Catalog
+                        || catalog.get(&m.id).is_some(),
                 })
             })
             .collect();
@@ -347,7 +477,11 @@ fn list(ctx: &Ctx) -> CliResult {
                 human_bytes(m.file_size),
                 human_bytes(*need),
                 m.origin.as_str().to_owned(),
-                st.as_str().replace('_', " "),
+                if m.origin == registry::ModelOrigin::Catalog && catalog.get(&m.id).is_none() {
+                    format!("{} ({NO_LONGER_OFFERED})", st.as_str().replace('_', " "))
+                } else {
+                    st.as_str().replace('_', " ")
+                },
                 if *act { "*".into() } else { String::new() },
             ]
         })

@@ -11,6 +11,10 @@ pub const ENV_DEBUG_AVAILABLE_MEM: &str = "OFFLINEGLOSS_DEBUG_AVAILABLE_MEM";
 /// suitability (specs/007-model-choices research R3). `test-util` builds only.
 pub const ENV_DEBUG_TOTAL_MEM: &str = "OFFLINEGLOSS_DEBUG_TOTAL_MEM";
 
+/// Testing hook: `cpu` or `apple` replaces the detected machine class (speed figures).
+/// `test-util` builds only.
+pub const ENV_DEBUG_MACHINE_CLASS: &str = "OFFLINEGLOSS_DEBUG_MACHINE_CLASS";
+
 /// More threads than this do not speed up memory-bound generation (R5).
 pub const MAX_DEFAULT_THREADS: u32 = 8;
 
@@ -106,8 +110,14 @@ impl MachineClass {
     }
 }
 
-/// [`MachineClass::current`].
+/// [`MachineClass::current`], or the [`ENV_DEBUG_MACHINE_CLASS`] override in test builds.
 pub fn machine_class() -> MachineClass {
+    #[cfg(feature = "test-util")]
+    match std::env::var(ENV_DEBUG_MACHINE_CLASS).as_deref() {
+        Ok("apple") => return MachineClass::Apple,
+        Ok("cpu") => return MachineClass::Cpu,
+        _ => {}
+    }
     MachineClass::current()
 }
 
@@ -152,6 +162,9 @@ mod tests {
 
     #[test]
     fn machine_class_matches_the_target() {
+        if std::env::var_os(ENV_DEBUG_MACHINE_CLASS).is_some() {
+            return;
+        }
         let expected = if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
             MachineClass::Apple
         } else {

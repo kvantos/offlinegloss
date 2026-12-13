@@ -451,6 +451,17 @@ pub fn model_catalog_json(models: &[CatalogModel]) -> String {
     .expect("serializable")
 }
 
+/// A format-2 catalog document (specs/007-model-choices `models-v2.json`), newer than the
+/// built-in one.
+pub fn model_catalog_v2_json(models: &[CatalogModel]) -> String {
+    ModelCatalog {
+        format: crate::llm::catalog::MODEL_CATALOG_FORMAT,
+        generated_at: "2099-01-01T00:00:00Z".into(),
+        models: models.to_vec(),
+    }
+    .to_pretty_json()
+}
+
 /// A script answering every eval item: explanations (a valid JSON with sense "book"),
 /// and translations in the requested target language.
 pub fn eval_script() -> Script {

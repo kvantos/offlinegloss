@@ -6,20 +6,23 @@
 //! CatalogModel.note) and the format-1 copy for 002 binaries (research R9).
 
 use offlinegloss_core::llm::catalog::{self, CatalogStatus, ModelCatalog};
+use offlinegloss_core::llm::catalog::{SizeTier, SpeedClass};
 use offlinegloss_core::llm::gguf::ModelMeta;
+use offlinegloss_core::llm::memory::{self, Fit};
 use offlinegloss_core::llm::registry::{self, ModelOrigin};
 use offlinegloss_core::llm::{ModelKind, PromptFormat};
 use offlinegloss_core::sysmem::DeviceClass;
+use offlinegloss_core::sysmem::MachineClass;
 use offlinegloss_core::test_util::TestData;
 use offlinegloss_core::test_util::llm::{model_catalog_json, publish_test_model};
 
-const GB: u64 = 1_000_000_000;
+const GIB: u64 = 1 << 30;
 
 #[test]
 fn builtin_catalog_is_valid_and_pinned() {
     let c = ModelCatalog::builtin();
     assert_eq!(c.format, 2);
-    assert_eq!(c.models.len(), 3);
+    assert_eq!(c.models.len(), 4, "002's three models + Gemma 4 E4B");
     for m in &c.models {
         assert!(
             catalog::is_pinned_url(&m.url) && m.url.starts_with("https://huggingface.co/"),
@@ -111,17 +114,17 @@ fn validation_rejects_bad_entries() {
 
 #[test]
 fn recommendation_rule() {
+    // 007 (data-model.md §2 recommended): the suitable default, else the first suitable
+    // general model in catalog order, else none.
     let c = ModelCatalog::builtin();
-    let gemma = c.get("gemma-4-e2b-q4km").unwrap();
-    let small = c.get("qwen3.5-2b-q4km").unwrap();
-    assert!(gemma.is_recommended(DeviceClass::Desktop, 16 * GB));
-    assert!(
-        !gemma.is_recommended(DeviceClass::Desktop, 8 * GB),
-        "5.1 GB > 60 % of 8 GB"
+    let rec = |class, total| c.recommended(class, total).map(|m| m.id.as_str());
+    assert_eq!(
+        rec(DeviceClass::Desktop, 16 * GIB),
+        Some("gemma-4-e2b-q4km")
     );
-    assert!(!gemma.is_recommended(DeviceClass::Phone, 16 * GB));
-    assert!(small.is_recommended(DeviceClass::Phone, 6 * GB));
-    assert!(small.is_recommended(DeviceClass::Desktop, 8 * GB));
+    assert_eq!(rec(DeviceClass::Desktop, 8 * GIB), Some("qwen3.5-2b-q4km"));
+    assert_eq!(rec(DeviceClass::Phone, 8 * GIB), Some("qwen3.5-2b-q4km"));
+    assert_eq!(rec(DeviceClass::Desktop, 4 * GIB), None);
 }
 
 #[test]
@@ -346,7 +349,11 @@ fn format1_copy_is_generated_from_v2() {
     let strict: V1Catalog = serde_json::from_str(&text).unwrap();
     assert_eq!(strict.format, 1);
     assert_eq!(strict.generated_at, v2.generated_at);
-    assert_eq!(strict.models.len(), 3);
+    assert_eq!(
+        strict.models.len(),
+        v2.models.len(),
+        "all built-in models are general"
+    );
 }
 
 #[test]
@@ -365,6 +372,100 @@ fn format1_copy_drops_translation_models_and_new_fields() {
     assert_eq!(v1.format, 1);
     assert!(v1.models.iter().all(|m| m.id != "madlad-test"));
     let strict: V1Catalog = serde_json::from_str(&v1.to_pretty_json()).unwrap();
-    assert_eq!(strict.models.len(), 3);
+    assert_eq!(strict.models.len(), v2.models.len() - 1);
     assert!(ModelCatalog::parse(&v1.to_pretty_json()).is_ok());
+}
+
+// ------------------------------------------------------------------ 007 T013: tiers
+
+#[test]
+fn fit_ram_and_tiers() {
+    let m = &ModelCatalog::builtin().models[0];
+    let expected = m.mem_required as f64 / 0.85 + catalog::IDLE_DESKTOP_RESERVE as f64;
+    assert!((m.fit_ram() as f64 - expected).abs() <= 1.0);
+    assert_eq!(catalog::IDLE_DESKTOP_RESERVE, 5 * GIB / 2);
+
+    assert_eq!(SizeTier::for_fit(8 * GIB), SizeTier::Gb8);
+    assert_eq!(SizeTier::for_fit(8 * GIB + 1), SizeTier::Gb16);
+    assert_eq!(SizeTier::for_fit(16 * GIB), SizeTier::Gb16);
+    assert_eq!(SizeTier::for_fit(16 * GIB + 1), SizeTier::Above16);
+    assert_eq!(SizeTier::Gb8.as_str(), "8GB");
+    assert_eq!(SizeTier::Above16.label(), ">16 GB");
+
+    let c = ModelCatalog::builtin();
+    let tier = |id| c.get(id).unwrap().tier();
+    assert_eq!(tier("gemma-4-e2b-q4km"), SizeTier::Gb16);
+    assert_eq!(tier("qwen3.5-4b-q4km"), SizeTier::Gb16);
+    assert_eq!(tier("qwen3.5-2b-q4km"), SizeTier::Gb8);
+}
+
+#[test]
+fn suitability_needs_device_class_and_memory() {
+    let m = ModelCatalog::builtin()
+        .get("gemma-4-e2b-q4km")
+        .unwrap()
+        .clone();
+    let fit = m.fit_ram();
+    assert!(m.suitable(DeviceClass::Desktop, fit));
+    assert!(!m.suitable(DeviceClass::Desktop, fit - 1));
+    assert!(
+        !m.suitable(DeviceClass::Phone, 64 * GIB),
+        "desktop-only model"
+    );
+}
+
+#[test]
+fn suitable_models_load_without_a_warning_on_an_idle_machine() {
+    // SC-001: with an idle desktop using the reserve, the load check passes.
+    let c = ModelCatalog::builtin();
+    for total in [8 * GIB, 16 * GIB, 32 * GIB] {
+        let available = total - catalog::IDLE_DESKTOP_RESERVE;
+        for m in &c.models {
+            if m.suitable(DeviceClass::Desktop, total) {
+                assert_eq!(
+                    memory::check(m.mem_required, available),
+                    Fit::Ok,
+                    "{} at {total}",
+                    m.id
+                );
+            }
+        }
+    }
+    // At 16 GiB the 002 models are suitable (FR-005: defaults keep their place).
+    assert!(
+        c.models
+            .iter()
+            .all(|m| m.suitable(DeviceClass::Desktop, 16 * GIB))
+    );
+}
+
+#[test]
+fn speed_class_and_words_per_second() {
+    assert_eq!(SpeedClass::of(8.0), SpeedClass::Fast);
+    assert_eq!(SpeedClass::of(7.99), SpeedClass::Usable);
+    assert_eq!(SpeedClass::of(4.0), SpeedClass::Usable);
+    assert_eq!(SpeedClass::of(3.99), SpeedClass::Slow);
+    assert_eq!(SpeedClass::Slow.as_str(), "slow");
+
+    let c = ModelCatalog::builtin();
+    let gemma = c.get("gemma-4-e2b-q4km").unwrap();
+    let cpu = gemma.speed_here(MachineClass::Cpu).unwrap();
+    assert_eq!(cpu.tokens_per_s, 10.8);
+    assert!((cpu.words_per_s - 8.1).abs() < 1e-9);
+    assert_eq!((cpu.class, cpu.estimated), (SpeedClass::Fast, false));
+    let apple = gemma.speed_here(MachineClass::Apple).unwrap();
+    assert_eq!((apple.tokens_per_s, apple.estimated), (21.6, true));
+
+    let mut m = gemma.clone();
+    m.speed = None;
+    assert!(m.speed_here(MachineClass::Cpu).is_none());
+    m.speed = Some(catalog::SpeedRef {
+        cpu: Some(3.0),
+        ..Default::default()
+    });
+    assert_eq!(
+        m.speed_here(MachineClass::Cpu).unwrap().class,
+        SpeedClass::Slow
+    );
+    assert!(m.speed_here(MachineClass::Apple).is_none());
 }
