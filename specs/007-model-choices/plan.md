@@ -101,7 +101,7 @@ specs/007-model-choices/
 ```text
 crates/core/src/
 ├── sysmem.rs                 # + OFFLINEGLOSS_DEBUG_TOTAL_MEM (test-util), machine_class()
-├── settings.rs               # + translate.model
+├── settings.rs               # + translate.model, model.by_language
 ├── llm/
 │   ├── mod.rs                # + ModelKind, PromptFormat, GenInput::{Chat, Seq2Seq}
 │   ├── catalog.rs            # format 2 (+ kind, prompt_format, speed, ttft_ms); tier, suitable, speed class

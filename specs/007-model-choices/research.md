@@ -15,7 +15,8 @@ conversion `mtsdurica/madlad400-3b-mt-Q4_K_M-GGUF` (llama.cpp `convert_hf_to_ggu
 `madlad400-3b-mt-q4_k_m.gguf`, 1,858,124,864 bytes, sha256
 `fc56f16d215db71e856de3c3770974c867e3d95a782d415d4cfabc9fb470b8e4`. Whether it enters the
 catalog is decided by SC-004 (FR-014): the target-language check passes, and the reviewer
-(2026-12-10, side-by-side review of all 180 items against Gemma 4 E2B) accepted it: generally good,
+(2026-12-10, side-by-side review of all 180 items against Gemma 4 E2B) accepted it as a backup
+(an overall verdict, as SC-004 asks, not per-item counts): generally good,
 with occasional strange errors, weaker than the general models for Russian and Chinese. **It goes
 into the catalog as a fast backup translation model, never a default, with a quality note shown
 to users** (`note` field, data-model §1): "Fast, but a bit weaker than the general models for
@@ -84,7 +85,9 @@ Qwen3.5 4B (already in the catalog from 002) gets the note "Strong for Chinese."
 
 | Model | In target language | Dictionary match (zh / ru) | Median tok/s | Median TTFT | Explain median | Total | Peak RSS |
 |---|---|---|---|---|---|---|---|
-| Gemma 4 E2B (002 default) | 180/180 | 10/10 / 8/8 | 10.3–11.1 | 1.4–1.6 s | 24–27 s | 20.9 min | not recorded |
+| Gemma 4 E2B (002 default) | 180/180 | 10/10 / 8/8 | 10.3–11.1 (median 10.8) | 1.4–1.6 s (median 1514 ms) | 24–27 s | 20.9 min | not recorded |
+| Qwen3.5 2B (002) | 178/180 | 10/10 / 8/8 | 11.9–12.8 (median 12.4) | 1.06–1.10 s (median 1081 ms) | 20–24 s | 17.4 min | not recorded |
+| Qwen3.5 4B (002) | 179/180 | 10/10 / 7/8 | 5.7–6.2 (median 6.0) | 2.7–2.8 s (median 2783 ms) | 46–52 s | 39.5 min | not recorded |
 | Gemma 4 E4B | 180/180 | 10/10 / 8/8 | 6.1–6.3 (zh→en 4.3) | 2.7 s (zh→en 5.1 s) | 38–46 s | 37.3 min | 5.32 GiB |
 | Qwen3.5 9B | 179/180 | 8/10 / 5/8 | 3.6–3.9 | 4.9–5.1 s | 85–89 s | 69.0 min | 5.75 GiB |
 

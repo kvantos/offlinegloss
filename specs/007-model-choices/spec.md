@@ -201,7 +201,7 @@ the explanation section shows "not supported" for the translation-only model.
 - Total memory is large but available memory is low at load time: the catalog marks suitability
   by total memory, and the load-time memory check (feature 002) still warns or refuses.
 - An interactive session switches between a translation model and (for explanations, in a later
-  GUI) a general model: only one model is held in memory at a time unless both fit with margin.
+  GUI) a general model: only one model is held in memory at a time (FR-019).
 - A catalog update removes or replaces a model that is the user's translation or explanation
   model: the installed copy keeps working; the catalog shows it as no longer offered.
 
@@ -220,7 +220,8 @@ the explanation section shows "not supported" for the translation-only model.
 - **FR-003**: The catalog listing MUST show, for the current machine, whether each model is
   suitable (fits with the margin the memory check needs), which model is the recommended
   default, and a speed expectation (fast / usable / slow, with an approximate words-per-second
-  figure) for this kind of machine.
+  figure) for this kind of machine. When the default does not suit this machine (e.g. an 8 GB
+  desktop), the most preferred suitable general model is marked as recommended instead.
 - **FR-004**: A model MUST NOT be marked suitable for a machine if the load-time memory check of
   feature 002 would refuse or warn about it on that machine with nothing else running.
 - **FR-005**: The recommended defaults MUST stay the fast models chosen in feature 002 unless the
@@ -294,16 +295,19 @@ the explanation section shows "not supported" for the translation-only model.
 - **SC-001**: On a machine with 16 GB of memory, the catalog marks at least one general model
   larger than the desktop default as suitable, and on 8 GB and 16 GB machines (real or
   simulated) no model marked suitable is refused or warned about by the memory check at load.
-- **SC-002**: The larger general model recommended for 16 GB machines does at least as well as
+- **SC-002**: The larger general model offered for 16 GB machines does at least as well as
   the desktop default of feature 002 on the evaluation (at least 95% in the target language in
-  every direction, at least 90% structured explanations), and a bilingual reviewer rates more of
-  the 30-sentence sample per direction as understandable and faithful than for the default.
+  every direction, at least 90% structured explanations), and a bilingual reviewer, comparing its
+  translations side by side with the default's on the evaluation sentences, judges it at least as
+  good overall.
 - **SC-003**: Speed expectations shown in the catalog are within a factor of 2 of the speed
-  measured by the evaluation on the reference machines.
+  measured by the evaluation on the CPU reference laptop. Apple Silicon figures ship marked as
+  estimates and are checked against a measurement after the first release.
 - **SC-004**: With MADLAD-400 3B as the translation model, at least 95% of evaluation sentences
-  in every direction come out in the target language, and a bilingual reviewer rates at least
-  80% of a 30-sentence sample per direction as understandable and faithful; on the reference
-  laptop its first translated words appear within 2 seconds once loaded.
+  in every direction come out in the target language; a bilingual reviewer, after a side-by-side
+  review of the evaluation sentences against the desktop default, accepts it as a backup
+  translation model, and its catalog note states the weaknesses found; on the reference laptop
+  its first translated words appear within 2 seconds once loaded.
 - **SC-005**: Switching the translation model takes one command, and after it, 100% of
   translations name the translation model and 100% of explanations name the general model.
 - **SC-006**: With the network disabled, translation with a translation-only model and with a

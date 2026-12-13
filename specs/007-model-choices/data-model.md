@@ -41,6 +41,13 @@ passes without a warning.
 | `>16 GB` | above (imported models only; the catalog has no such entry, R2) |
 
 `suitable` (this machine) = `device_class ∈ recommended_for` **and** `fit_ram ≤ total RAM`.
+
+`recommended` (★, FR-003) = the `default: true` general model for this device class if it is
+suitable; otherwise the first suitable `general` model for this device class in catalog order
+(the catalog lists models in order of preference). With no suitable general model, nothing is
+starred and `model catalog` prints `note: no catalog model fits this machine's memory well; the
+smallest is <id>`. Example: on an 8 GB desktop Gemma 4 E2B (16 GB tier) is not suitable, so
+Qwen3.5 2B (8 GB tier) gets the ★.
 This replaces 002's `mem_required ≤ 0.6 × total` rule for the ★ mark (stricter on 8 GB,
 looser above 16 GB; on 16 GB 002's three models keep their ★). `default` (recommended first
 choice) is unchanged.
@@ -98,7 +105,8 @@ template, as in 002. Stored in the existing `meta` JSON column (no migration).
 
 ## 5. Evaluation summary (`<stem>.summary.json`) and comparison
 
-The eval run (002) additionally writes `<stem>.summary.json`:
+**`EvalSummary`** — the eval run (002) additionally writes it as `<stem>.summary.json`. Fields:
+`format`, `header`, `complete`, `partial`, `directions`, `words`, `explanations_supported`:
 
 ```json
 { "format": 1, "header": { /* EvalHeader as in 002 report, + "kind": "general" */ },

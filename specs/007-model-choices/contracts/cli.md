@@ -14,7 +14,8 @@ Human table gains `KIND`, `TIER` and `SPEED` and keeps the 002 columns:
   madlad400-3b-q4km  MADLAD-400 3B (4-bit)   translate  1.9 GB  3.5 GB  8 GB   fast (~6 words/s)  Apache-2.0  not_installed
 ```
 
-- `★` = suitable for this machine **and** the default for its device class (002 meaning);
+- `★` = recommended for this machine: the device-class default if suitable, otherwise the
+  first suitable general model (data-model §2);
   suitable but not default: `·`; not suitable: blank (data-model §2).
 - `SPEED HERE` uses the reference figure for this machine class; `(est.)` is appended when the
   figure is an estimate; `–` when the catalog has none.
@@ -113,6 +114,16 @@ offlinegloss eval compare <REPORT>... [--out <DIR>]
 ```
 
 - `--json`: `{ "set_version": 1, "models": [ {summary…} ], "rows": [ … ] }`.
+
+## `config`
+
+New keys (data-model §3), through 001/002's `config get|set` (an empty value clears a key):
+
+- `translate.model` — `config set translate.model <id>`; empty = use `model.active`.
+- `model.by_language.<lang>` — `<lang>` ∈ `zh`, `en`, `ru`; `config set model.by_language.zh
+  <id>`; `config set model.by_language.zh ""` removes the rule. Another language key → exit 2 `usage` naming the
+  key. The id is not checked against installed models at `set` time (a missing one triggers the
+  fallback note at use); `model use --lang` is the checked way.
 
 ## Stability
 
