@@ -56,9 +56,26 @@ general model (SC-005). Then:
 | `offlinegloss model use madlad400-3b-q4km --for explain; echo $?` | refusal message, exit 2 |
 | fresh data dir with only the translation model installed: `translate` | works without `model use` |
 | same, `explain книга; echo $?` | dictionary entries, "needs a general language model", exit 6 |
-| remove the translation model, `translate` | `note: translation model … is not installed; using …`, translation by the general model |
+| remove the translation model, `translate` | translation by the general model, no note (`model remove` clears `translate.model`); the note appears when the configured model's file is missing or broken |
 | `offlinegloss translate -i` with the translation model, two lines, Ctrl-C during output | streaming, `[cancelled]` within 1 s, exit 130 |
 | `unshare -rn offlinegloss translate --to en "Я читаю книгу."` | works offline (SC-006) |
+
+**Outcome (T044, 2026-12-14, 16 GB CPU laptop):**
+- `model install madlad400-3b-q4km` printed the quality note, downloaded 1.9 GB from the
+  pinned URL, verified it and made it the translation model, not `model.active`.
+- With only MADLAD installed, `translate` worked: 我对这个问题有不同的看法。 → «У меня есть иное
+  мнение по этому вопросу.» `explain` printed the dictionary part, then "AI explanation needs
+  a general language model…", and exited 6.
+- With Gemma 4 E2B imported, translations named `madlad400-3b-q4km` and explanations named
+  `gemma-e2b`. `model use madlad400-3b-q4km --for explain` exited 2 with the refusal, and
+  `model use madlad400-3b-q4km` printed the note.
+- After `model remove madlad400-3b-q4km`, `translate` used the general model.
+- `unshare -rn … translate --to en "Я читаю книгу."` gave "I'm reading a book." (no network).
+- In `translate -i`, Ctrl-C during a long MADLAD translation printed `[cancelled]` within
+  1 s; a second Ctrl-C while idle exited 130.
+- Found during this check: packing several sentences into one piece made MADLAD drop a
+  Chinese sentence, so R7 now sends one sentence per request. Output sentences are joined
+  with the target language's spacing.
 
 ## 3b. Story 4: model by language
 

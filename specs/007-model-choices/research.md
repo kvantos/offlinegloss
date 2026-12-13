@@ -140,7 +140,7 @@ quickstart on real 8/16 GB machines; this laptop, with a full desktop session, b
 editor open, had 5–7.6 GiB of 15.5 GiB available during the 002/007 runs, which is why the
 load check, not the catalog mark, remains the guard at load time. For 002's models: Qwen3.5 2B → 5.3 GiB
 (8 GB tier), Gemma 4 E2B → 8.5 GiB (16 GB tier; on an 8 GB machine it would warn, which 002's
-`0.6 × total` rule wrongly allowed at 8.5 GB), MADLAD-400 3B (3.5 GB) → 6.6 GiB (8 GB tier).
+`0.6 × total` rule wrongly allowed at 8.5 GB), MADLAD-400 3B (3.6 GB: the measured 3.26 GB + 10 %, as in 002) → 6.4 GiB (8 GB tier).
 
 **Alternatives considered**: keep 002's `0.6 × total` rule (too strict for 32 GB, too loose
 around 8 GB); measure available memory at catalog time (changes with whatever is open, so the
@@ -197,9 +197,16 @@ phone (its 3.3 GB peak is above 002's 1.4 GB phone default).
 ## R7. Splitting input for translation-only models
 
 **Decision**: for `lang_tag` models, split paragraphs into sentences at `。！？.!?` (keeping
-the punctuation) and pack consecutive sentences into pieces of ≤ 200 input tokens; never send
-more than one paragraph per piece. Pieces are translated in order, and paragraph breaks are
+the punctuation) and send **one sentence per request**; a sentence over 200 input tokens is cut
+at that limit. Pieces are translated in order, and sentence spaces and paragraph breaks are
 kept, as in 002's chunking (R12 there).
+
+*Revised 2026-12-14 (T044):* the first version packed consecutive sentences into pieces of
+≤ 200 tokens. With the real model, two packed Chinese sentences lost the second one
+(上周末，我和朋友去了一趟杭州。我们在西湖边散步，还坐船游览了湖心岛。 → "Last weekend, I and a friend
+went to Hangzhou."), while each sentence alone was translated in full. The spike's 46/46
+result was also measured one sentence at a time. Each extra request costs about 0.35 s of
+first-token time.
 
 **Rationale**: R1 — whole paragraphs make MADLAD loop; single sentences are fine.
 

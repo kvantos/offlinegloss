@@ -133,3 +133,194 @@ fn cancel_mid_stream_returns_partial_text() {
     assert_eq!(t.text, "One two");
     assert_eq!(e.requests().len(), 1, "the second part is not started");
 }
+
+// ------------------------------------------------------------------ 007 US2 (T025, T026, T029)
+
+mod seq2seq {
+    use super::*;
+    use offlinegloss_core::llm::translate::{self, EntityFilter, SEQ2SEQ_PIECE_TOKENS};
+    use offlinegloss_core::llm::{GenInput, PromptFormat};
+    use offlinegloss_core::test_util::llm::ScriptedRule;
+
+    /// One token per whitespace-separated word, CJK characters one each.
+    fn words(s: &str) -> usize {
+        offlinegloss_core::llm::estimate_tokens(s)
+    }
+
+    fn texts(parts: &[translate::Part]) -> Vec<&str> {
+        parts.iter().map(|p| p.text.as_str()).collect()
+    }
+
+    #[test]
+    fn splits_at_sentence_ends_keeping_punctuation() {
+        let parts = translate::split_sentences("我读书。你呢？Hi! Ok.", 1, &|_| 1);
+        assert_eq!(texts(&parts), ["我读书。", "你呢？", "Hi!", "Ok."]);
+        assert_eq!(parts[2].sep_after, " ");
+        assert_eq!(parts[3].sep_after, "");
+    }
+
+    #[test]
+    fn one_sentence_per_piece_and_paragraph_breaks_kept() {
+        // MADLAD drops the second of two packed Chinese sentences (007 T044), so sentences
+        // are never packed.
+        let text = "One two. Three four. Five six.\n\nSeven eight.";
+        let parts = translate::split_sentences(text, 200, &|s: &str| s.split_whitespace().count());
+        assert_eq!(
+            texts(&parts),
+            ["One two.", "Three four.", "Five six.", "Seven eight."]
+        );
+        assert_eq!(parts[0].sep_after, " ");
+        assert_eq!(parts[2].sep_after, "\n\n", "paragraph break kept");
+        let joined: String = parts
+            .iter()
+            .map(|p| format!("{}{}", p.text, p.sep_after))
+            .collect();
+        assert_eq!(joined, text);
+    }
+
+    #[test]
+    fn never_two_paragraphs_in_one_piece() {
+        let parts = translate::split_sentences("A.\n\nB.", 200, &words);
+        assert_eq!(texts(&parts), ["A.", "B."]);
+    }
+
+    #[test]
+    fn a_sentence_over_the_limit_is_cut_at_the_limit() {
+        let long = vec!["word"; 30].join(" ");
+        let count = |s: &str| s.split_whitespace().count();
+        let parts = translate::split_sentences(&long, 8, &count);
+        assert!(parts.len() >= 4, "{parts:?}");
+        assert!(parts.iter().all(|p| count(&p.text) <= 8), "{parts:?}");
+        let joined: String = parts
+            .iter()
+            .map(|p| format!("{}{}", p.text, p.sep_after))
+            .collect();
+        assert_eq!(joined, long);
+        assert_eq!(SEQ2SEQ_PIECE_TOKENS, 200);
+    }
+
+    #[test]
+    fn entities_are_decoded_and_nothing_else_changes() {
+        assert_eq!(
+            translate::decode_entities("a &lt;b&gt; &amp; &quot;c&quot; &#39;d&#39; &nbsp; ,?"),
+            "a <b> & \"c\" 'd' &nbsp; ,?"
+        );
+        // Streaming: an entity split across chunks.
+        let mut f = EntityFilter::default();
+        let mut out = f.push("x &l");
+        out += &f.push("t;y &");
+        out += &f.push("amp");
+        out += &f.push("; z &");
+        out += &f.finish();
+        assert_eq!(out, "x <y & z &");
+    }
+
+    fn lang_tag_engine(rules: Vec<ScriptedRule>) -> ScriptedEngine {
+        ScriptedEngine::with_info(
+            Script {
+                rules,
+                ..Script::default()
+            },
+            "madlad",
+            1024,
+        )
+        .with_prompt_format(PromptFormat::LangTag)
+    }
+
+    fn rule(contains: &str, chunks: &[&str]) -> ScriptedRule {
+        ScriptedRule {
+            contains: contains.into(),
+            seq2seq: true,
+            turn: ScriptedTurn::text(chunks),
+        }
+    }
+
+    #[test]
+    fn lang_tag_model_gets_seq2seq_pieces_in_order() {
+        let e = lang_tag_engine(vec![
+            rule("Я читаю.", &[" I", " read&#39;s."]),
+            rule("Ты?", &[" You &", "amp; me?"]),
+            rule("Новый абзац.", &[" New", " paragraph."]),
+        ]);
+        let r = req("Я читаю. Ты?\n\nНовый абзац.", None, Lang::En);
+        let mut streamed = String::new();
+        let t = service::translate(&e, &r, 1000, &CancelFlag::new(), &mut |s| {
+            streamed.push_str(s)
+        })
+        .unwrap();
+        assert_eq!(t.text, "I read's. You & me?\n\nNew paragraph.");
+        assert_eq!(streamed, t.text);
+        assert_eq!(t.parts, 3);
+        assert_eq!(t.model_id, "madlad");
+        let sent: Vec<String> = e
+            .requests()
+            .iter()
+            .map(|r| match &r.input {
+                GenInput::Seq2Seq(s) => s.clone(),
+                GenInput::Chat(_) => panic!("chat request to a lang_tag model"),
+            })
+            .collect();
+        assert_eq!(sent, ["<2en> Я читаю.", "<2en> Ты?", "<2en> Новый абзац."]);
+        assert!(e.requests().iter().all(|r| r.temperature == 0.0));
+    }
+
+    #[test]
+    fn sentences_are_joined_with_the_target_spacing() {
+        let e = lang_tag_engine(vec![
+            rule("<2en> 我读书。", &[" I read."]),
+            rule("<2en> 你呢？", &[" And you?"]),
+            rule("<2zh> I read.", &[" 我读书。"]),
+            rule("<2zh> And you?", &[" 你呢？"]),
+        ]);
+        let run = |text: &str, to| {
+            service::translate(
+                &e,
+                &req(text, None, to),
+                1000,
+                &CancelFlag::new(),
+                &mut |_| {},
+            )
+            .unwrap()
+            .text
+        };
+        assert_eq!(run("我读书。你呢？", Lang::En), "I read. And you?");
+        assert_eq!(run("I read. And you?", Lang::Zh), "我读书。你呢？");
+        assert_eq!(run("我读书。\n\n你呢？", Lang::En), "I read.\n\nAnd you?");
+    }
+
+    #[test]
+    fn lang_tag_translation_cancels_within_a_piece() {
+        let e = ScriptedEngine::with_info(
+            Script {
+                rules: vec![ScriptedRule {
+                    contains: "Раз.".into(),
+                    seq2seq: true,
+                    turn: ScriptedTurn::slow(&[" One", " two", " three", " four"], 50),
+                }],
+                ..Script::default()
+            },
+            "madlad",
+            1024,
+        )
+        .with_prompt_format(PromptFormat::LangTag);
+        let cancel = CancelFlag::new();
+        let c = cancel.clone();
+        let mut n = 0;
+        let t = service::translate(
+            &e,
+            &req("Раз. Два.", Some(Lang::Ru), Lang::En),
+            1000,
+            &cancel,
+            &mut |_| {
+                n += 1;
+                if n == 2 {
+                    c.cancel();
+                }
+            },
+        )
+        .unwrap();
+        assert!(t.cancelled);
+        assert_eq!(e.requests().len(), 1, "second piece never sent");
+        assert!(t.text.starts_with("One two"), "{}", t.text);
+    }
+}

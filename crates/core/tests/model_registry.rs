@@ -393,3 +393,208 @@ fn meta_stores_kind_and_prompt_format() {
         (ModelKind::General, PromptFormat::Chat)
     );
 }
+
+// ------------------------------------------------------------------ 007 US2 (T027)
+
+mod roles {
+    use super::*;
+    use offlinegloss_core::lang::Lang;
+    use offlinegloss_core::llm::LlmError;
+    use offlinegloss_core::llm::registry::{ChoiceReason, UseFor};
+    use offlinegloss_core::test_util::llm::{install_test_model, install_test_translation_model};
+
+    fn settings(e: &Env) -> Settings {
+        Settings::load(&e.config).unwrap()
+    }
+
+    fn translate(
+        e: &Env,
+        explicit: Option<&str>,
+        from: Lang,
+        to: Lang,
+    ) -> Result<(String, ChoiceReason, Vec<String>), LlmError> {
+        let db = e.t.db();
+        registry::choose_translate(
+            &db,
+            &e.t.paths,
+            &settings(e),
+            &ModelCatalog::builtin(),
+            explicit,
+            Some(from),
+            Some(to),
+        )
+        .map(|c| (c.model.id, c.reason, c.notes))
+    }
+
+    fn explain(e: &Env, explicit: Option<&str>) -> Result<(String, ChoiceReason), LlmError> {
+        let db = e.t.db();
+        registry::choose_explain(&db, &e.t.paths, &settings(e), explicit)
+            .map(|c| (c.model.id, c.reason))
+    }
+
+    #[test]
+    fn first_installed_model_of_each_kind_takes_its_role() {
+        let e = env();
+        install_test_translation_model(&e.t.paths, &e.config, "transl");
+        let s = settings(&e);
+        assert_eq!(s.translate.model.as_deref(), Some("transl"));
+        assert_eq!(
+            s.model.active, None,
+            "a translation model never becomes model.active"
+        );
+        install_test_model(&e.t.paths, &e.config, "gen");
+        let s = settings(&e);
+        assert_eq!(s.model.active.as_deref(), Some("gen"));
+        assert_eq!(s.translate.model.as_deref(), Some("transl"));
+        install_test_translation_model(&e.t.paths, &e.config, "transl2");
+        assert_eq!(settings(&e).translate.model.as_deref(), Some("transl"));
+    }
+
+    #[test]
+    fn translate_and_explain_resolution() {
+        let e = env();
+        install_test_model(&e.t.paths, &e.config, "gen");
+        assert_eq!(
+            translate(&e, None, Lang::Ru, Lang::En).unwrap(),
+            ("gen".into(), ChoiceReason::Active, vec![])
+        );
+        install_test_translation_model(&e.t.paths, &e.config, "transl");
+        assert_eq!(
+            translate(&e, None, Lang::Ru, Lang::En).unwrap(),
+            ("transl".into(), ChoiceReason::Translate, vec![])
+        );
+        assert_eq!(
+            translate(&e, Some("gen"), Lang::Ru, Lang::En).unwrap().1,
+            ChoiceReason::Explicit
+        );
+        assert_eq!(
+            explain(&e, None).unwrap(),
+            ("gen".into(), ChoiceReason::Active)
+        );
+        assert_eq!(ChoiceReason::Translate.as_str(), "translate");
+
+        // Explain never uses a translation-only model.
+        let err = explain(&e, Some("transl")).unwrap_err();
+        assert_eq!(err.code(), "model_needed");
+        assert!(err.to_string().contains("translation-only"), "{err}");
+    }
+
+    #[test]
+    fn explain_with_only_a_translation_model_needs_a_general_one() {
+        let e = env();
+        install_test_translation_model(&e.t.paths, &e.config, "transl");
+        let err = explain(&e, None).unwrap_err();
+        assert_eq!(err.code(), "model_needed");
+        assert!(
+            err.to_string().contains("needs a general language model"),
+            "{err}"
+        );
+        // …while translate works with it.
+        assert_eq!(translate(&e, None, Lang::Ru, Lang::En).unwrap().0, "transl");
+    }
+
+    #[test]
+    fn missing_or_broken_translation_model_falls_back_with_a_note() {
+        let e = env();
+        install_test_model(&e.t.paths, &e.config, "gen");
+        let t = install_test_translation_model(&e.t.paths, &e.config, "transl");
+        std::fs::remove_file(t.file_path(&e.t.paths)).unwrap();
+        let (id, reason, notes) = translate(&e, None, Lang::Ru, Lang::En).unwrap();
+        assert_eq!((id.as_str(), reason), ("gen", ChoiceReason::Active));
+        assert_eq!(notes, ["translation model 'transl' is broken; using 'gen'"]);
+
+        let mut s = settings(&e);
+        s.translate.model = Some("ghost".into());
+        s.save(&e.config).unwrap();
+        let (_, _, notes) = translate(&e, None, Lang::Ru, Lang::En).unwrap();
+        assert_eq!(
+            notes,
+            ["translation model 'ghost' is not installed; using 'gen'"]
+        );
+    }
+
+    #[test]
+    fn a_language_the_translation_model_lacks_uses_the_general_model() {
+        let e = env();
+        install_test_model(&e.t.paths, &e.config, "gen");
+        let t = install_test_translation_model(&e.t.paths, &e.config, "transl");
+        // The helper's catalog lists zh, en, ru; restrict to en/ru via the installed langs.
+        let db = e.t.db();
+        let mut cat = ModelCatalog::builtin();
+        let mut item = offlinegloss_core::test_util::llm::publish_test_model(
+            e.src.path(),
+            "http://127.0.0.1:1",
+            "transl",
+            &t.version,
+        );
+        item.kind = offlinegloss_core::llm::ModelKind::Translation;
+        item.prompt_format = offlinegloss_core::llm::PromptFormat::LangTag;
+        item.langs = vec![Lang::En, Lang::Ru];
+        cat.models.push(item);
+        let pick = |explicit, from, to| {
+            registry::choose_translate(
+                &db,
+                &e.t.paths,
+                &settings(&e),
+                &cat,
+                explicit,
+                Some(from),
+                Some(to),
+            )
+        };
+        let c = pick(None, Lang::Ru, Lang::En).unwrap();
+        assert_eq!(c.model.id, "transl");
+        let c = pick(None, Lang::Ru, Lang::Zh).unwrap();
+        assert_eq!(c.model.id, "gen");
+        assert_eq!(c.notes, ["'transl' does not translate zh; using 'gen'"]);
+        let err = pick(Some("transl"), Lang::Zh, Lang::En).unwrap_err();
+        assert_eq!(err.code(), "usage");
+    }
+
+    #[test]
+    fn use_for_roles() {
+        let e = env();
+        install_test_model(&e.t.paths, &e.config, "gen");
+        install_test_model(&e.t.paths, &e.config, "gen2");
+        install_test_translation_model(&e.t.paths, &e.config, "transl");
+        let db = e.t.db();
+        let use_ =
+            |id, r| registry::use_model_for(&db, &e.t.paths, &e.config, id, r).map(|(_, r)| r);
+
+        // A general model, default `both`: active and clears translate.model.
+        assert_eq!(use_("gen2", None).unwrap(), UseFor::Both);
+        let s = settings(&e);
+        assert_eq!(
+            (s.model.active.as_deref(), s.translate.model.as_deref()),
+            (Some("gen2"), None)
+        );
+        assert_eq!(use_("transl", None).unwrap(), UseFor::Translate);
+        assert_eq!(settings(&e).translate.model.as_deref(), Some("transl"));
+        assert_eq!(use_("gen", Some(UseFor::Explain)).unwrap(), UseFor::Explain);
+        let s = settings(&e);
+        assert_eq!(
+            (s.model.active.as_deref(), s.translate.model.as_deref()),
+            (Some("gen"), Some("transl"))
+        );
+        assert_eq!(
+            use_("gen2", Some(UseFor::Translate)).unwrap(),
+            UseFor::Translate
+        );
+        assert_eq!(settings(&e).translate.model.as_deref(), Some("gen2"));
+
+        for r in [Some(UseFor::Explain), Some(UseFor::Both)] {
+            let err = use_("transl", r).unwrap_err();
+            assert_eq!(err.code(), "usage");
+            assert!(
+                err.to_string()
+                    .ends_with("transl is a translation-only model; it cannot explain words"),
+                "{err}"
+            );
+        }
+
+        // Removing the translation model clears translate.model.
+        registry::use_model_for(&db, &e.t.paths, &e.config, "transl", None).unwrap();
+        registry::remove(&db, &e.t.paths, &e.config, "transl").unwrap();
+        assert_eq!(settings(&e).translate.model, None);
+    }
+}

@@ -91,3 +91,19 @@ fn eval_makes_no_connection() {
     std::thread::sleep(std::time::Duration::from_millis(100));
     assert_eq!(hits.load(Ordering::SeqCst), 0);
 }
+
+/// 007 T033 (FR-012, SC-006): a translation-only model translates without the network.
+#[test]
+fn translation_model_makes_no_connection() {
+    let (e, hits) = offline_env();
+    e.translation_model("transl");
+    e.set_script(&Script::turns(vec![ScriptedTurn::text(&[
+        " I am reading.",
+    ])]));
+    let (code, out, err) = e.run(&["translate", "--to", "en", "Я читаю."]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(out, "I am reading.\n");
+    assert!(err.contains("· transl"), "{err}");
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    assert_eq!(hits.load(Ordering::SeqCst), 0);
+}

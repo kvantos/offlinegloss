@@ -56,8 +56,8 @@ memory per process at a time; 002 binaries keep working with the published catal
 inference engine (constitution 1.1.0, VI)
 
 **Scale/Scope**: catalog grows from 3 to 5 models: Gemma 4 E4B (16 GB tier) and MADLAD-400 3B
-(a backup translation model with a quality note; R1, R2); Qwen3.5 4B gains a note. Translation-only inputs are split
-into pieces of ≤ 200 tokens (R7).
+(a backup translation model with a quality note; R1, R2); Qwen3.5 4B gains a note. Translation-only inputs are sent
+one sentence at a time, each ≤ 200 tokens (R7).
 
 All unknowns are resolved in [research.md](research.md) R1–R10, except the **Apple Silicon speed
 figures**, which ship as estimates; the maintainer measures them on a Mac after the first
@@ -109,7 +109,7 @@ crates/core/src/
 │   ├── gguf.rs               # + t5 arch; translation-only detection (encoder + <2xx> tokens)
 │   ├── registry.rs           # + roles (explain/translate), kind from catalog/GGUF, fallback
 │   ├── prompt.rs             # + lang_tag prompt "<2{to}> {text}"
-│   ├── translate.rs          # + sentence split for ≤ 200-token pieces (R7)
+│   ├── translate.rs          # + one sentence per piece, ≤ 200 tokens (R7)
 │   ├── service.rs            # translate via Seq2Seq for lang_tag models
 │   ├── eval.rs               # + translation-only run, summary JSON, compare
 │   └── memory.rs             # unchanged formula; T5 estimate path (R3)

@@ -8,10 +8,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use clap::Args;
 use indicatif::{ProgressBar, ProgressStyle};
 use offlinegloss_core::cancel::CancelFlag;
+use offlinegloss_core::lang::Lang;
 use offlinegloss_core::llm::catalog::ModelCatalog;
 use offlinegloss_core::llm::memory::{self, Fit};
-use offlinegloss_core::llm::registry::{self, InstalledModel, ModelStatus};
-use offlinegloss_core::llm::{LlmEngine, LlmError, fmt_bytes};
+use offlinegloss_core::llm::registry::{self, InstalledModel, ModelChoice, ModelStatus};
+use offlinegloss_core::llm::{LlmEngine, LlmError, PromptFormat, fmt_bytes};
 use offlinegloss_core::sysmem::{self, DeviceClass};
 use offlinegloss_core::{CoreError, paths};
 
@@ -32,8 +33,42 @@ pub struct EngineArgs {
     pub threads: Option<u32>,
 }
 
-pub const INSTALL_HINT: &str =
-    "run `offlinegloss model catalog` and `offlinegloss model install <ID>`";
+pub use offlinegloss_core::llm::registry::INSTALL_HINT;
+
+/// The model for a translation from `from` to `to` (specs/007-model-choices data-model.md
+/// §3); fallback notes go to stderr.
+pub fn choose_translate(
+    ctx: &Ctx,
+    args: &EngineArgs,
+    from: Option<Lang>,
+    to: Option<Lang>,
+) -> CliResult<ModelChoice> {
+    let catalog = offlinegloss_remote::catalog_fetch::local_model_catalog(&ctx.paths).catalog;
+    let c = registry::choose_translate(
+        &ctx.db()?,
+        &ctx.paths,
+        &ctx.settings,
+        &catalog,
+        args.model.as_deref(),
+        from,
+        to,
+    )?;
+    Ok(c)
+}
+
+/// The general model for an explanation (data-model.md §3).
+pub fn choose_explain(ctx: &Ctx, args: &EngineArgs) -> CliResult<ModelChoice> {
+    let c = registry::choose_explain(&ctx.db()?, &ctx.paths, &ctx.settings, args.model.as_deref())?;
+    print_notes(&c);
+    Ok(c)
+}
+
+/// Fallback notes of a choice, on stderr.
+pub fn print_notes(c: &ModelChoice) {
+    for n in &c.notes {
+        eprintln!("note: {n}");
+    }
+}
 
 /// The model to use: `--model`, else the active one (config `model.active`).
 pub fn select_model(ctx: &Ctx, args: &EngineArgs, what: &str) -> CliResult<InstalledModel> {
@@ -63,8 +98,12 @@ pub fn select_model(ctx: &Ctx, args: &EngineArgs, what: &str) -> CliResult<Insta
     Ok(model)
 }
 
-/// Context length: config `model.context`, else the device class default.
-pub fn context_len(ctx: &Ctx) -> u32 {
+/// Context length: 1024 for `lang_tag` models (007 research R1), else config
+/// `model.context`, else the device class default.
+pub fn context_len(ctx: &Ctx, model: &InstalledModel) -> u32 {
+    if model.meta.prompt_format == PromptFormat::LangTag {
+        return offlinegloss_core::llm::translate::SEQ2SEQ_CONTEXT;
+    }
     match ctx.settings.model.context {
         0 => DeviceClass::current().default_context(),
         n => n,
@@ -137,7 +176,7 @@ pub fn load(
     model: &InstalledModel,
     cancel: &CancelFlag,
 ) -> CliResult<Box<dyn LlmEngine>> {
-    let n_ctx = context_len(ctx);
+    let n_ctx = context_len(ctx, model);
     memory_check(ctx, args, model, n_ctx)?;
     let threads = sysmem::threads(args.threads.unwrap_or(ctx.settings.model.threads));
     let mut progress = LoadProgress::new(ctx, &model.id);
@@ -162,9 +201,13 @@ fn load_engine(
     progress: &mut dyn FnMut(f32),
     cancel: &CancelFlag,
 ) -> Result<Box<dyn LlmEngine>, LlmError> {
-    if let Some(engine) =
-        offlinegloss_core::llm::test_engine_from_env(&model.id, n_ctx, progress, cancel)
-    {
+    if let Some(engine) = offlinegloss_core::llm::test_engine_from_env(
+        &model.id,
+        model.meta.prompt_format,
+        n_ctx,
+        progress,
+        cancel,
+    ) {
         return engine;
     }
     #[cfg(feature = "local")]
@@ -175,6 +218,7 @@ fn load_engine(
             name: model.name.clone(),
             n_ctx,
             threads,
+            prompt_format: model.meta.prompt_format,
         };
         Ok(Box::new(offlinegloss_llama::engine::LlamaEngine::load(
             opts, progress, cancel,

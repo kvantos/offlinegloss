@@ -48,6 +48,17 @@ impl Env {
         self
     }
 
+    /// Registers a synthetic translation-only model (the first one becomes
+    /// `translate.model`).
+    pub fn translation_model(&self, id: &str) -> &Self {
+        offlinegloss_core::test_util::llm::install_test_translation_model(
+            &self.t.paths,
+            &self.config,
+            id,
+        );
+        self
+    }
+
     pub fn set_script(&self, script: &Script) {
         std::fs::write(&self.script, serde_json::to_string(script).unwrap()).unwrap();
     }

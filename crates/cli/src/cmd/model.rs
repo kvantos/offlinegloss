@@ -11,7 +11,7 @@ use offlinegloss_core::llm::catalog::{
 };
 use offlinegloss_core::llm::install::install_from_part;
 use offlinegloss_core::llm::memory;
-use offlinegloss_core::llm::registry::{self, ImportOptions, InstalledModel, ModelStatus};
+use offlinegloss_core::llm::registry::{self, ImportOptions, InstalledModel, ModelStatus, UseFor};
 use offlinegloss_core::sysmem::{self, DeviceClass};
 use offlinegloss_remote::catalog_fetch::{self, FetchedModelCatalog};
 use offlinegloss_remote::download::download;
@@ -46,8 +46,13 @@ enum ModelCmd {
     },
     /// List installed models
     List,
-    /// Make an installed model the active one
-    Use { id: String },
+    /// Choose the model for translations and/or explanations
+    Use {
+        id: String,
+        /// Role: a general model defaults to both, a translation-only model to translate
+        #[arg(long = "for", value_enum, value_name = "ROLE")]
+        role: Option<RoleArg>,
+    },
     /// Use a GGUF model file you already have (desktop only; the file is not copied)
     Import {
         file: std::path::PathBuf,
@@ -77,7 +82,7 @@ pub fn run(ctx: &Ctx, args: &ModelArgs) -> CliResult {
         ModelCmd::Catalog { refresh } => runtime()?.block_on(show_catalog(ctx, *refresh)),
         ModelCmd::Install { ids, yes } => runtime()?.block_on(install(ctx, ids, *yes)),
         ModelCmd::List => list(ctx),
-        ModelCmd::Use { id } => use_model(ctx, id),
+        ModelCmd::Use { id, role } => use_model(ctx, id, role.map(RoleArg::to_use_for)),
         ModelCmd::Import {
             file,
             id,
@@ -391,6 +396,9 @@ async fn install(ctx: &Ctx, ids: &[String], yes: bool) -> CliResult {
                     if out.became_active {
                         eprintln!("{id} is now the active model.");
                     }
+                    if out.became_translation {
+                        eprintln!("{id} is now the translation model.");
+                    }
                 }
                 done.push(json!({"id": id, "version": item.version, "active": out.became_active}));
             }
@@ -427,7 +435,7 @@ async fn install(ctx: &Ctx, ids: &[String], yes: bool) -> CliResult {
 
 /// Memory needed by an installed model at this device's context length.
 pub fn mem_needed(ctx: &Ctx, m: &InstalledModel, catalog: &ModelCatalog) -> u64 {
-    memory::estimate(m, Some(catalog), context_len(ctx))
+    memory::estimate(m, Some(catalog), context_len(ctx, m))
 }
 
 fn list(ctx: &Ctx) -> CliResult {
@@ -452,7 +460,8 @@ fn list(ctx: &Ctx) -> CliResult {
                     "id": m.id, "name": m.name, "version": m.version, "origin": m.origin,
                     "path": m.file_path(&ctx.paths), "file_size": m.file_size,
                     "mem_required": need, "status": st.as_str(), "active": act,
-                    "kind": m.meta.kind,
+                    "kind": m.meta.kind, "prompt_format": m.meta.prompt_format,
+                    "roles": roles(m, &ctx.settings),
                     "offered": m.origin != registry::ModelOrigin::Catalog
                         || catalog.get(&m.id).is_some(),
                 })
@@ -468,12 +477,13 @@ fn list(ctx: &Ctx) -> CliResult {
         );
         return Ok(exit::OK);
     }
-    let table: Vec<[String; 7]> = rows
+    let table: Vec<[String; 8]> = rows
         .iter()
-        .map(|(m, st, need, act)| {
+        .map(|(m, st, need, _)| {
             [
                 m.id.clone(),
                 m.name.clone(),
+                kind_text(m.meta.kind).to_owned(),
                 human_bytes(m.file_size),
                 human_bytes(*need),
                 m.origin.as_str().to_owned(),
@@ -482,16 +492,18 @@ fn list(ctx: &Ctx) -> CliResult {
                 } else {
                     st.as_str().replace('_', " ")
                 },
-                if *act { "*".into() } else { String::new() },
+                roles(m, &ctx.settings).join("+"),
             ]
         })
         .collect();
     print_table(
         ctx,
-        ["ID", "NAME", "SIZE", "MEMORY", "ORIGIN", "STATUS", "ACTIVE"],
+        [
+            "ID", "NAME", "KIND", "SIZE", "MEMORY", "ORIGIN", "STATUS", "ROLE",
+        ],
         &table,
     );
-    if active.is_none() {
+    if active.is_none() && rows.iter().any(|(m, ..)| m.meta.kind.is_general()) {
         eprintln!("No model is active: choose one with `offlinegloss model use <ID>`.");
     }
     for (m, st, _, _) in &rows {
@@ -509,14 +521,68 @@ fn capitalize(s: &str) -> String {
     })
 }
 
-fn use_model(ctx: &Ctx, id: &str) -> CliResult {
-    let m = registry::use_model(&ctx.db()?, &ctx.paths, &engine::config_file()?, id)?;
+#[derive(Debug, Clone, Copy, clap::ValueEnum)]
+enum RoleArg {
+    Translate,
+    Explain,
+    Both,
+}
+
+impl RoleArg {
+    fn to_use_for(self) -> UseFor {
+        match self {
+            RoleArg::Translate => UseFor::Translate,
+            RoleArg::Explain => UseFor::Explain,
+            RoleArg::Both => UseFor::Both,
+        }
+    }
+}
+
+/// `model use [--for]` (specs/007-model-choices contracts/cli.md `model use`).
+fn use_model(ctx: &Ctx, id: &str, role: Option<UseFor>) -> CliResult {
+    let config = engine::config_file()?;
+    let (m, role) = registry::use_model_for(&ctx.db()?, &ctx.paths, &config, id, role)?;
+    let note = catalog_fetch::local_model_catalog(&ctx.paths)
+        .catalog
+        .get(id)
+        .and_then(|c| c.note.clone());
     if ctx.out.json {
-        ctx.out.print_json(&json!({"active": m.id}));
+        let s = offlinegloss_core::settings::Settings::load(&config)?;
+        ctx.out.print_json(&json!({
+            "id": m.id, "for": role, "active": s.model.active, "translate_model": s.translate.model,
+        }));
     } else {
-        crate::outln!("Active model: {} ({}).", m.id, m.name);
+        if matches!(role, UseFor::Translate | UseFor::Both) {
+            crate::outln!("Translation model: {} ({}).", m.id, m.name);
+        }
+        if matches!(role, UseFor::Explain | UseFor::Both) {
+            crate::outln!("Explanation model: {} ({}).", m.id, m.name);
+        }
+    }
+    if let Some(n) = note {
+        eprintln!("note: {n}");
     }
     Ok(exit::OK)
+}
+
+/// A model's roles (contracts/cli.md `model list`): `explain`, `translate`.
+fn roles(
+    m: &InstalledModel,
+    settings: &offlinegloss_core::settings::Settings,
+) -> Vec<&'static str> {
+    let mut r = Vec::new();
+    if settings.model.active.as_deref() == Some(m.id.as_str()) {
+        r.push("explain");
+    }
+    // With no translation model, the general model also translates (data-model.md §3).
+    let translates = match settings.translate.model.as_deref() {
+        Some(t) => t == m.id,
+        None => settings.model.active.as_deref() == Some(m.id.as_str()),
+    };
+    if translates {
+        r.push("translate");
+    }
+    r
 }
 
 fn import(ctx: &Ctx, file: &std::path::Path, opts: &ImportOptions) -> CliResult {
@@ -525,14 +591,20 @@ fn import(ctx: &Ctx, file: &std::path::Path, opts: &ImportOptions) -> CliResult 
     let m = &out.model;
     let catalog = catalog_fetch::local_model_catalog(&ctx.paths).catalog;
     let need = mem_needed(ctx, m, &catalog);
+    let only = if m.meta.kind.is_general() {
+        ""
+    } else {
+        "translation-only, "
+    };
     if ctx.out.json {
         ctx.out.print_json(&json!({
             "id": m.id, "name": m.name, "origin": m.origin, "path": m.path,
-            "file_size": m.file_size, "mem_required": need, "active": out.became_active,
+            "kind": m.meta.kind, "file_size": m.file_size, "mem_required": need,
+            "active": out.became_active, "translate": out.became_translation,
         }));
     } else {
         crate::outln!(
-            "Imported {} ({}, {}, needs about {} of memory).",
+            "Imported {} ({only}{}, {}, needs about {} of memory).",
             m.id,
             m.name,
             human_bytes(m.file_size),
@@ -540,6 +612,9 @@ fn import(ctx: &Ctx, file: &std::path::Path, opts: &ImportOptions) -> CliResult 
         );
         if out.became_active {
             crate::outln!("{} is now the active model.", m.id);
+        }
+        if out.became_translation {
+            crate::outln!("{} is now the translation model.", m.id);
         }
     }
     Ok(exit::OK)
@@ -588,7 +663,19 @@ fn info(ctx: &Ctx, id: &str) -> CliResult {
             "model '{id}' is neither installed nor in the catalog"
         ))));
     }
-    let n_ctx = context_len(ctx);
+    let lang_tag = installed
+        .as_ref()
+        .map(|m| m.meta.prompt_format)
+        .or(item.map(|c| c.prompt_format))
+        == Some(offlinegloss_core::llm::PromptFormat::LangTag);
+    let n_ctx = match &installed {
+        Some(m) => context_len(ctx, m),
+        None if lang_tag => offlinegloss_core::llm::translate::SEQ2SEQ_CONTEXT,
+        None => match ctx.settings.model.context {
+            0 => DeviceClass::current().default_context(),
+            n => n,
+        },
+    };
     let available = sysmem::available_memory();
     let need = match (&installed, item) {
         (Some(m), _) => mem_needed(ctx, m, &catalog),

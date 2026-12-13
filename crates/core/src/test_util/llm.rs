@@ -59,6 +59,43 @@ impl TestGguf {
         }
     }
 
+    /// A MADLAD-400-like translation-only model: `t5`, `<2xx>` language tokens, no chat
+    /// template (specs/007-model-choices research R1).
+    pub fn madlad(name: &str) -> Self {
+        let mut g = Self::qwen35(name);
+        g.kv.retain(|(k, _)| !k.starts_with("qwen35.") && k != "tokenizer.chat_template");
+        g.set("general.architecture", GgufMeta::Str("t5".into()));
+        for (k, v) in [
+            ("block_count", 4),
+            ("context_length", 512),
+            ("embedding_length", 256),
+            ("attention.head_count", 4),
+            ("attention.key_length", 64),
+            ("attention.value_length", 64),
+            ("decoder_start_token_id", 0),
+        ] {
+            g.set(&format!("t5.{k}"), GgufMeta::U32(v));
+        }
+        g.set(
+            "tokenizer.ggml.tokens",
+            GgufMeta::StrArray(
+                [
+                    "<pad>",
+                    "</s>",
+                    "<unk>",
+                    "<2en>",
+                    "<2ru>",
+                    "<2zh>",
+                    "<2zh_Latn>",
+                    "▁a",
+                ]
+                .map(String::from)
+                .to_vec(),
+            ),
+        );
+        g
+    }
+
     /// A Gemma-4-like model: 10 layers, 4 shared, sliding window except every 5th.
     pub fn gemma4(name: &str) -> Self {
         let mut g = Self::qwen35(name);
@@ -172,7 +209,9 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 use crate::cancel::CancelFlag;
-use crate::llm::{GenEnd, GenInput, GenOutcome, GenRequest, LlmEngine, LlmError, ModelInfo};
+use crate::llm::{
+    GenEnd, GenInput, GenOutcome, GenRequest, LlmEngine, LlmError, ModelInfo, PromptFormat,
+};
 
 /// One scripted reply: text chunks streamed with a delay before each.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -278,6 +317,7 @@ impl ScriptedEngine {
                 name: format!("Scripted ({model_id})"),
                 n_ctx,
                 threads: 1,
+                prompt_format: PromptFormat::Chat,
             },
             queue: Mutex::new(script.turns.into()),
             rules: script.rules,
@@ -286,6 +326,12 @@ impl ScriptedEngine {
                 .unwrap_or_else(|| ScriptedTurn::text(&["ok"])),
             requests: Mutex::new(Vec::new()),
         }
+    }
+
+    /// Makes this a `lang_tag` (translation-only) or chat model.
+    pub fn with_prompt_format(mut self, f: PromptFormat) -> Self {
+        self.info.prompt_format = f;
+        self
     }
 
     /// "Loads" the engine: runs the script's load phase, reporting progress in 0..=1;
@@ -434,10 +480,31 @@ pub fn install_test_model(
     item.file_size = size;
     let row = registry::catalog_row(&item, meta, size);
     registry::upsert(&db, &row).expect("insert model");
-    let settings = crate::settings::Settings::load(config_file).expect("settings");
-    if registry::active(&db, &settings).expect("active").is_none() {
-        registry::set_active(config_file, Some(id)).expect("set active");
-    }
+    registry::assign_first_role(&db, config_file, &row).expect("roles");
+    row
+}
+
+/// Registers a synthetic translation-only catalog model (`lang_tag`, zh/en/ru) like
+/// [`install_test_model`]; the first one becomes `translate.model`.
+pub fn install_test_translation_model(
+    paths: &crate::paths::Paths,
+    config_file: &Path,
+    id: &str,
+) -> crate::llm::registry::InstalledModel {
+    use crate::llm::registry;
+    let db = crate::userdata::db::UserDb::open(&paths.user_db()).expect("open user.db");
+    let file = paths.models_dir().join(format!("{id}.gguf"));
+    std::fs::create_dir_all(paths.models_dir()).expect("models dir");
+    let size = TestGguf::madlad(&format!("Test {id}")).write(&file);
+    let meta = crate::llm::gguf::read(&file).expect("valid test gguf").meta;
+    let scratch = tempfile::tempdir().expect("temp dir");
+    let mut item = publish_test_model(scratch.path(), "http://127.0.0.1:1", id, "1");
+    item.file_size = size;
+    item.kind = crate::llm::ModelKind::Translation;
+    item.prompt_format = PromptFormat::LangTag;
+    let row = registry::catalog_row(&item, meta, size);
+    registry::upsert(&db, &row).expect("insert model");
+    registry::assign_first_role(&db, config_file, &row).expect("roles");
     row
 }
 

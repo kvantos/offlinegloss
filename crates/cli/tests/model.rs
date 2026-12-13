@@ -115,7 +115,10 @@ fn refresh_install_list_use() {
     let (code, out, _) = e.run(&["model", "list"]);
     assert_eq!(code, 0);
     let header = out.lines().next().unwrap();
-    for col in ["ID", "NAME", "SIZE", "MEMORY", "ORIGIN", "STATUS", "ACTIVE"] {
+    // 007: KIND added, ACTIVE became ROLE (contracts/cli.md `model list`).
+    for col in [
+        "ID", "NAME", "KIND", "SIZE", "MEMORY", "ORIGIN", "STATUS", "ROLE",
+    ] {
         assert!(header.contains(col), "{header}");
     }
     let (_, v) = e.json(&["model", "list"]);
@@ -132,7 +135,7 @@ fn refresh_install_list_use() {
 
     let (code, out, _) = e.run(&["model", "use", "small"]);
     assert_eq!(code, 0);
-    assert!(out.contains("Active model: small"));
+    assert!(out.contains("Explanation model: small"), "{out}");
     let (code, _, _) = e.run(&["model", "use", "nope"]);
     assert_eq!(code, 1);
     let (code, v) = e.json(&["model", "install", "nope"]);
@@ -490,7 +493,9 @@ mod story1_007 {
         let (_, v) = e.json(&["model", "catalog"]);
         for m in v["models"].as_array().unwrap() {
             let small = m["id"] == "qwen3.5-2b-q4km";
-            assert_eq!(m["suitable"], small, "{m}");
+            // MADLAD (8 GB tier) fits too, but a translation model is never ★.
+            let fits = small || m["id"] == "madlad400-3b-q4km";
+            assert_eq!(m["suitable"], fits, "{m}");
             assert_eq!(m["recommended"], small, "{m}");
         }
     }
@@ -660,5 +665,130 @@ mod story1_007 {
         let (code, out, err) = e.run(&["translate", "--to", "en", "Я читаю."]);
         assert_eq!(code, 0, "{err}");
         assert_eq!(out.trim(), "ok");
+    }
+}
+
+// ------------------------------------------------------------------ 007 Story 2 (T030, T032)
+
+mod story2_007 {
+    use super::*;
+
+    fn roles(e: &Env, id: &str) -> Vec<String> {
+        let (_, v) = e.json(&["model", "list"]);
+        v.as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["id"] == id)
+            .unwrap_or_else(|| panic!("{id} not listed: {v}"))["roles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r.as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn use_sets_roles_and_list_shows_them() {
+        let e = Env::new();
+        e.model("gen").model("gen2").translation_model("transl");
+        assert_eq!(roles(&e, "gen"), ["explain"]);
+        assert_eq!(roles(&e, "transl"), ["translate"]);
+        assert!(roles(&e, "gen2").is_empty());
+
+        let (code, out, err) = e.run(&["model", "use", "gen2"]);
+        assert_eq!(code, 0, "{err}");
+        assert!(
+            out.contains("Translation model: gen2 (") && out.contains("Explanation model: gen2 ("),
+            "{out}"
+        );
+        assert_eq!(roles(&e, "gen2"), ["explain", "translate"]);
+        assert!(roles(&e, "transl").is_empty(), "translate.model cleared");
+
+        let (code, out, _) = e.run(&["model", "use", "transl"]);
+        assert_eq!(code, 0);
+        assert!(out.contains("Translation model: transl ("), "{out}");
+        assert!(!out.contains("Explanation model"), "{out}");
+        let (code, out, _) = e.run(&["model", "use", "gen", "--for", "explain"]);
+        assert_eq!(code, 0);
+        assert!(out.contains("Explanation model: gen ("), "{out}");
+        assert_eq!(roles(&e, "gen"), ["explain"]);
+        assert_eq!(roles(&e, "transl"), ["translate"]);
+        let (code, _, _) = e.run(&["model", "use", "gen2", "--for", "translate"]);
+        assert_eq!(code, 0);
+        assert_eq!(roles(&e, "gen2"), ["translate"]);
+
+        for f in ["explain", "both"] {
+            let (code, _, err) = e.run(&["model", "use", "transl", "--for", f]);
+            assert_eq!(code, 2, "{err}");
+            assert!(
+                err.contains("transl is a translation-only model; it cannot explain words"),
+                "{err}"
+            );
+        }
+
+        let (_, out, _) = e.run(&["model", "list"]);
+        let header = out.lines().next().unwrap();
+        assert!(
+            header.contains("KIND") && header.contains("ROLE"),
+            "{header}"
+        );
+        assert!(!header.contains("ACTIVE"), "{header}");
+        let row = out.lines().find(|l| l.starts_with("transl ")).unwrap();
+        assert!(row.contains("translate"), "{row}");
+        let (_, v) = e.json(&["model", "list"]);
+        let t = v
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["id"] == "transl")
+            .unwrap();
+        assert_eq!(t["kind"], "translation");
+        assert_eq!(t["prompt_format"], "lang_tag");
+        assert_eq!(t["active"], false);
+    }
+
+    #[test]
+    fn use_prints_the_catalog_note() {
+        let s = site();
+        let mut m = publish_test_model(&s.dir, &s.base, "noted", "1");
+        m.note = Some("Good as a backup.".into());
+        std::fs::write(
+            s.dir.join("models-v2.json"),
+            offlinegloss_core::test_util::llm::model_catalog_v2_json(&[m]),
+        )
+        .unwrap();
+        s.e.config(&format!(
+            "[model]\ncatalog_url = \"{}/models-v2.json\"\n",
+            s.base
+        ));
+        s.e.run(&["model", "catalog", "--refresh"]);
+        let (code, _, err) = s.e.run(&["model", "install", "noted"]);
+        assert_eq!(code, 0, "{err}");
+        let (code, _, err) = s.e.run(&["model", "use", "noted"]);
+        assert_eq!(code, 0, "{err}");
+        assert!(err.contains("note: Good as a backup."), "{err}");
+    }
+
+    #[test]
+    fn import_of_a_translation_only_gguf() {
+        let e = Env::new();
+        let file = e.t.dir.path().join("madlad.gguf");
+        offlinegloss_core::test_util::llm::TestGguf::madlad("Test MADLAD").write(&file);
+        let (code, out, err) = e.run(&["model", "import", file.to_str().unwrap()]);
+        assert_eq!(code, 0, "{err}");
+        assert!(
+            out.starts_with("Imported file-madlad (translation-only, "),
+            "{out}"
+        );
+        assert!(
+            out.contains("file-madlad is now the translation model."),
+            "{out}"
+        );
+        let (_, v) = e.json(&["model", "list"]);
+        assert_eq!(v[0]["kind"], "translation");
+        assert_eq!(v[0]["roles"][0], "translate");
+        let (code, v) = e.json(&["config", "get", "model.active"]);
+        assert_eq!(code, 0);
+        assert!(v["value"].is_null(), "{v}");
     }
 }

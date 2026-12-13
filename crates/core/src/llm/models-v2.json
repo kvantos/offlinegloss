@@ -138,6 +138,32 @@
       "ttft_ms": {
         "cpu": 1081
       }
+    },
+    {
+      "id": "madlad400-3b-q4km",
+      "name": "MADLAD-400 3B (4-bit)",
+      "family": "madlad",
+      "params_b": 3.0,
+      "version": "2024-07-13",
+      "file_size": 1858124864,
+      "sha256": "fc56f16d215db71e856de3c3770974c867e3d95a782d415d4cfabc9fb470b8e4",
+      "url": "https://huggingface.co/mtsdurica/madlad400-3b-mt-Q4_K_M-GGUF/resolve/7f55e827c4c2fd1fdc52893879e18966d2867dba/madlad400-3b-mt-q4_k_m.gguf",
+      "mem_required": 3600000000,
+      "recommended_for": [
+        "desktop"
+      ],
+      "langs": [
+        "zh",
+        "en",
+        "ru"
+      ],
+      "license": "Apache-2.0",
+      "attribution": "Google (MADLAD-400); GGUF by mtsdurica",
+      "source_url": "https://huggingface.co/google/madlad400-3b-mt",
+      "description": "Translation only (no word explanations); quick to start and small.",
+      "kind": "translation",
+      "prompt_format": "lang_tag",
+      "note": "Fast, but a bit weaker than the general models for Russian and Chinese; may drop details. Good as a backup."
     }
   ]
 }

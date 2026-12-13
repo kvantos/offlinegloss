@@ -71,7 +71,7 @@ pub fn run(ctx: &Ctx, args: &ExplainArgs) -> CliResult {
 
     // 2. The model's explanation.
     let interrupt = Interrupt::install(true);
-    let model = engine::select_model(ctx, &args.engine, "AI explanation")?;
+    let model = engine::choose_explain(ctx, &args.engine)?.model;
     let engine = engine::load(ctx, &args.engine, &model, &interrupt.cancel)?;
     if !ctx.out.json {
         crate::outln!(

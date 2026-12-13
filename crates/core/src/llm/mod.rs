@@ -175,6 +175,13 @@ pub struct ModelInfo {
     /// Context length in tokens.
     pub n_ctx: u32,
     pub threads: u32,
+    /// How requests to this model are built (007: `lang_tag` for translation-only models).
+    #[serde(default, skip_serializing_if = "is_chat")]
+    pub prompt_format: PromptFormat,
+}
+
+fn is_chat(f: &PromptFormat) -> bool {
+    *f == PromptFormat::Chat
 }
 
 /// A loaded language model. Implemented by `offlinegloss-llama` (`LlamaEngine`) and by the
@@ -208,6 +215,7 @@ pub const ENV_TEST_ENGINE: &str = "OFFLINEGLOSS_TEST_ENGINE";
 #[allow(unused_variables)]
 pub fn test_engine_from_env(
     model_id: &str,
+    prompt_format: PromptFormat,
     n_ctx: u32,
     progress: &mut dyn FnMut(f32),
     cancel: &CancelFlag,
@@ -217,7 +225,9 @@ pub fn test_engine_from_env(
         use crate::test_util::llm::ScriptedEngine;
         let engine = ScriptedEngine::script_from_file(std::path::Path::new(&path))
             .and_then(|s| ScriptedEngine::load(s, model_id, n_ctx, progress, cancel));
-        return Some(engine.map(|e| Box::new(e) as Box<dyn LlmEngine>));
+        return Some(
+            engine.map(|e| Box::new(e.with_prompt_format(prompt_format)) as Box<dyn LlmEngine>),
+        );
     }
     None
 }

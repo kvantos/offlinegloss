@@ -22,7 +22,11 @@ const GIB: u64 = 1 << 30;
 fn builtin_catalog_is_valid_and_pinned() {
     let c = ModelCatalog::builtin();
     assert_eq!(c.format, 2);
-    assert_eq!(c.models.len(), 4, "002's three models + Gemma 4 E4B");
+    assert_eq!(
+        c.models.len(),
+        5,
+        "002's three models, Gemma 4 E4B, MADLAD-400 3B"
+    );
     for m in &c.models {
         assert!(
             catalog::is_pinned_url(&m.url) && m.url.starts_with("https://huggingface.co/"),
@@ -34,6 +38,15 @@ fn builtin_catalog_is_valid_and_pinned() {
         assert_eq!(commit.len(), 40, "{}", m.id);
         assert_eq!(m.langs.len(), 3);
         assert!(!m.license.is_empty() && !m.attribution.is_empty());
+        if m.id == "madlad400-3b-q4km" {
+            assert_eq!(
+                (m.kind, m.prompt_format, m.default),
+                (ModelKind::Translation, PromptFormat::LangTag, false)
+            );
+            assert!(m.note.is_some());
+            // Speed figures come from its full eval with the CLI (007 T043).
+            continue;
+        }
         assert_eq!(m.kind, ModelKind::General, "{}", m.id);
         assert_eq!(m.prompt_format, PromptFormat::Chat, "{}", m.id);
         let speed = m.speed.as_ref().expect("speed figures");
@@ -349,11 +362,13 @@ fn format1_copy_is_generated_from_v2() {
     let strict: V1Catalog = serde_json::from_str(&text).unwrap();
     assert_eq!(strict.format, 1);
     assert_eq!(strict.generated_at, v2.generated_at);
+    let general = v2.models.iter().filter(|m| m.kind.is_general()).count();
     assert_eq!(
         strict.models.len(),
-        v2.models.len(),
-        "all built-in models are general"
+        general,
+        "translation models are left out"
     );
+    assert_eq!(general, 4);
 }
 
 #[test]
@@ -372,7 +387,8 @@ fn format1_copy_drops_translation_models_and_new_fields() {
     assert_eq!(v1.format, 1);
     assert!(v1.models.iter().all(|m| m.id != "madlad-test"));
     let strict: V1Catalog = serde_json::from_str(&v1.to_pretty_json()).unwrap();
-    assert_eq!(strict.models.len(), v2.models.len() - 1);
+    let general = v2.models.iter().filter(|m| m.kind.is_general()).count();
+    assert_eq!(strict.models.len(), general);
     assert!(ModelCatalog::parse(&v1.to_pretty_json()).is_ok());
 }
 
