@@ -586,7 +586,10 @@ mod story1_007 {
 
     #[test]
     fn install_of_a_slow_model_says_so_first() {
-        let s = v2_site();
+        let mut s = v2_site();
+        // The speed figures are for CPU machines; macOS runners count as Apple.
+        s.e.extra_env
+            .push(("OFFLINEGLOSS_DEBUG_MACHINE_CLASS".into(), "cpu".into()));
         s.e.run(&["model", "catalog", "--refresh"]);
         let (code, _, err) = s.e.run(&["model", "install", "slowm"]);
         assert_eq!(code, 0, "{err}");
@@ -607,7 +610,10 @@ mod story1_007 {
     #[cfg(target_os = "linux")]
     #[test]
     fn slow_install_asks_on_a_terminal() {
-        let s = v2_site();
+        let mut s = v2_site();
+        // The speed figures are for CPU machines; macOS runners count as Apple.
+        s.e.extra_env
+            .push(("OFFLINEGLOSS_DEBUG_MACHINE_CLASS".into(), "cpu".into()));
         s.e.run(&["model", "catalog", "--refresh"]);
         let (code, out) = s.e.run_tty(&["model", "install", "slowm"], "n\n");
         assert_eq!(code, 130, "{out}");
