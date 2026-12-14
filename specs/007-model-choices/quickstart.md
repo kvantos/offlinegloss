@@ -151,7 +151,12 @@ A 002 binary with `model.catalog_url` at the published `models.json` still runs
 d96eb8b) with `model.catalog_url` at a local copy of the generated `models.json` ran
 `model catalog --refresh` and exited 0. It listed the four general models and left out
 MADLAD-400 (format 1 has general models only). The 007 binary read `models-v2.json` from the
-same server. To repeat this against the published files after T065.
+same server.
+
+**After publishing (T065, 2026-12-14):** `models-v2.json` and `models.json` on the
+`models-latest` release are byte-identical to the files in the repository. Against the
+published URLs, `model catalog --refresh` exited 0 with both binaries. The 002 build listed
+the four general models, and the 007 build listed all five with tiers and speeds.
 
 **End-to-end run (T064):** §1 passes (fmt, clippy, all tests, the build without local AI,
 the Android check). §2–§4 were run on the 16 GB laptop on 2026-12-14 (outcomes above).
