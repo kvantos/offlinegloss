@@ -45,13 +45,13 @@ fn activate_inner(
 ) -> Result<DictMeta> {
     cancel.check()?;
     let meta = ogdict::validate(tmp)?;
-    if let Some(expected) = expected_id {
-        if meta.id != expected {
-            return Err(CoreError::Integrity(format!(
-                "downloaded dictionary has id '{}' but '{expected}' was expected",
-                meta.id
-            )));
-        }
+    if let Some(expected) = expected_id
+        && meta.id != expected
+    {
+        return Err(CoreError::Integrity(format!(
+            "downloaded dictionary has id '{}' but '{expected}' was expected",
+            meta.id
+        )));
     }
     let existing = registry::exists(db, &meta.id)?;
     if existing && !replace {

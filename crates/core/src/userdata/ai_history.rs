@@ -47,6 +47,9 @@ pub struct AiItem {
     pub prompt_version: u32,
     pub favorite: bool,
     pub created_at: String,
+    /// `host:port` of the server that produced the item; `None` for local items
+    /// (specs/003-home-server data-model.md §2 ai_history.server).
+    pub server: Option<String>,
 }
 
 /// What [`record`] stores.
@@ -60,10 +63,12 @@ pub struct NewAiItem<'a> {
     pub result: &'a str,
     pub model_id: &'a str,
     pub prompt_version: u32,
+    /// `host:port` of the server that produced it; `None` when made locally.
+    pub server: Option<&'a str>,
 }
 
 const COLUMNS: &str = "id, kind, input, context, source_lang, target_lang, result, model_id, \
-                       prompt_version, favorite, created_at";
+                       prompt_version, favorite, created_at, server";
 
 fn from_row(r: &Row<'_>) -> rusqlite::Result<AiItem> {
     Ok(AiItem {
@@ -78,6 +83,7 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<AiItem> {
         prompt_version: r.get(8)?,
         favorite: r.get(9)?,
         created_at: r.get(10)?,
+        server: r.get(11)?,
     })
 }
 
@@ -88,8 +94,8 @@ pub fn record(db: &UserDb, item: &NewAiItem<'_>) -> Result<i64> {
     }
     db.conn().execute(
         "INSERT INTO ai_history (kind, input, context, source_lang, target_lang, result,
-                                 model_id, prompt_version, favorite, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0, ?9)",
+                                 model_id, prompt_version, favorite, created_at, server)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0, ?9, ?10)",
         params![
             item.kind.as_str(),
             item.input,
@@ -100,6 +106,7 @@ pub fn record(db: &UserDb, item: &NewAiItem<'_>) -> Result<i64> {
             item.model_id,
             item.prompt_version,
             now_millis(),
+            item.server,
         ],
     )?;
     Ok(db.conn().last_insert_rowid())

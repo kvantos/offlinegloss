@@ -122,16 +122,15 @@ where
 
 async fn get_catalog(ctx: &Ctx, prefer_cache: bool) -> CliResult<FetchedCatalog> {
     let url = ctx.settings.catalog_url();
-    if prefer_cache {
-        if let Some(c) =
+    if prefer_cache
+        && let Some(c) =
             catalog::load_cache(&ctx.paths).filter(|c| c.is_fresh(url, CATALOG_MAX_AGE))
-        {
-            return Ok(FetchedCatalog {
-                catalog: c.catalog,
-                fetched_at: c.fetched_at,
-                offline: false,
-            });
-        }
+    {
+        return Ok(FetchedCatalog {
+            catalog: c.catalog,
+            fetched_at: c.fetched_at,
+            offline: false,
+        });
     }
     let client = offlinegloss_remote::client()?;
     Ok(catalog_fetch::fetch_catalog(&client, url, &ctx.paths).await?)

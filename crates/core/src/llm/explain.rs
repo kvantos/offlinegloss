@@ -126,12 +126,12 @@ pub fn validate(word: &str, context: Option<&str>) -> Result<(String, Option<Str
         )));
     }
     let context = context.map(str::trim).filter(|c| !c.is_empty());
-    if let Some(c) = context {
-        if c.chars().count() > MAX_CONTEXT_CHARS {
-            return Err(CoreError::InvalidInput(format!(
-                "context is longer than {MAX_CONTEXT_CHARS} characters"
-            )));
-        }
+    if let Some(c) = context
+        && c.chars().count() > MAX_CONTEXT_CHARS
+    {
+        return Err(CoreError::InvalidInput(format!(
+            "context is longer than {MAX_CONTEXT_CHARS} characters"
+        )));
     }
     Ok((word.to_owned(), context.map(str::to_owned)))
 }

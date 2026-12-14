@@ -32,6 +32,163 @@ pub struct Settings {
     pub model: ModelSettings,
     pub translate: TranslateSettings,
     pub explain: ExplainSettings,
+    /// `[server]` (specs/003-home-server data-model.md §1).
+    #[serde(skip_serializing_if = "is_default")]
+    pub server: ServerSettings,
+    /// `[remote]`: the server this machine's CLI and `mcp` use (data-model.md §1).
+    #[serde(skip_serializing_if = "is_default")]
+    pub remote: RemoteSettings,
+}
+
+fn is_default<T: Default + PartialEq>(v: &T) -> bool {
+    *v == T::default()
+}
+
+/// Default listen address of `serve` (specs/003-home-server research R7).
+pub const DEFAULT_LISTEN: &str = "127.0.0.1:7737";
+/// Default Ollama address (research R9).
+pub const DEFAULT_OLLAMA_URL: &str = "http://127.0.0.1:11434";
+/// Upper limit of `server.queue_wait_secs`.
+pub const MAX_QUEUE_WAIT_SECS: u64 = 300;
+
+/// The generation engine of `serve`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ServerEngine {
+    /// The machine's own models (llama.cpp).
+    #[default]
+    Local,
+    Ollama,
+}
+
+impl ServerEngine {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ServerEngine::Local => "local",
+            ServerEngine::Ollama => "ollama",
+        }
+    }
+}
+
+impl std::str::FromStr for ServerEngine {
+    type Err = String;
+    fn from_str(s: &str) -> std::result::Result<Self, String> {
+        match s {
+            "local" => Ok(ServerEngine::Local),
+            "ollama" => Ok(ServerEngine::Ollama),
+            _ => Err(format!("unknown engine '{s}' (expected local or ollama)")),
+        }
+    }
+}
+
+/// `[server]` (data-model.md §1).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ServerSettings {
+    /// `addr:port` to listen on (research R7).
+    pub listen: Vec<String>,
+    pub engine: ServerEngine,
+    pub ollama_url: String,
+    /// Required with `engine = "ollama"` (checked by `serve`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ollama_model: Option<String>,
+    /// Ollama model for translations; default `ollama_model`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ollama_translate_model: Option<String>,
+    /// How long a generation request waits for the model before `busy` (research R3).
+    pub queue_wait_secs: u64,
+}
+
+impl Default for ServerSettings {
+    fn default() -> Self {
+        Self {
+            listen: vec![DEFAULT_LISTEN.to_owned()],
+            engine: ServerEngine::Local,
+            ollama_url: DEFAULT_OLLAMA_URL.to_owned(),
+            ollama_model: None,
+            ollama_translate_model: None,
+            queue_wait_secs: 10,
+        }
+    }
+}
+
+impl ServerSettings {
+    /// The listen addresses as socket addresses; an invalid one is a configuration error.
+    pub fn listen_addrs(&self) -> Result<Vec<std::net::SocketAddr>> {
+        parse_listen(&self.listen)
+    }
+
+    /// Checks every `[server]` value (data-model.md §1 validation).
+    pub fn validate(&self) -> Result<()> {
+        self.listen_addrs()?;
+        check_queue_wait(self.queue_wait_secs)?;
+        check_http_url("server.ollama_url", &self.ollama_url)?;
+        Ok(())
+    }
+}
+
+/// Parses `addr:port` values (`127.0.0.1:7737`, `[::1]:7737`, `0.0.0.0:7737`).
+pub fn parse_listen(listen: &[String]) -> Result<Vec<std::net::SocketAddr>> {
+    if listen.is_empty() {
+        return Err(CoreError::Config(
+            "server.listen: at least one address is needed".into(),
+        ));
+    }
+    listen
+        .iter()
+        .map(|a| {
+            a.parse().map_err(|_| {
+                CoreError::Config(format!(
+                    "server.listen: '{a}' is not an address with a port (e.g. {DEFAULT_LISTEN})"
+                ))
+            })
+        })
+        .collect()
+}
+
+/// `server.queue_wait_secs` is 0–300.
+pub fn check_queue_wait(secs: u64) -> Result<()> {
+    if secs > MAX_QUEUE_WAIT_SECS {
+        return Err(CoreError::Config(format!(
+            "server.queue_wait_secs: at most {MAX_QUEUE_WAIT_SECS} seconds"
+        )));
+    }
+    Ok(())
+}
+
+/// An `http://` or `https://` URL with a host.
+pub fn check_http_url(key: &str, url: &str) -> Result<()> {
+    let rest = url
+        .strip_prefix("http://")
+        .or_else(|| url.strip_prefix("https://"));
+    match rest {
+        Some(r) if !r.is_empty() && !r.starts_with('/') => Ok(()),
+        _ => Err(CoreError::Config(format!(
+            "{key}: expected an http:// or https:// address such as http://192.168.1.20:7737"
+        ))),
+    }
+}
+
+/// `[remote]` (data-model.md §1).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct RemoteSettings {
+    /// `http(s)://host:port` of an OfflineGloss server; `None` = no server.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// The server's access token. `config.toml` is saved readable only by the user once
+    /// this is set (Unix).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
+}
+
+impl RemoteSettings {
+    pub fn validate(&self) -> Result<()> {
+        match &self.url {
+            Some(u) => check_http_url("remote.url", u),
+            None => Ok(()),
+        }
+    }
 }
 
 /// `[model]` (specs/002-local-llm data-model.md §3).
@@ -164,6 +321,13 @@ impl Settings {
             .map_err(|e| CoreError::Config(format!("cannot serialize settings: {e}")))?;
         let tmp = path.with_extension("toml.tmp");
         fs::write(&tmp, text).map_err(|e| CoreError::io(&tmp, e))?;
+        // A token is a secret: owner-only once one is stored (data-model.md §1).
+        #[cfg(unix)]
+        if self.remote.token.is_some() {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600))
+                .map_err(|e| CoreError::io(&tmp, e))?;
+        }
         fs::rename(&tmp, path).map_err(|e| CoreError::io(path, e))
     }
 }
@@ -303,5 +467,99 @@ mod tests {
         let path = dir.path().join("config.toml");
         fs::write(&path, "[history]\nenabled = \"maybe\"\n").unwrap();
         assert!(matches!(Settings::load(&path), Err(CoreError::Config(_))));
+    }
+
+    // ---- 003 T006: [server] and [remote] (data-model.md §1)
+
+    #[test]
+    fn server_and_remote_defaults() {
+        let s = Settings::default();
+        assert_eq!(s.server.listen, ["127.0.0.1:7737"]);
+        assert_eq!(s.server.engine, ServerEngine::Local);
+        assert_eq!(s.server.ollama_url, "http://127.0.0.1:11434");
+        assert_eq!(s.server.ollama_model, None);
+        assert_eq!(s.server.ollama_translate_model, None);
+        assert_eq!(s.server.queue_wait_secs, 10);
+        assert_eq!(s.remote, RemoteSettings::default());
+        s.server.validate().unwrap();
+        s.remote.validate().unwrap();
+    }
+
+    #[test]
+    fn default_sections_are_not_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        Settings::default().save(&path).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(
+            !text.contains("[server]") && !text.contains("[remote]"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn server_and_remote_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let mut s = Settings::default();
+        s.server.listen = vec!["0.0.0.0:7737".into(), "[::1]:7738".into()];
+        s.server.engine = ServerEngine::Ollama;
+        s.server.ollama_url = "http://10.0.0.5:11434".into();
+        s.server.ollama_model = Some("qwen3:8b".into());
+        s.server.ollama_translate_model = Some("gemma3:4b".into());
+        s.server.queue_wait_secs = 30;
+        s.remote.url = Some("https://desk.example.ts.net".into());
+        s.save(&path).unwrap();
+        let back = Settings::load(&path).unwrap();
+        assert_eq!(back, s);
+        assert_eq!(back.server.listen_addrs().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn server_and_remote_validation() {
+        let mut s = ServerSettings {
+            listen: vec!["localhost".into()],
+            ..ServerSettings::default()
+        };
+        assert!(matches!(s.validate(), Err(CoreError::Config(m)) if m.contains("localhost")));
+        s.listen = vec![];
+        assert!(s.validate().is_err());
+        s.listen = vec!["127.0.0.1:7737".into()];
+        s.queue_wait_secs = 301;
+        assert!(s.validate().is_err());
+        s.queue_wait_secs = 300;
+        s.validate().unwrap();
+        s.ollama_url = "127.0.0.1:11434".into();
+        assert!(s.validate().is_err());
+
+        for ok in ["http://192.168.1.20:7737", "https://desk.example.ts.net"] {
+            let r = RemoteSettings {
+                url: Some(ok.into()),
+                token: None,
+            };
+            r.validate().unwrap();
+        }
+        for bad in ["ftp://x", "192.168.1.20:7737", "http://", "https:///x"] {
+            let r = RemoteSettings {
+                url: Some(bad.into()),
+                token: None,
+            };
+            assert!(r.validate().is_err(), "{bad}");
+        }
+        assert_eq!("ollama".parse::<ServerEngine>(), Ok(ServerEngine::Ollama));
+        assert!("llama".parse::<ServerEngine>().is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn config_with_a_token_is_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let mut s = Settings::default();
+        let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        s.remote.token = Some("secret".into());
+        s.save(&path).unwrap();
+        assert_eq!(mode(&path), 0o600);
     }
 }

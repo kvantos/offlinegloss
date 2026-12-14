@@ -454,3 +454,70 @@ fn config_model_roles() {
         Value::Null
     );
 }
+
+/// 003 T013: `[server]` and `[remote]` keys (data-model.md §1; contracts/cli.md `config`).
+#[test]
+fn config_server_and_remote_keys() {
+    let t = TestData::new();
+    let get = |key: &str| json(&t, &["config", "get", key])["value"].clone();
+    assert_eq!(get("server.listen"), "127.0.0.1:7737");
+    assert_eq!(get("server.engine"), "local");
+    assert_eq!(get("server.ollama_url"), "http://127.0.0.1:11434");
+    assert_eq!(get("server.ollama_model"), Value::Null);
+    assert_eq!(get("server.queue_wait_secs"), 10);
+    assert_eq!(get("remote.url"), Value::Null);
+    assert_eq!(get("remote.token"), Value::Null);
+
+    for (key, bad) in [
+        ("server.listen", "localhost"),
+        ("server.engine", "llama"),
+        ("server.ollama_url", "127.0.0.1:11434"),
+        ("server.queue_wait_secs", "301"),
+        ("remote.url", "192.168.1.20:7737"),
+    ] {
+        let (code, _, err) = run(&t, &["config", "set", key, bad]);
+        assert_eq!(code, 2, "{key}={bad}: {err}");
+        assert!(err.contains(key), "{err}");
+    }
+
+    for (key, value) in [
+        ("server.listen", "0.0.0.0:7737, [::1]:7738"),
+        ("server.engine", "ollama"),
+        ("server.ollama_model", "qwen3:8b"),
+        ("server.queue_wait_secs", "30"),
+        ("remote.url", "http://192.168.1.20:7737/"),
+        ("remote.token", "s3cret"),
+    ] {
+        assert_eq!(run(&t, &["config", "set", key, value]).0, 0, "{key}");
+    }
+    assert_eq!(get("server.listen"), "0.0.0.0:7737,[::1]:7738");
+    assert_eq!(get("server.engine"), "ollama");
+    assert_eq!(get("server.queue_wait_secs"), 30);
+    assert_eq!(
+        get("remote.url"),
+        "http://192.168.1.20:7737",
+        "trailing / dropped"
+    );
+
+    // The token is shown only with --reveal; the file is owner-only.
+    assert_eq!(get("remote.token"), "(set)");
+    let (_, out, _) = run(&t, &["config", "get", "remote.token"]);
+    assert_eq!(out.trim(), "(set)");
+    let (_, out, _) = run(&t, &["config", "get", "remote.token", "--reveal"]);
+    assert_eq!(out.trim(), "s3cret");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(t.dir.path().join("config.toml"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+
+    // Empty values reset.
+    assert_eq!(run(&t, &["config", "set", "server.listen", ""]).0, 0);
+    assert_eq!(get("server.listen"), "127.0.0.1:7737");
+    assert_eq!(run(&t, &["config", "set", "remote.token", ""]).0, 0);
+    assert_eq!(get("remote.token"), Value::Null);
+}

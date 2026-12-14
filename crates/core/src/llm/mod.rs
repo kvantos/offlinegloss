@@ -271,6 +271,12 @@ pub enum LlmError {
     InvalidOutput { raw: String },
     #[error("inference failed: {0}")]
     Engine(String),
+    /// The generation engine (Ollama) cannot be reached or lacks the model (003).
+    #[error("{0}")]
+    EngineUnavailable(String),
+    /// An error reported by an OfflineGloss server (003), with its stable code.
+    #[error("{0}")]
+    Api(crate::api::ApiError),
     #[error(transparent)]
     Core(#[from] CoreError),
 }
@@ -282,6 +288,8 @@ impl LlmError {
             LlmError::InsufficientMemory { .. } => "memory",
             LlmError::ModelLoad(_) | LlmError::InvalidOutput { .. } | LlmError::Engine(_) => "data",
             LlmError::Cancelled => "cancelled",
+            LlmError::EngineUnavailable(_) => "engine_unavailable",
+            LlmError::Api(e) => e.code.as_str(),
             LlmError::Core(e) => e.code(),
         }
     }

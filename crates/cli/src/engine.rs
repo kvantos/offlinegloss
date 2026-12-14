@@ -1,5 +1,6 @@
-//! Model selection, memory check, loading with progress, and Ctrl-C handling for
-//! `translate`, `explain` and `eval` (specs/002-local-llm research R10, contracts/cli.md).
+//! The local backend with the CLI's memory prompts, load progress and Ctrl-C handling for
+//! `translate`, `explain` and `eval` (specs/002-local-llm research R10, contracts/cli.md;
+//! model choice and loading live in `offlinegloss_core::backend`, specs/003 research R2).
 
 use std::io::IsTerminal;
 use std::sync::Arc;
@@ -7,13 +8,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use clap::Args;
 use indicatif::{ProgressBar, ProgressStyle};
+use offlinegloss_core::api::{LoadState, StreamEvent};
+use offlinegloss_core::backend::{
+    DefaultLoader, EngineLoader, LocalBackend, LocalOptions, MemoryNotice,
+};
 use offlinegloss_core::cancel::CancelFlag;
-use offlinegloss_core::lang::Lang;
-use offlinegloss_core::llm::catalog::ModelCatalog;
-use offlinegloss_core::llm::memory::{self, Fit};
-use offlinegloss_core::llm::registry::{self, InstalledModel, ModelChoice, ModelStatus};
-use offlinegloss_core::llm::{LlmEngine, LlmError, PromptFormat, fmt_bytes};
-use offlinegloss_core::sysmem::{self, DeviceClass};
+use offlinegloss_core::llm::registry::{self, InstalledModel, ModelStatus};
+use offlinegloss_core::llm::{LlmError, fmt_bytes};
 use offlinegloss_core::{CoreError, paths};
 
 use crate::cmd::Ctx;
@@ -35,55 +36,84 @@ pub struct EngineArgs {
 
 pub use offlinegloss_core::llm::registry::INSTALL_HINT;
 
-/// The model for a translation from `from` to `to` (specs/007-model-choices data-model.md
-/// §3); fallback notes go to stderr.
-pub fn choose_translate(
-    ctx: &Ctx,
-    args: &EngineArgs,
-    from: Option<Lang>,
-    to: Option<Lang>,
-) -> CliResult<ModelChoice> {
+/// The machine's own models as a backend (specs/003-home-server research R2), with the
+/// CLI's memory prompts: a tight fit asks on terminals unless `--force-load` or `--json`.
+pub fn backend(ctx: &Ctx, args: &EngineArgs) -> LocalBackend {
     let catalog = offlinegloss_remote::catalog_fetch::local_model_catalog(&ctx.paths).catalog;
-    let c = registry::choose_translate(
-        &ctx.db()?,
-        &ctx.paths,
-        &ctx.settings,
-        &catalog,
-        args.model.as_deref(),
-        from,
-        to,
-    )?;
-    Ok(c)
+    let json = ctx.out.json;
+    let force = args.force_load;
+    let options = LocalOptions {
+        threads: args.threads,
+        force_load: args.force_load,
+        on_memory: Box::new(move |n| match n {
+            MemoryNotice::Tight {
+                model,
+                need,
+                available,
+            } => {
+                eprintln!(
+                    "warning: memory is tight: '{model}' needs about {}, {} available.",
+                    fmt_bytes(need),
+                    fmt_bytes(available)
+                );
+                force
+                    || json
+                    || !std::io::stdin().is_terminal()
+                    || !std::io::stderr().is_terminal()
+                    || crate::cmd::confirm("Load it anyway?")
+            }
+            MemoryNotice::Forced {
+                model,
+                need,
+                available,
+            } => {
+                eprintln!(
+                    "warning: loading '{model}' although it needs about {} and only {} is \
+                     available (--force-load).",
+                    fmt_bytes(need),
+                    fmt_bytes(available)
+                );
+                true
+            }
+        }),
+    };
+    LocalBackend::new(
+        ctx.paths.clone(),
+        ctx.settings.clone(),
+        catalog,
+        Box::new(DefaultLoader::new(local_loader())),
+        options,
+    )
 }
 
-/// The general model for an explanation (data-model.md §3).
-pub fn choose_explain(
-    ctx: &Ctx,
-    args: &EngineArgs,
-    word_lang: Option<Lang>,
-) -> CliResult<ModelChoice> {
-    let c = registry::choose_explain(
-        &ctx.db()?,
-        &ctx.paths,
-        &ctx.settings,
-        args.model.as_deref(),
-        word_lang,
-    )?;
-    print_notes(&c);
-    Ok(c)
+#[cfg(feature = "local")]
+fn local_loader() -> Option<Box<dyn EngineLoader>> {
+    Some(Box::new(offlinegloss_llama::LlamaLoader))
 }
 
-/// ` (zh)` after a model id chosen by a language rule, else nothing.
-pub fn reason_suffix(c: &ModelChoice) -> String {
-    match c.reason {
-        registry::ChoiceReason::Lang(l) => format!(" ({l})"),
-        _ => String::new(),
+#[cfg(not(feature = "local"))]
+fn local_loader() -> Option<Box<dyn EngineLoader>> {
+    None
+}
+
+/// Context length of `model` under the current settings (see
+/// [`offlinegloss_core::backend::local::context_len`]).
+pub fn context_len(ctx: &Ctx, model: &InstalledModel) -> u32 {
+    offlinegloss_core::backend::local::context_len(&ctx.settings, model)
+}
+
+/// ` (zh)` after a model id chosen by a language rule (`model_reason` `lang:zh`), else
+/// nothing.
+pub fn reason_suffix(model_reason: &str) -> String {
+    match model_reason.strip_prefix("lang:") {
+        Some(l) => format!(" ({l})"),
+        None => String::new(),
     }
 }
 
 /// Fallback notes of a choice, on stderr.
-pub fn print_notes(c: &ModelChoice) {
-    for n in &c.notes {
+pub fn print_notes(notes: &[String]) {
+    for n in notes {
         eprintln!("note: {n}");
     }
 }
@@ -116,138 +146,43 @@ pub fn select_model(ctx: &Ctx, args: &EngineArgs, what: &str) -> CliResult<Insta
     Ok(model)
 }
 
-/// Context length: 1024 for `lang_tag` models (007 research R1), else config
-/// `model.context`, else the device class default.
-pub fn context_len(ctx: &Ctx, model: &InstalledModel) -> u32 {
-    if model.meta.prompt_format == PromptFormat::LangTag {
-        return offlinegloss_core::llm::translate::SEQ2SEQ_CONTEXT;
-    }
-    match ctx.settings.model.context {
-        0 => DeviceClass::current().default_context(),
-        n => n,
-    }
+/// Shows `status` events as load progress on stderr (a bar on terminals, one line
+/// otherwise, nothing with `--json`).
+pub struct LoadView {
+    json: bool,
+    progress: Option<LoadProgress>,
 }
 
-/// FR-008: estimate, compare with available memory, warn or refuse.
-fn memory_check(ctx: &Ctx, args: &EngineArgs, model: &InstalledModel, n_ctx: u32) -> CliResult<()> {
-    let catalog = offlinegloss_remote::catalog_fetch::local_model_catalog(&ctx.paths).catalog;
-    let need = memory::estimate(model, Some(&catalog), n_ctx);
-    let available = sysmem::available_memory();
-    match memory::check(need, available) {
-        Fit::Ok => Ok(()),
-        Fit::Warn => {
-            eprintln!(
-                "warning: memory is tight: '{}' needs about {}, {} available.",
-                model.id,
-                fmt_bytes(need),
-                fmt_bytes(available)
-            );
-            if !args.force_load
-                && !ctx.out.json
-                && std::io::stdin().is_terminal()
-                && std::io::stderr().is_terminal()
-                && !crate::cmd::confirm("Load it anyway?")
-            {
-                return Err(CliError::Core(CoreError::Cancelled));
+impl LoadView {
+    pub fn new(ctx: &Ctx) -> Self {
+        Self {
+            json: ctx.out.json,
+            progress: None,
+        }
+    }
+
+    /// Handles a `status` event; other events are ignored.
+    pub fn on_event(&mut self, ev: &StreamEvent) {
+        let StreamEvent::Status(s) = ev else { return };
+        match s.state {
+            LoadState::Loading => {
+                let p = self
+                    .progress
+                    .get_or_insert_with(|| LoadProgress::new(self.json, &s.model));
+                if let Some(f) = s.progress {
+                    p.update(f);
+                }
             }
-            Ok(())
+            _ => self.finish(),
         }
-        Fit::Refuse if args.force_load => {
-            eprintln!(
-                "warning: loading '{}' although it needs about {} and only {} is available \
-                 (--force-load).",
-                model.id,
-                fmt_bytes(need),
-                fmt_bytes(available)
-            );
-            Ok(())
+    }
+
+    /// Clears the bar (also after a failed or cancelled load).
+    pub fn finish(&mut self) {
+        if let Some(p) = self.progress.take() {
+            p.finish();
         }
-        Fit::Refuse => Err(CliError::Llm(LlmError::InsufficientMemory {
-            need,
-            available,
-            hint: Some(smaller_model_hint(&catalog, model, available)),
-        })),
     }
-}
-
-fn smaller_model_hint(catalog: &ModelCatalog, model: &InstalledModel, available: u64) -> String {
-    let fits = catalog
-        .models
-        .iter()
-        .filter(|m| m.id != model.id && memory::check(m.mem_required, available) == Fit::Ok)
-        .min_by_key(|m| m.mem_required);
-    match fits {
-        Some(m) => format!(
-            "Close other programs, or use a smaller model such as '{}' ({}); \
-             `--force-load` loads anyway",
-            m.id,
-            fmt_bytes(m.mem_required)
-        ),
-        None => "Close other programs or use a smaller model; `--force-load` loads anyway".into(),
-    }
-}
-
-/// Loads `model` (memory check, progress on stderr, cancellable).
-pub fn load(
-    ctx: &Ctx,
-    args: &EngineArgs,
-    model: &InstalledModel,
-    cancel: &CancelFlag,
-) -> CliResult<Box<dyn LlmEngine>> {
-    let n_ctx = context_len(ctx, model);
-    memory_check(ctx, args, model, n_ctx)?;
-    let threads = sysmem::threads(args.threads.unwrap_or(ctx.settings.model.threads));
-    let mut progress = LoadProgress::new(ctx, &model.id);
-    let result = load_engine(
-        ctx,
-        model,
-        n_ctx,
-        threads,
-        &mut |p| progress.update(p),
-        cancel,
-    );
-    progress.finish();
-    result.map_err(CliError::from)
-}
-
-#[allow(unused_variables)]
-fn load_engine(
-    ctx: &Ctx,
-    model: &InstalledModel,
-    n_ctx: u32,
-    threads: u32,
-    progress: &mut dyn FnMut(f32),
-    cancel: &CancelFlag,
-) -> Result<Box<dyn LlmEngine>, LlmError> {
-    if let Some(engine) = offlinegloss_core::llm::test_engine_from_env(
-        &model.id,
-        model.meta.prompt_format,
-        n_ctx,
-        progress,
-        cancel,
-    ) {
-        return engine;
-    }
-    #[cfg(feature = "local")]
-    {
-        let opts = offlinegloss_llama::engine::LoadOptions {
-            path: model.file_path(&ctx.paths),
-            model_id: model.id.clone(),
-            name: model.name.clone(),
-            n_ctx,
-            threads,
-            prompt_format: model.meta.prompt_format,
-        };
-        Ok(Box::new(offlinegloss_llama::engine::LlamaEngine::load(
-            opts, progress, cancel,
-        )?))
-    }
-    #[cfg(not(feature = "local"))]
-    Err(LlmError::ModelNeeded(
-        "this build of offlinegloss has no local model support (built without the `local` \
-         feature)"
-            .into(),
-    ))
 }
 
 /// Load progress on stderr: a bar on terminals, one line otherwise, nothing with --json.
@@ -256,8 +191,8 @@ struct LoadProgress {
 }
 
 impl LoadProgress {
-    fn new(ctx: &Ctx, id: &str) -> Self {
-        if ctx.out.json {
+    fn new(json: bool, id: &str) -> Self {
+        if json {
             return Self { bar: None };
         }
         if !std::io::stderr().is_terminal() {

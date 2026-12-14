@@ -176,6 +176,9 @@ fn ctrl_c_while_waiting_for_input_exits_at_once() {
     let mut child = e.spawn(&["translate", "-i", "--to", "en"]);
     write_stdin(&mut child, "Привет\n");
     read_until(&mut child, "Hi");
+    // "Hi" is printed while the request is still running (a Ctrl-C then only cancels it);
+    // give the session a moment to go back to waiting for input.
+    std::thread::sleep(Duration::from_millis(200));
     let t = Instant::now();
     common::interrupt(&child);
     let status = child.wait().unwrap();

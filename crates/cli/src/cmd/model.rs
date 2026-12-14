@@ -315,18 +315,18 @@ async fn show_catalog(ctx: &Ctx, refresh: bool) -> CliResult {
     if fetched.offline {
         eprintln!("Offline: showing the {} model catalog.", fetched.source);
     }
-    if star.is_none() {
-        if let Some(m) = catalog.smallest_general(class) {
-            eprintln!(
-                "note: no catalog model fits this machine's memory well; the smallest is {}",
-                m.id
-            );
-        }
+    if star.is_none()
+        && let Some(m) = catalog.smallest_general(class)
+    {
+        eprintln!(
+            "note: no catalog model fits this machine's memory well; the smallest is {}",
+            m.id
+        );
     }
-    if !rows.iter().any(|r| r.status == CatalogStatus::Installed) {
-        if let Some(id) = star {
-            eprintln!("Install the recommended model with: offlinegloss model install {id}");
-        }
+    if !rows.iter().any(|r| r.status == CatalogStatus::Installed)
+        && let Some(id) = star
+    {
+        eprintln!("Install the recommended model with: offlinegloss model install {id}");
     }
     Ok(exit::OK)
 }
@@ -334,18 +334,18 @@ async fn show_catalog(ctx: &Ctx, refresh: bool) -> CliResult {
 /// FR-006, FR-020: the slow-note and the catalog note before a download; `false` when the
 /// user declines on a terminal.
 fn before_download(ctx: &Ctx, item: &CatalogModel, yes: bool) -> bool {
-    if let Some(s) = item.speed_here(sysmem::machine_class()) {
-        if s.class == SpeedClass::Slow {
-            eprintln!(
-                "note: {} is slow on this machine (about {:.1} words per second; {} download).",
-                item.id,
-                s.words_per_s,
-                human_bytes(item.file_size)
-            );
-            let tty = std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
-            if tty && !yes && !ctx.out.json && !confirm("Continue?") {
-                return false;
-            }
+    if let Some(s) = item.speed_here(sysmem::machine_class())
+        && s.class == SpeedClass::Slow
+    {
+        eprintln!(
+            "note: {} is slow on this machine (about {:.1} words per second; {} download).",
+            item.id,
+            s.words_per_s,
+            human_bytes(item.file_size)
+        );
+        let tty = std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
+        if tty && !yes && !ctx.out.json && !confirm("Continue?") {
+            return false;
         }
     }
     if let Some(note) = &item.note {
@@ -617,25 +617,7 @@ fn use_for_lang(ctx: &Ctx, lang: Lang, id: Option<&str>) -> CliResult {
 
 /// A model's roles (contracts/cli.md `model list`): `explain`, `translate`, `lang:<l>`.
 fn roles(m: &InstalledModel, settings: &offlinegloss_core::settings::Settings) -> Vec<String> {
-    let mut r = Vec::new();
-    if settings.model.active.as_deref() == Some(m.id.as_str()) {
-        r.push("explain");
-    }
-    // With no translation model, the general model also translates (data-model.md §3).
-    let translates = match settings.translate.model.as_deref() {
-        Some(t) => t == m.id,
-        None => settings.model.active.as_deref() == Some(m.id.as_str()),
-    };
-    if translates {
-        r.push("translate");
-    }
-    let mut r: Vec<String> = r.into_iter().map(String::from).collect();
-    for (l, id) in &settings.model.by_language {
-        if *id == m.id {
-            r.push(format!("lang:{l}"));
-        }
-    }
-    r
+    registry::roles(m, settings)
 }
 
 /// ROLE column text: `explain+translate`, `zh`, …
@@ -827,10 +809,10 @@ fn info(ctx: &Ctx, id: &str) -> CliResult {
             ),
         ),
     ]);
-    if let ModelStatus::Broken(reason) = &status {
-        if installed.is_some() {
-            rows.push(("Problem", reason.clone()));
-        }
+    if let ModelStatus::Broken(reason) = &status
+        && installed.is_some()
+    {
+        rows.push(("Problem", reason.clone()));
     }
     let width = rows.iter().map(|(k, _)| k.len()).max().unwrap_or(0);
     for (k, v) in rows {

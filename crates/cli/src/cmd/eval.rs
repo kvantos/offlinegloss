@@ -76,7 +76,11 @@ pub fn run(ctx: &Ctx, args: &EvalArgs) -> CliResult {
         )));
     }
     let items = EvalSet::v1().items_for(kind, only, limit);
-    let engine = engine::load(ctx, &args.engine, &model, &interrupt.cancel)?;
+    let backend = engine::backend(ctx, &args.engine);
+    let mut view = engine::LoadView::new(ctx);
+    let engine = backend.load_engine(&model, &interrupt.cancel, &mut |ev| view.on_event(&ev));
+    view.finish();
+    let engine = engine?;
     let db = ctx.db()?;
     let dicts = dict_registry::open_enabled(&db, &ctx.paths, &[])?;
 

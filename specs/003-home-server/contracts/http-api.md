@@ -59,7 +59,7 @@ every server offers.
 `q` 1–200 characters; `limit` 1–50, default 10.
 
 ```json
-{ "query": "кни", "suggestions": ["книга", "книжка", "книжный"] }
+{ "prefix": "кни", "suggestions": ["книга", "книжка", "книжный"] }
 ```
 
 ## `POST /v1/translate`
@@ -93,7 +93,8 @@ event: done
 data: {"text":"我在读书。","from":"ru","to":"zh", "…": "…"}
 ```
 
-A `status` event (`{"state":"loading","model":"…"}`) precedes `meta` when the model loads.
+When the model must be loaded first, `status` events follow `meta`:
+`{"state":"loading","model":"…","progress":0.4}` and then `{"state":"loaded","model":"…"}`.
 
 ## `POST /v1/explain`
 
@@ -114,7 +115,7 @@ feature):
 ```
 
 `explanation` is either the structured object or `{"text": "…"}` (unstructured, 002).
-Streaming: `status`?, `meta`, `dictionary`, then `done` (research R4).
+Streaming: `dictionary`, `meta`, `status`… (when the model loads), then `done` (research R4).
 
 ## Errors
 

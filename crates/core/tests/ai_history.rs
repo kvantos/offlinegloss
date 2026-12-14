@@ -14,6 +14,7 @@ fn item<'a>(kind: AiKind, input: &'a str, result: &'a str) -> NewAiItem<'a> {
         result,
         model_id: "tiny",
         prompt_version: 1,
+        server: None,
     }
 }
 

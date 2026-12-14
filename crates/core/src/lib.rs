@@ -2,6 +2,8 @@
 //!
 //! This crate has no UI, HTTP or inference dependencies (constitution principle II).
 
+pub mod api;
+pub mod backend;
 pub mod cancel;
 pub mod dict;
 pub mod error;

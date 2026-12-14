@@ -49,7 +49,7 @@ pub struct BackendInfo {
 }
 
 pub enum StreamEvent {
-    Status { state: LoadState, model: String },             // loading
+    Status { state: LoadState, model: String, progress: Option<f32> },  // loading | loaded
     Meta { model: String, model_reason: String, notes: Vec<String>, detected_from: Option<Lang> },
     Dictionary { entries: Vec<EntryHit> },
     Delta { text: String },

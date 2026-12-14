@@ -1,11 +1,11 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/llama", "crates/remote", "crates/cli", "tools/dictbuild"]
+members = ["crates/core", "crates/llama", "crates/remote", "crates/server", "crates/cli", "tools/dictbuild"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.88"
 license = "MIT"
 repository = "https://github.com/kvantos/offlinegloss"
 
@@ -41,6 +41,14 @@ offlinegloss-remote = { path = "crates/remote" }
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "io-util", "signal", "time"] }
 
+# server (feature 003, research R1/R6/R8)
+offlinegloss-server = { path = "crates/server" }
+axum = "0.8"
+getrandom = "0.4"
+# MCP SDK, pinned after spike S1 (research R8); no chrono, no TLS.
+rmcp = { version = "=3.14.0", default-features = false, features = ["base64", "macros", "server", "transport-io", "transport-streamable-http-server"] }
+schemars = "1"
+
 # cli / tools
 clap = { version = "4", features = ["derive"] }
 anyhow = "1"
@@ -52,7 +60,6 @@ zstd = "0.14"
 assert_cmd = "2"
 insta = { version = "1", features = ["json"] }
 predicates = "3"
-axum = "0.8"
 tower-http = { version = "0.7", features = ["fs"] }
 
 [workspace.lints.rust]

@@ -21,7 +21,7 @@ follow — see
 
 ## Quick start
 
-Requires [Rust](https://rustup.rs) 1.85 or newer, [CMake](https://cmake.org) and a C++
+Requires [Rust](https://rustup.rs) 1.88 or newer, [CMake](https://cmake.org) and a C++
 compiler (Linux or macOS; they build llama.cpp). No system SQLite or OpenSSL.
 
 ```sh

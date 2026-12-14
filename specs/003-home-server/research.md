@@ -87,15 +87,21 @@ one shape serves CLI scripts, apps and MCP. Streaming by Server-Sent Events when
 
 | Event | Data | When |
 |---|---|---|
-| `status` | `{"state":"loading","model":…}` | before a model load |
-| `meta` | `{"model":…, "model_reason":…, "notes":[…], "detected_from":…}` | once, before text |
-| `dictionary` | `{"entries":[…]}` | explain, before the explanation |
+| `dictionary` | `{"entries":[…]}` | explain: first, before any model is chosen |
+| `meta` | `{"model":…, "model_reason":…, "notes":[…], "detected_from":…}` | once, when the model is chosen |
+| `status` | `{"state":"loading","model":…,"progress":0.4}`, then `{"state":"loaded",…}` | only when the model must be loaded |
 | `delta` | `{"text":…}` | translation pieces |
 | `done` | the full non-streaming response | last event on success |
 | `error` | `{"code":…, "message":…}` | last event on failure |
 
+Order: `dictionary` (explain), `meta`, `status`… (when a model loads), `delta`… (translate),
+then `done` or `error`. `meta` comes before `status` because the model is chosen before it is
+loaded, so a client can say which model is loading (implementation of T005; the CLI prints the
+notes, then the load progress, then the header). Servers may send only the first `loading`
+and the `loaded` status event instead of every progress step.
+
 Explanations are not streamed token by token (002 parses them as a whole); a streamed explain
-sends `status`/`meta`, `dictionary`, then `done`.
+sends `dictionary`, `meta`, `status`…, then `done`.
 
 **Rationale**: SSE is plain HTTP that browsers, curl and simple clients read; constitution IV
 makes non-streaming first-class. Reusing CLI JSON avoids a third format.
@@ -182,7 +188,31 @@ still use 2025-11-25; (b) Claude Code and GitHub Copilot (VS Code agent mode) li
 tools over stdio and over HTTP with a bearer token header; (c) the HTTP service mounts in our
 axum version behind a middleware; (d) host cancellation reaches the tool.
 
-**Fallback** if S1 fails: a hand-written JSON-RPC MCP server for stdio (initialize,
+**Spike S1 result (2026-12-14): GO** with `rmcp = "=3.14.0"`, `default-features = false`,
+features `base64`, `macros`, `server`, `transport-io`, `transport-streamable-http-server`
+(no chrono, no TLS, no OpenSSL in the tree). Checked with a scratch server (one dictionary-like
+tool and one slow tool) driven by a JSON-RPC script and curl:
+
+- (a) Revisions: it speaks 2024-11-05 … 2025-11-25 (with `initialize`; over HTTP with
+  `Mcp-Session-Id` sessions) and 2026-07-28 (stateless; needs the `MCP-Protocol-Version`,
+  `Mcp-Method`, `Mcp-Name` headers and the request `_meta` fields — answered with JSON-RPC
+  `-32602` when missing). Hosts on either revision work.
+- (b) stdio: `initialize`, `tools/list` (schemas from `schemars` with doc comments as field
+  descriptions), `tools/call` with `structuredContent` + text, exit on EOF. Missing arguments
+  give an `isError` result naming the field (`missing field \`q\``), as FR-023 asks.
+- (c) HTTP: `StreamableHttpService` mounts with `Router::route_service("/mcp", …)` in axum
+  0.8 behind a `from_fn` bearer middleware (401 without the token). Its own `Host` check is
+  loopback-only by default, so the server calls `disable_allowed_hosts()` and applies its own
+  rules (R6); `enforce_origin_validation()` answers 403 to any `Origin`, matching R6.
+- (d) Cancellation: `notifications/cancelled` over stdio cancels `RequestContext::ct` within
+  0.1 s; over HTTP, a client that disconnects cancels it too. The tool maps `ct` to a
+  `CancelFlag`.
+- Server name and version must be set in `get_info` (the default is `rmcp`).
+- `rmcp` needs Rust 1.88: the workspace MSRV moves from 1.85 to 1.88.
+- Not yet checked: real hosts (Claude Code, GitHub Copilot in VS Code). They are part of the
+  manual check T046; the protocol behavior they depend on is covered above.
+
+**Fallback** (not needed) if S1 had failed: a hand-written JSON-RPC MCP server for stdio (initialize,
 tools/list, tools/call, cancellation; about 300 lines) and HTTP MCP deferred to a follow-up.
 
 **Rationale**: one SDK maintained by the MCP project tracks spec revisions, which change fast;

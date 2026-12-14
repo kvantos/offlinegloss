@@ -69,6 +69,11 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX ai_history_created_at ON ai_history (created_at);
     ",
+    // 3: the server that produced an AI history item (specs/003-home-server data-model.md
+    // §2 ai_history.server); NULL for local items.
+    "
+    ALTER TABLE ai_history ADD COLUMN server TEXT;
+    ",
 ];
 
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
@@ -99,6 +104,17 @@ pub struct UserDb {
 
 impl UserDb {
     pub fn open(path: &Path) -> Result<Self> {
+        Self::open_upto(path, MIGRATIONS.len())
+    }
+
+    /// A database migrated only to `version`, as an older release left it (migration
+    /// tests).
+    #[cfg(feature = "test-util")]
+    pub fn open_at_version(path: &Path, version: usize) -> Result<Self> {
+        Self::open_upto(path, version.min(MIGRATIONS.len()))
+    }
+
+    fn open_upto(path: &Path, version: usize) -> Result<Self> {
         let conn = Connection::open(path)?;
         conn.busy_timeout(BUSY_TIMEOUT)?;
         // Switching to WAL does not go through the busy handler, so concurrent
@@ -106,7 +122,7 @@ impl UserDb {
         retry_busy(|| conn.pragma_update(None, "journal_mode", "WAL"))?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
         let mut db = Self { conn };
-        retry_busy(|| db.migrate_once())?;
+        retry_busy(|| db.migrate_once(version))?;
         Ok(db)
     }
 
@@ -120,7 +136,7 @@ impl UserDb {
             .query_row("SELECT version FROM schema_version", [], |r| r.get(0))?)
     }
 
-    fn migrate_once(&mut self) -> rusqlite::Result<()> {
+    fn migrate_once(&mut self, upto: usize) -> rusqlite::Result<()> {
         // IMMEDIATE takes the write lock up front so concurrent processes
         // cannot both apply the same migration.
         let tx = self
@@ -134,7 +150,7 @@ impl UserDb {
             tx.execute("INSERT INTO schema_version (version) VALUES (0)", [])?;
         }
         let current = current.unwrap_or(0) as usize;
-        for (i, sql) in MIGRATIONS.iter().enumerate().skip(current) {
+        for (i, sql) in MIGRATIONS.iter().enumerate().take(upto).skip(current) {
             tx.execute_batch(sql)?;
             tx.execute("UPDATE schema_version SET version = ?1", [i as u32 + 1])?;
         }

@@ -423,6 +423,80 @@ impl LlmEngine for ScriptedEngine {
     }
 }
 
+/// [`EngineLoader`](crate::backend::EngineLoader) for the scripted engine
+/// (specs/003-home-server T011): every load gets a fresh [`ScriptedEngine`] with the same
+/// script and the spec's model id and prompt format; loads and engines are recorded.
+#[derive(Clone, Default)]
+pub struct ScriptedLoader {
+    script: Script,
+    loads: std::sync::Arc<Mutex<Vec<String>>>,
+    engines: std::sync::Arc<Mutex<Vec<std::sync::Arc<ScriptedEngine>>>>,
+}
+
+impl ScriptedLoader {
+    pub fn new(script: Script) -> Self {
+        Self {
+            script,
+            ..Self::default()
+        }
+    }
+
+    /// Model ids loaded so far, in order.
+    pub fn loads(&self) -> Vec<String> {
+        self.loads.lock().unwrap().clone()
+    }
+
+    /// Every request sent to any engine this loader made, in order.
+    pub fn requests(&self) -> Vec<GenRequest> {
+        self.engines
+            .lock()
+            .unwrap()
+            .iter()
+            .flat_map(|e| e.requests())
+            .collect()
+    }
+}
+
+/// A shared scripted engine, so the loader can still see its requests.
+struct SharedEngine(std::sync::Arc<ScriptedEngine>);
+
+impl LlmEngine for SharedEngine {
+    fn model_info(&self) -> &ModelInfo {
+        self.0.model_info()
+    }
+
+    fn generate(
+        &self,
+        req: &GenRequest,
+        cancel: &CancelFlag,
+        on_text: &mut dyn FnMut(&str),
+    ) -> Result<GenOutcome, LlmError> {
+        self.0.generate(req, cancel, on_text)
+    }
+}
+
+impl crate::backend::EngineLoader for ScriptedLoader {
+    fn load(
+        &self,
+        spec: &crate::backend::LoadSpec,
+        progress: &mut dyn FnMut(f32),
+        cancel: &CancelFlag,
+    ) -> Result<Box<dyn LlmEngine>, LlmError> {
+        let e = ScriptedEngine::load(
+            self.script.clone(),
+            &spec.model_id,
+            spec.n_ctx,
+            progress,
+            cancel,
+        )?
+        .with_prompt_format(spec.prompt_format);
+        let e = std::sync::Arc::new(e);
+        self.loads.lock().unwrap().push(spec.model_id.clone());
+        self.engines.lock().unwrap().push(e.clone());
+        Ok(Box::new(SharedEngine(e)))
+    }
+}
+
 // ------------------------------------------------------------------ catalog fixtures
 
 use crate::lang::Lang;

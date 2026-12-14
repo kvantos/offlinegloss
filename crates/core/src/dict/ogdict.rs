@@ -447,12 +447,12 @@ impl Ogdict {
             .prefix_rows(prefix, kinds, limit * 4, false)?
             .into_iter()
         {
-            if let Some(hit) = hit.into_hit() {
-                if seen.insert(hit.entry_id) {
-                    out.push(hit);
-                    if out.len() == limit {
-                        break;
-                    }
+            if let Some(hit) = hit.into_hit()
+                && seen.insert(hit.entry_id)
+            {
+                out.push(hit);
+                if out.len() == limit {
+                    break;
                 }
             }
         }
@@ -468,12 +468,12 @@ impl Ogdict {
     ) -> Result<Vec<String>> {
         let mut out: Vec<String> = Vec::new();
         for row in self.prefix_rows(prefix, kinds, limit * 4, true)? {
-            if let PrefixRow::Headword(h) = row {
-                if !out.contains(&h) {
-                    out.push(h);
-                    if out.len() == limit {
-                        break;
-                    }
+            if let PrefixRow::Headword(h) = row
+                && !out.contains(&h)
+            {
+                out.push(h);
+                if out.len() == limit {
+                    break;
                 }
             }
         }
