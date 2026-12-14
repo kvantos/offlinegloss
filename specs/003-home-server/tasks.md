@@ -41,19 +41,19 @@ as client, P1), because the client needs the server; then US3 (MCP, P2), US4 (Ol
 
 ### Tests (write first)
 
-- [ ] T004 [P] Wire-type tests in `crates/core/tests/api.rs`: JSON round trip of every request/response type against the examples in `contracts/http-api.md`; unknown fields ignored on read; unknown error code reads as `internal`; `LlmError`/`CoreError` → `ErrorCode` mapping table of research R5 (data-model.md §3 ApiError.code, §3 Operation)
-- [ ] T005 [P] `LocalBackend` tests in `crates/core/tests/backend.rs` with `ScriptedEngine`: translate/explain results equal `service::translate`/`service::explain` for the same model; events in order `status` (on load) → `meta` → `delta`… / `dictionary`; model choice by roles and language rules with notes (007); reload only when the chosen model changes; idle unload; memory refusal maps to `memory`; cancel stops within one token (data-model.md §3 StreamEvent, §4 Loaded model)
+- [ ] T004 [P] Wire-type tests in `crates/core/tests/api.rs`: JSON round trip of every request/response type against the examples in `contracts/http-api.md`; unknown fields ignored on read; unknown error code reads as `internal`; `forbidden` and `payload_too_large` round-trip; `LlmError`/`CoreError` → `ErrorCode` mapping table of research R5 (data-model.md §3 ApiError.code, §3 Operation)
+- [ ] T005 [P] `LocalBackend` tests in `crates/core/tests/backend.rs` with `ScriptedEngine`: translate/explain results equal `service::translate`/`service::explain` for the same model; events in order `status` (on load) → `meta` → `delta`… / `dictionary`; model choice by roles and language rules with notes (007); reload only when the chosen model changes; `unload_if_idle` releases the model only after `model.idle_unload_secs`; memory refusal maps to `memory`; cancel stops within one token (data-model.md §3 StreamEvent, §4 Loaded model)
 - [ ] T006 [P] Settings tests in `crates/core/src/settings.rs`: defaults and validation of `server.listen`, `server.engine`, `server.ollama_url`, `server.ollama_model`, `server.ollama_translate_model`, `server.queue_wait_secs`, `remote.url`, `remote.token`; file mode 0600 on save once `remote.token` is set (Unix) (data-model.md §1)
 - [ ] T007 [P] Migration test in `crates/core/tests/userdata.rs`: a database at version 2 migrates to 3 with `ai_history.server` NULL for old rows; insert/read with a server value (data-model.md §2 ai_history.server)
 
 ### Implementation
 
 - [ ] T008 `core::api` in `crates/core/src/api.rs`: `API_VERSION`, `Operation`, `BackendInfo`, request types (`TranslateApiRequest`, `ExplainApiRequest`, `LookupParams`, `SuggestParams`), `TranslateResult`, `ExplainResult`, `ApiError`, `ErrorCode` and the mapping from `LlmError`/`CoreError` (data-model.md §3 ApiError.code, §3 Operation, §3 BackendInfo)
-- [ ] T009 `Backend` trait, `StreamEvent`, `EngineLoader` in `crates/core/src/backend.rs` (research R2; data-model.md §3 StreamEvent)
-- [ ] T010 `LocalBackend` in `crates/core/src/backend/local.rs`: move model choice, memory check, load, reload, idle unload and context selection from `crates/cli/src/engine.rs`; `info()` from the registry and dictionaries (data-model.md §4 Loaded model)
-- [ ] T011 [P] `EngineLoader` for llama.cpp in `crates/llama/src/lib.rs` and for `ScriptedEngine` in `crates/core/src/test_util/llm.rs` (honouring `OFFLINEGLOSS_TEST_ENGINE`)
-- [ ] T012 Switch `crates/cli/src/engine.rs`, `cmd/translate.rs`, `cmd/explain.rs` and `cmd/eval.rs` to `LocalBackend`; all existing CLI tests pass unchanged (behavior-preserving refactor)
-- [ ] T013 [P] Settings keys in `crates/core/src/settings.rs` and `config get|set` support in `crates/cli/src/cmd/config.rs`, incl. `config get remote.token` printing `(set)` unless `--reveal` (data-model.md §1; contracts/cli.md `config`)
+- [ ] T009 `Backend` trait (`info`, `translate`, `explain`, `unload_if_idle` with a no-op default), `StreamEvent`, `EngineLoader` in `crates/core/src/backend.rs` (research R2; data-model.md §3 StreamEvent)
+- [ ] T010 `LocalBackend` in `crates/core/src/backend/local.rs`: move model choice, memory check, load, reload, `unload_if_idle` and context selection from `crates/cli/src/engine.rs` (the idle timer stays with the caller: `translate -i` calls `unload_if_idle`); `info()` from the registry and dictionaries (data-model.md §4 Loaded model)
+- [ ] T011 [P] `EngineLoader` for llama.cpp in `crates/llama/src/lib.rs` and for `ScriptedEngine` in `crates/core/src/test_util/llm.rs` (honouring `OFFLINEGLOSS_TEST_ENGINE`); Ollama does not use `EngineLoader` (research R9)
+- [ ] T012 Switch `crates/cli/src/engine.rs`, `cmd/translate.rs`, `cmd/explain.rs` and `cmd/eval.rs` to `LocalBackend`; all existing CLI tests pass unchanged (behavior-preserving refactor; the only output change allowed is the new `notes` field in `translate --json` / `explain --json`, contracts/cli.md)
+- [ ] T013 [P] Settings keys in `crates/core/src/settings.rs` and `config get|set` support in `crates/cli/src/cmd/config.rs`, incl. `config get remote.token` printing `(set)` unless `--reveal` (data-model.md §1 `server.listen`, `server.engine`, `server.ollama_url`, `server.ollama_model`, `server.ollama_translate_model`, `server.queue_wait_secs`, `remote.url`, `remote.token`; contracts/cli.md `config`)
 - [ ] T014 [P] Migration 3 and the `server` field in `crates/core/src/userdata/db.rs` and `crates/core/src/userdata/ai_history.rs` (data-model.md §2 ai_history.server)
 
 **Checkpoint**: CLI behaves exactly as before on top of `LocalBackend`; full CI green.
@@ -69,9 +69,9 @@ explain; token; streaming; busy; cancellation; tested `docs/api.md`.
 
 ### Tests (write first)
 
-- [ ] T015 [P] [US2] Router tests in `crates/server/tests/routes.rs` (axum `oneshot`, scripted engine, fixture dictionaries): every endpoint's success shape; health without token; 401 for missing/wrong token on every other path; 400 `invalid_input` cases; 413 over 64 KiB; 404 unknown path; `model_needed` with no model (contracts/http-api.md)
+- [ ] T015 [P] [US2] Router tests in `crates/server/tests/routes.rs` (axum `oneshot`, scripted engine, fixture dictionaries): every endpoint's success shape; health without token; 401 for missing/wrong token on every other path; 401 (not 400 or 413) when the token is wrong and the body is also bad; 400 `invalid_input` cases incl. POST without `Content-Type: application/json`; 403 `forbidden` for any `Origin` header (with and without a token, also `/v1/health`) and, with `--no-auth`, for a `Host` other than `127.0.0.1`/`localhost`/`[::1]`; no CORS headers in any response; 413 over 256 KiB; 10,000 Cyrillic characters escaped as `\uXXXX` accepted; 404 unknown path; `not_found` for an unknown `model`; `model_needed` with no model (contracts/http-api.md; research R5, R6; FR-011a, FR-012)
 - [ ] T016 [P] [US2] SSE tests in `crates/server/tests/stream.rs`: event order and framing for translate and explain (`status`, `meta`, `delta`, `dictionary`, `done`, `error`); `Accept: text/event-stream` equals `"stream": true`; error as last event (research R4)
-- [ ] T017 [P] [US2] Worker tests in `crates/server/tests/worker.rs`: second generation waits, then `busy` with `Retry-After` after `server.queue_wait_secs`; lookups answered while a generation runs (< 0.5 s with a slow scripted engine, SC-004); client disconnect stops the generation within 1 s (20 of 20, SC-005); a queued request whose client left never starts (data-model.md §1 server.queue_wait_secs, §4 Generation worker)
+- [ ] T017 [P] [US2] Worker tests in `crates/server/tests/worker.rs`: second generation waits, then `busy` with `Retry-After` after `server.queue_wait_secs`; lookups answered while a generation runs (< 0.5 s with a slow scripted engine, SC-004); client disconnect stops the generation within 1 s (20 of 20, SC-005); a queued request whose client left never starts; the worker unloads the model after `model.idle_unload_secs` without jobs and the next request reloads it with a `status` event; graceful shutdown: SIGTERM during a stream ends it with an `error` event and `run()` returns within a few seconds (FR-009) (data-model.md §1 server.queue_wait_secs, §4 Generation worker)
 - [ ] T018 [P] [US2] Token tests in `crates/server/src/token.rs`: created with 43 chars and mode 0600, reused on restart, replaced by `new`; constant-time compare; `--no-auth` refused for non-loopback listen addresses (data-model.md §2 Server token, §1 server.listen; FR-011)
 - [ ] T019 [P] [US2] Privacy test in `crates/server/tests/privacy.rs`: a session with marker strings in text, word, context and results; the markers appear in no file under the data dir and not in the captured log (SC-007, FR-007)
 - [ ] T020 [P] [US2] `docs/api.md` example test in `crates/server/tests/api_doc.rs`: parse every `<!-- example: … -->` curl/json pair, run it against the router, compare keys/types and stable values; SSE examples by event order (research R12, SC-002)
@@ -80,11 +80,11 @@ explain; token; streaming; busy; cancellation; tested `docs/api.md`.
 ### Implementation
 
 - [ ] T022 [US2] Token file and compare in `crates/server/src/token.rs` (research R6; data-model.md §2 Server token)
-- [ ] T023 [US2] Generation worker in `crates/server/src/worker.rs`: thread owning `LocalBackend`, bounded job queue, one permit with queue wait, drop-guard cancellation (research R3; data-model.md §4 Generation worker)
+- [ ] T023 [US2] Generation worker in `crates/server/src/worker.rs`: thread owning a `Box<dyn Backend>`, bounded job queue, one permit with queue wait, drop-guard cancellation, job wait with timeout `model.idle_unload_secs` → `unload_if_idle`; public so `offlinegloss mcp` reuses it (research R3; data-model.md §4 Generation worker)
 - [ ] T024 [US2] SSE response with drop guard in `crates/server/src/sse.rs` (research R4)
-- [ ] T025 [US2] Router in `crates/server/src/routes.rs`: `/v1/health`, `/v1/info`, `/v1/dict/lookup`, `/v1/dict/suggest` (blocking pool, read-only connection), `/v1/translate`, `/v1/explain`; auth middleware; 64 KiB body limit; error responses (contracts/http-api.md; research R5)
+- [ ] T025 [US2] Router in `crates/server/src/routes.rs`: `/v1/health`, `/v1/info`, `/v1/dict/lookup`, `/v1/dict/suggest` (blocking pool, read-only connection), `/v1/translate`, `/v1/explain`; auth middleware; browser-protection middleware (`Origin`, `Host` with `--no-auth`, JSON content type; no CORS); 256 KiB body limit; error responses (contracts/http-api.md; research R5, R6; FR-011a)
 - [ ] T026 [US2] `ServerConfig` and `run()` in `crates/server/src/lib.rs`: listen addresses, graceful shutdown on Ctrl-C/SIGTERM (FR-009), request log line without text (research R14) (data-model.md §1 server.listen, server.queue_wait_secs)
-- [ ] T027 [US2] `offlinegloss serve` in `crates/cli/src/cmd/serve.rs` and `main.rs`: flags, startup output, errors (port in use, `--no-auth`) per contracts/cli.md `serve`
+- [ ] T027 [US2] `offlinegloss serve` in `crates/cli/src/cmd/serve.rs` and `main.rs`: flags, startup output (addresses as given; for `0.0.0.0` the hint to use the machine's network address, research R7), errors (port in use, `--no-auth`) per contracts/cli.md `serve`
 - [ ] T028 [P] [US2] `offlinegloss server token [--new]` in `crates/cli/src/cmd/server.rs` (contracts/cli.md)
 - [ ] T029 [US2] Write `docs/api.md` from contracts/http-api.md with runnable curl examples in the tested format (research R12)
 - [ ] T030 [US2] Manual check quickstart.md §3 with a real model on this laptop; note results in `specs/003-home-server/quickstart.md`
@@ -101,16 +101,16 @@ explain; token; streaming; busy; cancellation; tested `docs/api.md`.
 
 ### Tests (write first)
 
-- [ ] T031 [P] [US1] Contract test in `crates/remote/tests/contract.rs`: `RemoteBackend` against the in-process server on `127.0.0.1:0` gives the same results and events as `LocalBackend` for the same scripted engine; error codes map back; unreachable within 3 s; cancel closes the stream and the server stops (FR-029; constitution V)
-- [ ] T032 [P] [US1] CLI tests in `crates/cli/tests/server_client.rs` against a spawned `offlinegloss serve` (dev-fixtures): `translate`/`explain` with `remote.*` and with `--server/--token`; header `@ host:port`; `--json` `server`; notes from the server; `--local`; wrong token exit 2 with hint; server stopped → exit 6 within 5 s and local dictionary entries for `explain` (SC-006); `busy` exit 6; `--force-load` with `--server` exit 2; plain-http warning for a non-loopback host; Ctrl-C exit 130 and the server log shows the request ended (contracts/cli.md `translate` / `explain` with a server)
+- [ ] T031 [P] [US1] Contract test in `crates/remote/tests/contract.rs`: `RemoteBackend` against the in-process server on `127.0.0.1:0` gives the same results and events as `LocalBackend` for the same scripted engine; error codes map back; unreachable within 3 s; cancel closes the stream and the server stops; an operation the server lacks (404 on its path) gives the "does not offer … update OfflineGloss on the server" error with the server version (FR-029; constitution V; research R10)
+- [ ] T032 [P] [US1] CLI tests in `crates/cli/tests/server_client.rs` against a spawned `offlinegloss serve` (dev-fixtures): `translate`/`explain` with `remote.*` and with `--server/--token`; header `@ host:port`; `--json` `server`; notes from the server; `--local`; wrong token exit 2 with hint; server stopped → exit 6 within 5 s and local dictionary entries for `explain` (SC-006); `busy` exit 6; `--force-load` with `--server` exit 2; with `remote.url` pointing at a stopped server `lookup` and `suggest` still answer from local dictionaries (FR-025); `--json` has `notes`; plain-http warning for a non-loopback host; Ctrl-C exit 130 and the server log shows the request ended (contracts/cli.md `translate` / `explain` with a server)
 - [ ] T033 [P] [US1] `server check` tests in `crates/cli/tests/server_client.rs`: reachable/accepted output, unreachable exit 3, wrong token exit 2, `--json` shape (contracts/cli.md `server check`)
 - [ ] T034 [P] [US1] History tests in `crates/cli/tests/history.rs`: items made through a server show `via host:port` and JSON `server`; the server's data dir has no history rows (data-model.md §2 ai_history.server; FR-027)
 
 ### Implementation
 
-- [ ] T035 [US1] `RemoteBackend` and SSE reader in `crates/remote/src/backend.rs`: reqwest with rustls, 3 s connect timeout, events → `StreamEvent`, `ApiError` → `LlmError`, cancel by dropping the response (research R10)
+- [ ] T035 [US1] `RemoteBackend` and SSE reader in `crates/remote/src/backend.rs`: reqwest with rustls, 3 s connect timeout, events → `StreamEvent`, `ApiError` → `LlmError`, cancel by dropping the response; on 404 for an operation's path read `/v1/health` and report the missing operation with the server version (research R10)
 - [ ] T036 [US1] Backend selection in `crates/cli/src/engine.rs`: `--local` > `--server`/`--token` > `remote.*` > local; refuse local-only flags with a server; plain-http warning (data-model.md §1 remote.url, remote.token)
-- [ ] T037 [US1] `translate` (incl. `-i`) and `explain` through the selected backend in `crates/cli/src/cmd/translate.rs` and `cmd/explain.rs`: header and JSON `server`, unreachable/busy messages, dictionary-only fallback for `explain` (FR-024, FR-028)
+- [ ] T037 [US1] `translate` (incl. `-i`) and `explain` through the selected backend in `crates/cli/src/cmd/translate.rs` and `cmd/explain.rs`: header and JSON `server` and `notes`, unreachable/busy/older-server messages, exit codes per research R5, dictionary-only fallback for `explain` (FR-024, FR-028)
 - [ ] T038 [US1] History `via` in `crates/cli/src/cmd/history.rs` and recording `server` on save (data-model.md §2 ai_history.server)
 - [ ] T039 [US1] `offlinegloss server check` in `crates/cli/src/cmd/server.rs` (contracts/cli.md)
 - [ ] T040 [US1] Manual check quickstart.md §2 on two machines (or the laptop plus a second user account on another port), incl. SC-003 timing; note results in `specs/003-home-server/quickstart.md`
@@ -127,12 +127,12 @@ explain; token; streaming; busy; cancellation; tested `docs/api.md`.
 
 ### Tests (write first)
 
-- [ ] T041 [P] [US3] Stdio MCP tests in `crates/cli/tests/mcp.rs`: spawn `offlinegloss mcp`, JSON-RPC initialize, `tools/list` names/descriptions/schemas, `tools/call` for each tool equals the HTTP API result; bad arguments → `isError` result naming the argument; no model → `model_needed` result while `lookup` works; with `remote.url` set, translate runs on the server; cancellation stops generation (contracts/mcp-tools.md)
-- [ ] T042 [P] [US3] HTTP MCP tests in `crates/server/tests/mcp_http.rs`: `/mcp` requires the token; same tools and results as stdio (FR-022)
+- [ ] T041 [P] [US3] Stdio MCP tests in `crates/cli/tests/mcp.rs`: spawn `offlinegloss mcp`, JSON-RPC initialize, `tools/list` names/descriptions/schemas, `tools/call` for each tool equals the HTTP API result; bad arguments → `isError` result naming the argument; no model → `model_needed` result while `lookup` works; with `remote.url` set, translate runs on the server; two translate calls sent at once run one after the other (or the second gets a `busy` error result), never in parallel; cancellation stops generation (contracts/mcp-tools.md; research R3)
+- [ ] T042 [P] [US3] HTTP MCP tests in `crates/server/tests/mcp_http.rs`: `/mcp` requires the token; a request with an `Origin` header gets 403; same tools and results as stdio (FR-022, FR-011a)
 
 ### Implementation
 
-- [ ] T043 [US3] MCP tools in `crates/server/src/mcp.rs` on a `Backend` plus dictionary access: lookup, suggest, translate, explain, info; structured content + text rendering; error results; progress and cancellation (contracts/mcp-tools.md; research R8)
+- [ ] T043 [US3] MCP tools in `crates/server/src/mcp.rs` on the generation worker (T023, for a local backend) or a `RemoteBackend`, plus dictionary access: lookup, suggest, translate, explain, info; structured content + text rendering; error results; progress and cancellation (contracts/mcp-tools.md; research R8)
 - [ ] T044 [US3] Stdio transport and `offlinegloss mcp [--local] [--server] [--token]` in `crates/cli/src/cmd/mcp.rs` (logs to stderr only; exit 0 on EOF)
 - [ ] T045 [US3] Mount the streamable HTTP MCP service at `/mcp` behind the auth middleware in `crates/server/src/routes.rs`
 - [ ] T046 [US3] Manual check quickstart.md §4 with Claude Code and GitHub Copilot (stdio and HTTP); note results (SC-008)
@@ -147,12 +147,12 @@ explain; token; streaming; busy; cancellation; tested `docs/api.md`.
 
 ### Tests (write first)
 
-- [ ] T047 [P] [US4] Fake Ollama in `crates/server/tests/common/fake_ollama.rs` (axum app streaming scripted `/api/chat` NDJSON, recording requests) and the contract suite of T031 run a second time against a server using it (SC-009)
-- [ ] T048 [P] [US4] Ollama engine tests in `crates/server/tests/ollama.rs`: request has `stream`, `think: false`, options, `format` = the explanation JSON schema for explain, `keep_alive`; Ollama down → `engine_unavailable`, unknown model → `engine_unavailable` naming it, out-of-memory message → `memory`; cancel closes the request; info shows `ollama` and the model(s) (data-model.md §1 server.ollama_url, server.ollama_model, server.ollama_translate_model)
+- [ ] T047 [P] [US4] Fake Ollama in `crates/server/tests/common/fake_ollama.rs` (axum app streaming scripted `/api/chat` NDJSON, recording requests) and the contract suite of T031 run a second time against a server using `OllamaBackend` with it (SC-009)
+- [ ] T048 [P] [US4] Ollama engine tests in `crates/server/tests/ollama.rs`: request has `stream`, `think: false`, options, `format` = the explanation JSON schema for explain, `keep_alive`; Ollama down → `engine_unavailable`, unknown model → `engine_unavailable` naming it, out-of-memory message → `memory`; cancel closes the request; translate uses `ollama_translate_model` (else `ollama_model`), explain `ollama_model`; a request `model` naming neither → `not_found`; `model_reason` is `ollama`; info shows `ollama` and the model(s) with roles (data-model.md §1 server.ollama_url, server.ollama_model, server.ollama_translate_model)
 
 ### Implementation
 
-- [ ] T049 [US4] `OllamaEngine` and its `EngineLoader` in `crates/server/src/ollama.rs` (research R9)
+- [ ] T049 [US4] `OllamaBackend` (implements `Backend`: model per operation, notes, info) and `OllamaEngine` (implements `LlmEngine`, `/api/chat`) in `crates/server/src/ollama.rs` (research R9; data-model.md §1 `server.ollama_url`, `server.ollama_model`, `server.ollama_translate_model`)
 - [ ] T050 [US4] Engine selection in `crates/server/src/lib.rs` and `serve` flags `--engine`, `--ollama-url`, `--ollama-model`, `--ollama-translate-model` in `crates/cli/src/cmd/serve.rs`; `--engine ollama` without a model → exit 2 (data-model.md §1 server.engine)
 - [ ] T051 [US4] Manual check quickstart.md §5 with a real Ollama; note results
 
@@ -162,7 +162,7 @@ explain; token; streaming; busy; cancellation; tested `docs/api.md`.
 
 - [ ] T052 [P] `docs/server.md`: running the server, home network, Caddy and Tailscale for remote access, a systemd user unit, MCP host setup (Claude Code, Copilot), token handling (FR-013)
 - [ ] T053 [P] `docs/cli.md`: `serve`, `server check|token`, `mcp`, `--server/--token/--local`, history `via`, new config keys; README: home server and MCP section
-- [ ] T054 [P] CI: add `crates/server` to the existing jobs; LLM smoke workflow (`.github/workflows/llm-smoke.yml`) gains a step that runs `serve` with the imported model and one `translate` through `--server`
+- [ ] T054 [P] CI: add `crates/server` to the existing jobs; the `--no-default-features` job also runs the MCP stdio `lookup` test (FR-030); LLM smoke workflow (`.github/workflows/llm-smoke.yml`) gains a step that runs `serve` with the imported model and one `translate` through `--server`
 - [ ] T055 Run all of quickstart.md end to end and note results; `docs/roadmap.md`: mark 003 implemented
 
 ---

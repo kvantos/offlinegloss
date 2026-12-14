@@ -22,7 +22,7 @@ needs `server.ollama_model` at `serve` time (usage error otherwise); `remote.url
 Model settings (`model.*`, `translate.model`, `model.by_language`) apply to the server's
 own engine unchanged (FR-003).
 
-**ServerSettings.listen** constraint: `--no-auth` only when every address is loopback (FR-011).
+**`server.listen`** constraint: `--no-auth` only when every address is loopback (FR-011).
 
 ## 2. Stored data
 
@@ -38,6 +38,7 @@ own engine unchanged (FR-003).
 pub const API_VERSION: u32 = 1;
 
 pub enum Operation { Lookup, Suggest, Translate, Explain }        // + WriteCheck (008) …
+// info and health are always offered and not listed in `operations`.
 
 pub struct BackendInfo {
     pub engine: EngineInfo,              // { kind: "local" | "ollama", url?: String }
@@ -61,23 +62,26 @@ pub struct ExplainResult   { /* = CLI explain --json: word, context, lang, from,
                                  explanation */ }
 
 pub struct ApiError { pub code: ErrorCode, pub message: String, pub retry_after: Option<u32> }
-pub enum ErrorCode { InvalidInput, Unauthorized, NotFound, PayloadTooLarge, ModelNeeded,
-                     EngineUnavailable, Memory, Busy, Cancelled, Internal }
+pub enum ErrorCode { InvalidInput, Unauthorized, Forbidden, NotFound, PayloadTooLarge,
+                     ModelNeeded, EngineUnavailable, Memory, Busy, Cancelled, Internal }
 ```
 
 `ErrorCode` serializes snake_case; unknown codes from a newer server deserialize to `Internal`
 on the client (additive rule). All response structs ignore unknown fields on the client side
 (FR-014). `LlmError`/`CoreError` map to `ErrorCode` in one function in core.
 
-`Backend` trait: see research R2. Implementations: `LocalBackend` (core), `RemoteBackend`
-(remote). `EngineLoader` (core trait): `load(&InstalledModel, n_ctx, progress, cancel) ->
-Box<dyn LlmEngine>`; implemented by `crates/llama`, the Ollama engine (server) and
-`ScriptedEngine` (test-util).
+`Backend` trait: see research R2 (`info`, `translate`, `explain`, `unload_if_idle`).
+Implementations: `LocalBackend` (core), `OllamaBackend` (server, R9), `RemoteBackend` (remote).
+`EngineLoader` (core trait, used by `LocalBackend` only): `load(&InstalledModel, n_ctx,
+progress, cancel) -> Box<dyn LlmEngine>`; implemented by `crates/llama` and `ScriptedEngine`
+(test-util). `OllamaEngine` implements `LlmEngine` and is owned by `OllamaBackend`.
 
 ## 4. Server state (in memory)
 
-- **Generation worker**: one thread owning `LocalBackend`; job queue (bounded, 16); one permit.
-  Job = request + `CancelFlag` + event sender + drop guard.
+- **Generation worker**: one thread owning the backend (`LocalBackend` or `OllamaBackend`); job
+  queue (bounded, 16); one permit. Job = request + `CancelFlag` + event sender + drop guard. The
+  worker waits for a job with a timeout of `model.idle_unload_secs` and calls
+  `unload_if_idle` when it ends. `offlinegloss mcp` (stdio) runs the same worker.
 - **Loaded model**: at most one; reloaded when a request's chosen model differs; unloaded after
   `model.idle_unload_secs` without a generation (002 behavior).
 - **Dictionaries**: opened once per lookup on a blocking thread from a read-only connection;

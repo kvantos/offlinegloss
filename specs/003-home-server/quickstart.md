@@ -49,7 +49,8 @@ offlinegloss explain книгами --context "Он пришёл домой с �
 
 Run every example in `docs/api.md` with curl against S (SC-002), including `"stream": true`
 and an `Accept: text/event-stream` request. Two parallel long translations: the second gets
-`busy` after 10 s with `Retry-After`.
+`busy` after 10 s with `Retry-After`. A request with `-H "Origin: http://example.com"` gets
+`403 forbidden`, with or without the token.
 
 ## 4. Story 3: MCP
 

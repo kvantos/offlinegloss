@@ -1,7 +1,7 @@
 # Contract: CLI changes (003)
 
 Exit codes as in 001/002 (0 ok, 1 not found, 2 usage, 3 network, 4 data, 6 model needed,
-7 memory, 130 cancelled).
+7 memory, 130 cancelled). Server error codes map to them as in research R5.
 
 ## `offlinegloss serve`
 
@@ -61,13 +61,17 @@ and without `--local`, both run on the server.
 
 - Header: `ru → zh · qwen3.5-4b-q4km (zh) @ 192.168.1.20:7737`; explanations
   `── AI explanation (gemma-4-e2b-q4km @ 192.168.1.20:7737) ──`.
-- `--json` gains `"server": "192.168.1.20:7737"`.
+- `--json` gains `"server": "192.168.1.20:7737"` (null for local) and, also locally, `"notes"`
+  (the 007 fallback notes, as in the API).
 - Notes from the server print as `note: …` on stderr, as for local requests.
 - `--model`, `--force-load` and `--threads` are sent along / ignored: `--model` is passed to the
   server; `--force-load` and `--threads` are local-only and refused with `--server` (exit 2).
 - Unreachable: `error: server http://…:7737 is unreachable; translating needs the server or a
   local model (use --local)` exit 6. `explain` prints the local dictionary entries first.
 - `busy` → exit 6 `error: the server is busy; try again in 5 seconds`.
+- An older server without the operation → exit 6 `error: the server at <url> (OfflineGloss
+  <version>) does not offer <operation>; update OfflineGloss on the server` (research R10).
+- With a server set, `lookup` and `suggest` still use the local dictionaries (FR-025).
 - Plain `http://` to a non-loopback host: once per run `warning: the connection to <host> is not
   encrypted; the token and your text can be read on the network (see docs/server.md)`.
 - `translate -i` keeps the server for the whole session; `:unload` is local-only and says so.

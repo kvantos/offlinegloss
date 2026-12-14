@@ -194,6 +194,9 @@ Story 1 and 2 checks; stop Ollama and check the errors.
 - The address uses `https://` (behind Caddy or Tailscale): the client accepts it; plain `http://`
   to a non-local address works but the client warns once that the token travels unencrypted.
 - `--no-auth` while listening on anything other than the local machine: refused at startup.
+- A web page open in a browser on the server machine (or on the home network) sends requests to
+  the server: refused, with or without a token, so that a page cannot use the server or read
+  its answers.
 - The server's token is changed while a client is configured with the old one: the client gets
   "wrong token" and the hint, not "unreachable".
 - The model is unloaded after idle time; the next request reloads it, and streaming clients
@@ -237,10 +240,13 @@ Story 1 and 2 checks; stop Ollama and check the errors.
 **Access**
 
 - **FR-010**: Every operation except health MUST require an access token. The server MUST
-  create a random token on first start, store it with its settings, and let the user show or
-  replace it with a CLI command.
+  create a random token on first start, store it on the server machine readable only by the
+  user, and let the user show or replace it with a CLI command.
 - **FR-011**: Turning access tokens off MUST be refused unless the server listens only on the
   local machine.
+- **FR-011a**: The server MUST refuse requests sent by web pages in a browser (requests that
+  name a web origin, or, without a token, that use a host name other than the local machine),
+  so that a web page cannot use the server or read its answers, also when tokens are off.
 - **FR-012**: Wrong or missing tokens MUST get an "unauthorized" error without revealing
   whether any other part of the request was valid.
 - **FR-013**: The server MUST NOT offer encryption itself; the documentation MUST describe
@@ -256,8 +262,8 @@ Story 1 and 2 checks; stop Ollama and check the errors.
   pieces followed by the full result; the single-response form MUST be complete on its own, so
   simple clients never need streaming.
 - **FR-016**: Errors MUST carry a stable code from a documented list (at least: unauthorized,
-  invalid input, not found, needs a model, engine unavailable, not enough memory, busy,
-  cancelled, internal) and a readable message; in a stream, an error MUST arrive as a final
+  invalid input, forbidden, not found, payload too large, needs a model, engine unavailable,
+  not enough memory, busy, cancelled, internal) and a readable message; in a stream, an error MUST arrive as a final
   error event.
 - **FR-017**: Fallback notes (007, e.g. a translation model that is missing) and the reason a
   model was chosen MUST reach the client in the response.
@@ -313,7 +319,8 @@ Story 1 and 2 checks; stop Ollama and check the errors.
 - **Client server settings**: server address and token used by the CLI and `offlinegloss mcp`.
 - **Operation**: one of lookup, suggest, translate, explain, info, health (later: writing check,
   phrase finding); has a request, a result, possible stream pieces and errors; the same set is
-  offered over HTTP and MCP.
+  offered over HTTP and MCP. Info and health are always present; the server's list of supported
+  operations names the others.
 - **Server info**: server and API version, engine, model(s) with roles and language rules,
   languages, dictionaries with licenses, supported operations.
 - **Error**: stable code, readable message, optional retry time.

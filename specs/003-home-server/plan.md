@@ -58,7 +58,7 @@ core stays free of HTTP and async crates.
 | I. Privacy & Offline First | text leaves the device only to the user-configured server (`remote.url`); the server keeps and logs no request text (FR-007, R14) and contacts nothing else except a user-configured Ollama; `offlinegloss mcp` works offline | PASS |
 | II. UI-Independent Core | wire types (`core::api`), the `Backend` trait and `LocalBackend` live in core with serde only — no axum, reqwest or tokio in core; prompts stay in core and the server and MCP reuse them; every capability is reachable from the CLI (`serve`, `mcp`, `server check`) | PASS |
 | III. Graceful Degradation | unreachable server → dictionary-only with a clear message (FR-024); lookups never wait for generation; lazy load, memory check and idle unload on the server as locally; all generation cancellable, including by client disconnect | PASS |
-| IV. Stable Server Contract | `/v1`, additive-only, stable error codes, non-streaming first-class, bearer token, `--no-auth` only on loopback, every endpoint in `docs/api.md` with examples executed by tests (R12) | PASS |
+| IV. Stable Server Contract | `/v1`, additive-only, stable error codes, non-streaming first-class, bearer token, `--no-auth` only on loopback and never for web pages (R6), every endpoint in `docs/api.md` with examples executed by tests (R12) | PASS |
 | V. Deterministic Testing | scripted engine and fake Ollama; shared contract test between server and `RemoteBackend` (R13); no model or network in CI | PASS |
 | VI. Simplicity | new crate `server` is the one the constitution lists; new protocol MCP and dependency `rmcp` justified below; no TLS, accounts, plugins or discovery | PASS (with Complexity Tracking) |
 
@@ -99,10 +99,10 @@ crates/remote/src/
 └── lib.rs
 crates/server/           # NEW crate offlinegloss-server
 ├── src/lib.rs           # router(), ServerConfig, run()
-├── src/routes.rs        # /v1/* handlers, auth middleware, body limit
+├── src/routes.rs        # /v1/* handlers, auth + browser-protection middleware, body limit
 ├── src/sse.rs           # event stream with drop-guard cancellation
 ├── src/worker.rs        # generation worker thread, permit, queue wait
-├── src/ollama.rs        # OllamaEngine (LlmEngine) + EngineLoader
+├── src/ollama.rs        # OllamaBackend (Backend) + OllamaEngine (LlmEngine)
 ├── src/mcp.rs           # MCP tools (rmcp): stdio + streamable HTTP service
 ├── src/token.rs         # token file, constant-time compare
 └── tests/               # router, contract, ollama (fake), mcp, api_doc, privacy

@@ -29,16 +29,22 @@ pub trait Backend: Send + Sync {
                  on_event: &mut dyn FnMut(StreamEvent)) -> Result<TranslateResult, LlmError>;
     fn explain(&self, req: &ExplainRequest, cancel: &CancelFlag,
                on_event: &mut dyn FnMut(StreamEvent)) -> Result<ExplainResult, LlmError>;
+    /// Release the model when it has been idle for `model.idle_unload_secs`; called by the
+    /// owner's loop (the core has no timer). Default: nothing to release.
+    fn unload_if_idle(&self, _now: Instant) {}
 }
 ```
 
 `LocalBackend` (core) holds what `cli/src/engine.rs` does today: model choice by roles and
 language rules (007), the memory check, lazy load through an `EngineLoader` (implemented by
-`crates/llama`, by the Ollama engine and by `ScriptedEngine`), one loaded model at a time with
-reload when the chosen model changes, idle unload, and the calls to `service::translate` /
-`service::explain`. `RemoteBackend` (remote) sends the same requests to a server. The CLI,
-the server's HTTP handlers and the MCP tools all call a `Backend`; dictionary lookup stays a
-direct core call (it never needs a backend).
+`crates/llama` and by `ScriptedEngine`), one loaded model at a time with reload when the chosen
+model changes, idle unload (`unload_if_idle`, driven by the caller: the interactive
+`translate -i` loop and the server's worker), and the calls to `service::translate` /
+`service::explain`. `OllamaBackend` (server, R9) implements `Backend` directly: Ollama models
+are names, not installed files, so model roles, language rules and the memory check do not
+apply. `RemoteBackend` (remote) sends the same requests to a server. The CLI, the server's HTTP
+handlers and the MCP tools all call a `Backend`; dictionary lookup stays a direct core call (it
+never needs a backend).
 
 **Rationale**: constitution II names a `Backend` trait in core and puts prompts in one place.
 Today model choice and loading live in the CLI; the server and `offlinegloss mcp` need exactly
@@ -47,18 +53,23 @@ the same behavior (FR-003, FR-023), so it moves to core once. Synchronous with c
 
 **Alternatives considered**: a remote `LlmEngine` that sends raw generation requests to the
 server (prompts would run on the client: breaks "black box" and FR-017 notes); an async trait
-(pulls tokio into core and the sync CLI).
+(pulls tokio into core and the sync CLI); Ollama through `LocalBackend` with a pluggable model
+chooser (makes the Phase 2 refactor carry Ollama cases it does not need; the registry,
+memory check and context selection would all need "not for Ollama" branches).
 
 ## R3. Async server over a synchronous engine
 
-**Decision**: the server owns one generation worker: an OS thread that owns the
-`LocalBackend`. Handlers send a job (request, `CancelFlag`, event sender) over a bounded tokio
+**Decision**: the server owns one generation worker: an OS thread that owns the backend
+(`LocalBackend` or `OllamaBackend`). The worker waits for the next job with a timeout of
+`model.idle_unload_secs` and calls `unload_if_idle` when the wait ends without a job. Handlers send a job (request, `CancelFlag`, event sender) over a bounded tokio
 channel and read events from a tokio mpsc. A permit (`tokio::sync::Semaphore` with 1 permit)
 is acquired with a timeout of `server.queue_wait_secs` (default 10 s); on timeout the handler
 answers `busy` with `Retry-After: 5`. Each job carries a drop guard: when the HTTP response or
 SSE stream is dropped (client gone), the guard sets the job's `CancelFlag`; a job whose flag is
 set before it starts is skipped. Dictionary lookup and suggest run on `spawn_blocking` with
-their own read-only database connection and never take the permit.
+their own read-only database connection and never take the permit. `offlinegloss mcp` (stdio)
+uses the same worker, so tool calls that an AI host sends at the same time are run one by one
+with the same queue wait and `busy` answer.
 
 **Rationale**: llama.cpp generation is CPU-bound and one model fits in memory at a time; one
 worker is the semaphore of architecture.md §4. Cancellation within one token already exists
@@ -99,10 +110,11 @@ natively).
 
 | Code | HTTP | Meaning |
 |---|---|---|
-| `invalid_input` | 400 | bad language, text too long, empty word, bad JSON |
+| `invalid_input` | 400 | bad language, text too long, empty word, bad JSON, POST without `Content-Type: application/json` |
 | `unauthorized` | 401 | missing or wrong token |
+| `forbidden` | 403 | request from a web page: an `Origin` header, or a non-local `Host` with `--no-auth` (R6) |
 | `not_found` | 404 | unknown path or unknown dictionary/model id in a request |
-| `payload_too_large` | 413 | body over 64 KiB |
+| `payload_too_large` | 413 | body over 256 KiB |
 | `model_needed` | 503 | no usable model (+ hint) |
 | `engine_unavailable` | 503 | Ollama unreachable or its model missing |
 | `memory` | 503 | the model does not fit in available memory now |
@@ -111,7 +123,12 @@ natively).
 | `internal` | 500 | anything else, message without request text |
 
 The CLI maps them to its exit codes (002): `model_needed`/`engine_unavailable` → 6, `memory` →
-7, `unauthorized`/`invalid_input` → 2, `busy`/unreachable → 6 with the retry hint.
+7, `unauthorized`/`forbidden`/`invalid_input`/`payload_too_large` → 2, `not_found` → 1,
+`busy`/unreachable → 6 with the retry hint, `internal` → 4.
+
+The body limit is 256 KiB, not 64 KiB: 10,000 characters (the text limit) can take 60 KB or
+more when a client escapes non-ASCII text as `\uXXXX` (Python's default), and the text limit,
+not the body limit, is the rule users meet (`invalid_input` with the character count).
 
 ## R6. Access token
 
@@ -122,8 +139,18 @@ command says so). Comparison in constant time (a 10-line function; no new crate)
 `Authorization: Bearer <token>` on everything except `GET /v1/health`. `serve --no-auth` is
 refused unless every listen address is loopback.
 
+**Browser protection**: a web page in a browser can send requests to `127.0.0.1` and, through
+DNS rebinding, even read the answers. Browsers always send an `Origin` header on such requests;
+native clients (CLI, GUI, Android, Blossom, curl) do not. So the server answers `403 forbidden`
+to every request that has an `Origin` header (also on `/mcp`, as the MCP 2026-07-28 revision
+requires), and with `--no-auth` also to every request whose `Host` is not `127.0.0.1`,
+`localhost` or `[::1]` (with any port). POST bodies must be `application/json` (a browser
+cannot send that without a preflight that the server does not answer). The server sends no
+CORS headers. An allowlist of web origins can be added later when a web client exists.
+
 **Rationale**: constitution IV; a file with 0600 keeps the secret out of `config.toml`, which
-users share or put in dotfile repositories.
+users share or put in dotfile repositories; the browser rules close the one gap a token
+does not cover (`--no-auth` on loopback) at the cost of one small middleware.
 
 **Alternatives considered**: token in `config.toml` (easy to leak); per-client tokens (accounts
 are out of scope).
@@ -132,7 +159,8 @@ are out of scope).
 
 **Decision**: default `127.0.0.1:7737`; `serve --listen <addr:port>` (repeatable) or setting
 `server.listen`. To serve the home network: `--listen 0.0.0.0:7737`. The address(es) are printed
-at startup with the LAN IPs when listening on `0.0.0.0`.
+at startup as given; for `0.0.0.0` the line adds "use this machine's network address from
+other devices" (listing the machine's LAN addresses would need another dependency).
 
 **Rationale**: spec FR-002 (local by default). 7737 is not assigned by IANA and not used by
 common local tools (Ollama 11434, llama-server 8080).
@@ -162,7 +190,12 @@ our tool surface is small, so a fallback stays cheap.
 
 ## R9. Ollama engine
 
-**Decision**: `OllamaEngine` implements `LlmEngine` with `POST /api/chat`: `stream: true`,
+**Decision**: `OllamaBackend` (in `crates/server`) implements `Backend` directly (R2): it uses
+`server.ollama_translate_model` (else `server.ollama_model`) for translate and
+`server.ollama_model` for explain; a request's `model` must name one of the two, else
+`not_found`; notes and `model_reason` (`"ollama"`) are filled as locally. It calls core's
+`service::translate` / `service::explain` with an `OllamaEngine`, which implements `LlmEngine`
+with `POST /api/chat`: `stream: true`,
 `think: false`, `options: {temperature, top_p, num_predict}`, `format: <JSON schema>` for
 explanations (002's schema; Ollama's structured outputs), `keep_alive` from
 `model.idle_unload_secs`. Prompts and parsing stay in core. Settings: `server.engine =
@@ -190,6 +223,11 @@ the token is sent unencrypted. Interactive `translate -i` keeps one connection p
 
 `config.toml` is written with mode 0600 on Unix once it holds `remote.token`.
 
+**Version differences**: when an endpoint answers `404 not_found` for its path (an older
+server), `RemoteBackend` reads `/v1/health` and reports `the server at <url> (OfflineGloss
+<version>) does not offer <operation>; update OfflineGloss on the server`. No extra request is
+made in the normal case.
+
 **Rationale**: constitution III requires dictionary-only fallback; `--local` covers the user who
 wants the local model instead.
 
@@ -214,8 +252,8 @@ listed as variable (timings, versions, token). SSE examples compare the event na
 ## R13. Tests without models or network
 
 **Decision**:
-- **Router tests**: axum `oneshot` for every endpoint, auth, size limit, SSE framing, busy,
-  disconnect cancellation (scripted slow engine).
+- **Router tests**: axum `oneshot` for every endpoint, auth, browser protection, size limit,
+  SSE framing, busy, disconnect cancellation, idle unload, shutdown (scripted slow engine).
 - **Contract test**: `RemoteBackend` against the server on `127.0.0.1:0` with `ScriptedEngine`;
   the same suite runs with the own-engine path and with the Ollama path against a fake Ollama
   (an axum app that streams scripted `/api/chat` NDJSON) (FR-029, SC-009).

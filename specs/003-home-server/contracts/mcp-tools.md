@@ -1,7 +1,7 @@
 # Contract: MCP tools
 
 Served by `offlinegloss mcp` (stdio) and by `offlinegloss serve` at `/mcp` (streamable HTTP,
-bearer token). Server name `offlinegloss`, version = the program version. Protocol revision(s):
+bearer token, browser protection as in [http-api.md](http-api.md)). Server name `offlinegloss`, version = the program version. Protocol revision(s):
 those of the pinned `rmcp` version, settled by spike S1 (research R8).
 
 Each tool returns `structuredContent` = the HTTP API response for the same request
@@ -26,6 +26,8 @@ are slow (seconds); they send progress notifications when the host gives a progr
 and stop when the host cancels the request.
 
 Backend: `offlinegloss mcp` uses the same backend choice as the CLI (local, or `remote.url`
-unless started with `--local`); `serve`'s `/mcp` uses the server's own backend.
+unless started with `--local`); `serve`'s `/mcp` uses the server's own backend. With a local
+backend, `offlinegloss mcp` runs generations one at a time through the same worker as the
+server (research R3): a second translate/explain call waits, then gets a `busy` error result.
 
 Later features add tools (`check_text` for 008, `find_phrases` for 009) without changing these.

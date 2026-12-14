@@ -1,8 +1,14 @@
 # Contract: HTTP API v1
 
 The basis for `docs/api.md` (which adds runnable curl examples, research R12). Base URL
-`http://127.0.0.1:7737` by default. All bodies are JSON (UTF-8). Every path except
-`GET /v1/health` needs `Authorization: Bearer <token>`. Request bodies are limited to 64 KiB.
+`http://127.0.0.1:7737` by default. All bodies are JSON (UTF-8); POST requests MUST send
+`Content-Type: application/json`. Every path except `GET /v1/health` needs
+`Authorization: Bearer <token>`. Request bodies are limited to 256 KiB (text limits: research
+R5 and the fields below).
+
+Requests from web pages are refused with `403 forbidden` (research R6): any request with an
+`Origin` header, and with `--no-auth` any request whose `Host` is not `127.0.0.1`, `localhost`
+or `[::1]`. The server sends no CORS headers.
 Within v1 only additive changes: clients MUST ignore unknown fields and unknown SSE events.
 
 ## `GET /v1/health` (no token)
@@ -33,11 +39,13 @@ Within v1 only additive changes: clients MUST ignore unknown fields and unknown 
 ```
 
 With Ollama: `"engine": {"kind": "ollama", "url": "http://127.0.0.1:11434"}` and `models` lists
-the configured Ollama model(s) with `"kind": "general"`.
+the configured Ollama model(s) with `"kind": "general"` and roles `explain` / `translate`
+(language rules do not apply, research R9). `operations` never lists `info` and `health`, which
+every server offers.
 
 ## `GET /v1/dict/lookup?q=<text>[&lang=zh|en|ru][&limit=N]`
 
-`limit` 1–50, default 10. Response = `offlinegloss lookup --json`:
+`q` 1–200 characters; `limit` 1–50, default 10. Response = `offlinegloss lookup --json`:
 
 ```json
 { "query": "книгами", "detected_lang": "ru",
@@ -47,6 +55,8 @@ the configured Ollama model(s) with `"kind": "general"`.
 ```
 
 ## `GET /v1/dict/suggest?q=<prefix>[&lang=…][&limit=N]`
+
+`q` 1–200 characters; `limit` 1–50, default 10.
 
 ```json
 { "query": "кни", "suggestions": ["книга", "книжка", "книжный"] }
@@ -58,8 +68,9 @@ the configured Ollama model(s) with `"kind": "general"`.
 { "text": "Я читаю книгу.", "to": "zh", "from": "ru", "model": null, "stream": false }
 ```
 
-`from` optional (detected); `model` optional (like `--model`; must be installed on the server).
-Response (= `translate --json`, plus `notes`):
+`text` 1–10,000 characters. `from` optional (detected); `model` optional (like `--model`; must
+be installed on the server, else `not_found`). Response (= `translate --json`, which gains
+`notes` in this feature):
 
 ```json
 { "text": "我在读书。", "from": "ru", "to": "zh", "detected": true,
@@ -91,8 +102,9 @@ A `status` event (`{"state":"loading","model":"…"}`) precedes `meta` when the 
   "from": null, "model": null, "stream": false }
 ```
 
-`lang` = language of the explanation (default the server's `explain.lang`). Response
-(= `explain --json`, plus `model_reason`, `notes`):
+`word` 1–100 characters, `context` up to 1,000. `lang` = language of the explanation (default
+the server's `explain.lang`). Response (= `explain --json`, which gains `notes` in this
+feature):
 
 ```json
 { "word": "книгами", "context": "Он пришёл домой с книгами.", "lang": "en", "from": "ru",
