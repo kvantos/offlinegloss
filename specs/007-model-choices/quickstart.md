@@ -146,3 +146,12 @@ covered by the CLI tests.
 
 A 002 binary with `model.catalog_url` at the published `models.json` still runs
 `model catalog --refresh` without errors after the 007 catalogs are published (research R9).
+
+**Outcome (T064, 2026-12-14, before publishing):** a release build of `main` (002,
+d96eb8b) with `model.catalog_url` at a local copy of the generated `models.json` ran
+`model catalog --refresh` and exited 0. It listed the four general models and left out
+MADLAD-400 (format 1 has general models only). The 007 binary read `models-v2.json` from the
+same server. To repeat this against the published files after T065.
+
+**End-to-end run (T064):** §1 passes (fmt, clippy, all tests, the build without local AI,
+the Android check). §2–§4 were run on the 16 GB laptop on 2026-12-14 (outcomes above).

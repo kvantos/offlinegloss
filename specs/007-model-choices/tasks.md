@@ -187,12 +187,12 @@ puts runs side by side.
 
 ## Phase 7: Polish & Cross-Cutting Concerns
 
-- [ ] T061 [P] Update `docs/cli.md`: catalog columns, tiers, notes, `model use --for/--lang`, `model list` roles, translate/explain model choice and fallback, interactive switching, `eval compare`, `config` keys `translate.model` and `model.by_language`
-- [ ] T062 [P] Update `README.md`: model choices (16 GB tier, translation model, per-language rules with the Chinese → Qwen example), MADLAD-400 attribution and license in the model licenses section
-- [ ] T063 [P] Update `.github/workflows/llm-smoke.yml`: structure checks also for `<stem>.summary.json`; jq checks for the new `model catalog --json` fields
-- [ ] T064 Run all of `specs/007-model-choices/quickstart.md` end to end on the 16 GB laptop and note results
+- [X] T061 [P] Update `docs/cli.md`: catalog columns, tiers, notes, `model use --for/--lang`, `model list` roles, translate/explain model choice and fallback, interactive switching, `eval compare`, `config` keys `translate.model` and `model.by_language`
+- [X] T062 [P] Update `README.md`: model choices (16 GB tier, translation model, per-language rules with the Chinese → Qwen example), MADLAD-400 attribution and license in the model licenses section
+- [X] T063 [P] Update `.github/workflows/llm-smoke.yml`: structure checks also for `<stem>.summary.json`; jq checks for the new `model catalog --json` fields
+- [X] T064 Run all of `specs/007-model-choices/quickstart.md` end to end on the 16 GB laptop and note results
 - [ ] T065 Before release: publish `models-v2.json` and the regenerated `models.json` to the `models-latest` release (ask the maintainer first; outward-facing); check that a 002 binary's `model catalog --refresh` still works against the published `models.json` (research R9)
-- [ ] T066 Mark 007 "Done" in `docs/roadmap.md`; note that Apple Silicon speed figures are estimates to be measured after the first release (research R4)
+- [X] T066 Mark 007 "Done" in `docs/roadmap.md`; note that Apple Silicon speed figures are estimates to be measured after the first release (research R4)
 
 ---
 

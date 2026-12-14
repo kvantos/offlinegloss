@@ -51,6 +51,21 @@ jobs:
       - run: cmake --version
       - name: Build CLI (local inference)
         run: cargo build --release --locked -p offlinegloss-cli
+      - name: Check model catalog JSON
+        shell: bash
+        run: |
+          set -euo pipefail
+          target/release/offlinegloss model catalog --json > smoke-catalog.json
+          jq -e '.machine_class | IN("cpu", "apple")' smoke-catalog.json > /dev/null
+          jq -e '[.models[] | select(.recommended)] | length == 1' smoke-catalog.json > /dev/null
+          jq -e '.models | all(
+                   (.kind | IN("general", "translation"))
+                   and (.prompt_format | IN("chat", "lang_tag"))
+                   and (.tier | IN("8GB", "16GB", ">16GB"))
+                   and (.suitable | type == "boolean")
+                   and (.speed.class | IN("fast", "usable", "slow")))' smoke-catalog.json > /dev/null
+          jq -e '[.models[] | select(.kind == "translation")] | all(.prompt_format == "lang_tag")' smoke-catalog.json > /dev/null
+          echo "OK: $(jq '.models | length' smoke-catalog.json) catalog models"
       - name: Download model
         shell: bash
         run: |
@@ -84,6 +99,13 @@ jobs:
           [ -z "$bad" ] || { echo "items without output: $bad"; exit 1; }
           jq -e -s 'map(select(.kind == "explain")) | all(.explanation != null)' "${lines[0]}" > /dev/null
           grep -qF "| Eval set | v1 |" "${reports[0]}" || { echo "report header missing"; exit 1; }
+          grep -qF "| Kind | general |" "${reports[0]}" || { echo "report kind missing"; exit 1; }
+          summaries=(smoke/eval/*.summary.json)
+          [ ${#summaries[@]} -eq 1 ] || { echo "expected one summary"; exit 1; }
+          jq -e '.format == 1 and .complete and .header.kind == "general"
+                 and .explanations_supported and (.directions | length == 6)
+                 and ([.directions[].items] | add) + ([.words[].items] | add // 0) == ($ENV.EXPECTED | tonumber)' \
+            "${summaries[0]}" > /dev/null || { echo "summary does not match the run"; cat "${summaries[0]}"; exit 1; }
           echo "OK: $count items"
       - uses: actions/upload-artifact@v4
         if: always()

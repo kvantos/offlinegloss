@@ -339,7 +339,7 @@ impl CatalogModel {
         Some(SpeedHere {
             class: SpeedClass::of(tokens_per_s),
             tokens_per_s,
-            words_per_s: tokens_per_s * WORDS_PER_TOKEN,
+            words_per_s: (tokens_per_s * WORDS_PER_TOKEN * 10.0).round() / 10.0,
             estimated,
         })
     }
