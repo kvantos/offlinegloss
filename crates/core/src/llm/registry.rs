@@ -8,6 +8,8 @@ use serde::Serialize;
 
 use super::catalog::ModelCatalog;
 use super::gguf::{self, ModelMeta};
+use super::{LlmError, ModelKind};
+use crate::lang::Lang;
 use crate::paths::Paths;
 use crate::settings::Settings;
 use crate::userdata::db::{UserDb, now_rfc3339};
@@ -196,31 +198,372 @@ pub fn set_active(config_file: &Path, id: Option<&str>) -> Result<()> {
     s.save(config_file)
 }
 
-/// `model use`: the model must be installed and not broken.
+/// `model use`: the model must be installed and not broken. Same as [`use_model_for`]
+/// with the model's default role.
 pub fn use_model(
     db: &UserDb,
     paths: &Paths,
     config_file: &Path,
     id: &str,
 ) -> Result<InstalledModel> {
+    use_model_for(db, paths, config_file, id, None).map(|(m, _)| m)
+}
+
+/// Roles `model use --for` assigns (specs/007-model-choices contracts/cli.md `model use`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UseFor {
+    Translate,
+    Explain,
+    Both,
+}
+
+/// `model use [--for]` (data-model.md §3 config translate.model, config model.active):
+/// general models default to `both` (sets `model.active`, clears `translate.model`);
+/// translation-only models can only be the translation model. Returns the role applied.
+pub fn use_model_for(
+    db: &UserDb,
+    paths: &Paths,
+    config_file: &Path,
+    id: &str,
+    role: Option<UseFor>,
+) -> Result<(InstalledModel, UseFor)> {
     let m = get(db, id)?.ok_or_else(|| {
         CoreError::NotFound(format!(
             "model '{id}' is not installed (see `offlinegloss model list`)"
         ))
     })?;
+    let general = m.meta.kind.is_general();
+    let role = role.unwrap_or(if general {
+        UseFor::Both
+    } else {
+        UseFor::Translate
+    });
+    if !general && role != UseFor::Translate {
+        return Err(CoreError::InvalidInput(format!(
+            "{id} is a translation-only model; it cannot explain words"
+        )));
+    }
     if let ModelStatus::Broken(reason) = status(&m, paths, None) {
         return Err(CoreError::invalid(m.file_path(paths), reason));
     }
-    set_active(config_file, Some(id))?;
+    let mut s = Settings::load(config_file)?;
+    match role {
+        UseFor::Both => {
+            s.model.active = Some(id.to_owned());
+            s.translate.model = None;
+        }
+        UseFor::Explain => s.model.active = Some(id.to_owned()),
+        UseFor::Translate => s.translate.model = Some(id.to_owned()),
+    }
+    s.save(config_file)?;
+    Ok((m, role))
+}
+
+/// A newly installed or imported model takes its role if that role is free: the first
+/// general model becomes `model.active` (002), the first translation-only model
+/// `translate.model` (007). Returns (became active, became the translation model).
+pub fn assign_first_role(
+    db: &UserDb,
+    config_file: &Path,
+    m: &InstalledModel,
+) -> Result<(bool, bool)> {
+    let mut s = Settings::load(config_file)?;
+    if m.meta.kind.is_general() {
+        if active(db, &s)?.is_some() {
+            return Ok((false, false));
+        }
+        s.model.active = Some(m.id.clone());
+        s.save(config_file)?;
+        return Ok((true, false));
+    }
+    let taken = match s.translate.model.as_deref() {
+        Some(id) => get(db, id)?.is_some(),
+        None => false,
+    };
+    if taken {
+        return Ok((false, false));
+    }
+    s.translate.model = Some(m.id.clone());
+    s.save(config_file)?;
+    Ok((false, true))
+}
+
+/// Why a model was chosen for a request (data-model.md §3 `ModelChoice.reason`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChoiceReason {
+    /// `--model`.
+    Explicit,
+    /// Config `translate.model`.
+    Translate,
+    /// Config `model.active`.
+    Active,
+    /// A rule in config `model.by_language` (FR-017).
+    Lang(Lang),
+}
+
+impl ChoiceReason {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ChoiceReason::Explicit => "explicit",
+            ChoiceReason::Translate => "translate",
+            ChoiceReason::Active => "active",
+            ChoiceReason::Lang(Lang::Zh) => "lang:zh",
+            ChoiceReason::Lang(Lang::En) => "lang:en",
+            ChoiceReason::Lang(Lang::Ru) => "lang:ru",
+        }
+    }
+}
+
+/// The model for one request, why, and notes to show (fallbacks taken).
+#[derive(Debug, Clone)]
+pub struct ModelChoice {
+    pub model: InstalledModel,
+    pub reason: ChoiceReason,
+    pub notes: Vec<String>,
+}
+
+/// How to install a model, for "needs a model" messages.
+pub const INSTALL_HINT: &str =
+    "run `offlinegloss model catalog` and `offlinegloss model install <ID>`";
+
+fn not_installed(id: &str) -> CoreError {
+    CoreError::NotFound(format!(
+        "model '{id}' is not installed (see `offlinegloss model list`)"
+    ))
+}
+
+fn broken_error(m: &InstalledModel, paths: &Paths, reason: &str) -> CoreError {
+    CoreError::invalid_data(
+        m.file_path(paths),
+        format!(
+            "model '{}' is broken: {reason}; reinstall it or choose another one with \
+             `offlinegloss model use <ID>`",
+            m.id
+        ),
+    )
+}
+
+/// A `--model` choice: installed and not broken.
+fn explicit(db: &UserDb, paths: &Paths, id: &str) -> std::result::Result<InstalledModel, LlmError> {
+    let m = get(db, id)?.ok_or_else(|| not_installed(id))?;
+    if let ModelStatus::Broken(reason) = status(&m, paths, None) {
+        return Err(broken_error(&m, paths, &reason).into());
+    }
+    Ok(m)
+}
+
+/// The installed, usable model `id`, or why not (`not installed` / `broken`).
+fn usable(
+    db: &UserDb,
+    paths: &Paths,
+    id: &str,
+) -> Result<std::result::Result<InstalledModel, &'static str>> {
+    Ok(match get(db, id)? {
+        None => Err("not installed"),
+        Some(m) if matches!(status(&m, paths, None), ModelStatus::Broken(_)) => Err("broken"),
+        Some(m) => Ok(m),
+    })
+}
+
+/// The general model (`model.active`) as the last step of a resolution.
+fn active_choice(
+    db: &UserDb,
+    paths: &Paths,
+    settings: &Settings,
+    what: &str,
+) -> std::result::Result<InstalledModel, LlmError> {
+    let m = active(db, settings)?.ok_or_else(|| {
+        LlmError::ModelNeeded(format!("{what} needs a language model: {INSTALL_HINT}."))
+    })?;
+    if let ModelStatus::Broken(reason) = status(&m, paths, None) {
+        return Err(broken_error(&m, paths, &reason).into());
+    }
+    Ok(m)
+}
+
+/// Languages a catalog translation model lists; `None` (any) for imports and for models
+/// the catalog no longer lists.
+fn model_langs<'a>(m: &InstalledModel, catalog: &'a ModelCatalog) -> Option<&'a [Lang]> {
+    if m.origin != ModelOrigin::Catalog {
+        return None;
+    }
+    catalog.get(&m.id).map(|c| c.langs.as_slice())
+}
+
+/// The first of `from`, `to` that a translation model does not list.
+fn missing_lang(
+    m: &InstalledModel,
+    catalog: &ModelCatalog,
+    langs: [Option<Lang>; 2],
+) -> Option<Lang> {
+    if m.meta.kind.is_general() {
+        return None;
+    }
+    let listed = model_langs(m, catalog)?;
+    langs.into_iter().flatten().find(|l| !listed.contains(l))
+}
+
+/// The model for a translation (data-model.md §3): `--model` > rule for the source
+/// language > rule for the target language > `translate.model` > `model.active`. A step
+/// whose model is missing or broken, or a translation model that does not list a language
+/// of the request, is skipped with a note; a `--model` that does not list it is a usage
+/// error.
+pub fn choose_translate(
+    db: &UserDb,
+    paths: &Paths,
+    settings: &Settings,
+    catalog: &ModelCatalog,
+    explicit_id: Option<&str>,
+    from: Option<Lang>,
+    to: Option<Lang>,
+) -> std::result::Result<ModelChoice, LlmError> {
+    if let Some(id) = explicit_id {
+        let m = explicit(db, paths, id)?;
+        if let Some(l) = missing_lang(&m, catalog, [from, to]) {
+            return Err(CoreError::InvalidInput(format!("'{id}' does not translate {l}")).into());
+        }
+        return Ok(ModelChoice {
+            model: m,
+            reason: ChoiceReason::Explicit,
+            notes: Vec::new(),
+        });
+    }
+    let mut steps: Vec<(ChoiceReason, &str, String)> = Vec::new();
+    for lang in [from, to].into_iter().flatten() {
+        if let Some(id) = settings.model.by_language.get(&lang) {
+            if !steps.iter().any(|(r, ..)| *r == ChoiceReason::Lang(lang)) {
+                steps.push((ChoiceReason::Lang(lang), id, format!("model for {lang}")));
+            }
+        }
+    }
+    if let Some(id) = settings.translate.model.as_deref() {
+        steps.push((ChoiceReason::Translate, id, "translation model".into()));
+    }
+    let mut skipped = Vec::new();
+    let mut chosen = None;
+    for (reason, id, what) in steps {
+        match usable(db, paths, id)? {
+            Ok(m) => match missing_lang(&m, catalog, [from, to]) {
+                None => {
+                    chosen = Some((m, reason));
+                    break;
+                }
+                Some(l) => skipped.push(format!("'{id}' does not translate {l}")),
+            },
+            Err(st) => skipped.push(format!("{what} '{id}' is {st}")),
+        }
+    }
+    let (m, reason) = match chosen {
+        Some(c) => c,
+        None => (
+            active_choice(db, paths, settings, "Translation")?,
+            ChoiceReason::Active,
+        ),
+    };
+    let notes = skipped
+        .into_iter()
+        .map(|why| format!("{why}; using '{}'", m.id))
+        .collect();
+    Ok(ModelChoice {
+        model: m,
+        reason,
+        notes,
+    })
+}
+
+/// The message when only a translation-only model could explain (contracts/cli.md
+/// `explain`).
+pub const NEEDS_GENERAL_MODEL: &str = "AI explanation needs a general language model \
+     (translation-only models cannot explain words): run `offlinegloss model catalog`.";
+
+/// The model for an explanation (data-model.md §3): `--model` > rule for the word's
+/// language, if it names a usable general model > `model.active`; it must be a general
+/// model.
+pub fn choose_explain(
+    db: &UserDb,
+    paths: &Paths,
+    settings: &Settings,
+    explicit_id: Option<&str>,
+    word_lang: Option<Lang>,
+) -> std::result::Result<ModelChoice, LlmError> {
+    let mut notes = Vec::new();
+    let mut ruled = None;
+    if explicit_id.is_none() {
+        if let Some((lang, id)) =
+            word_lang.and_then(|l| settings.model.by_language.get(&l).map(|id| (l, id)))
+        {
+            match usable(db, paths, id)? {
+                Ok(m) if m.meta.kind.is_general() => ruled = Some((m, ChoiceReason::Lang(lang))),
+                Ok(_) => {}
+                Err(st) => notes.push(format!("model for {lang} '{id}' is {st}")),
+            }
+        }
+    }
+    let (m, reason) = match (explicit_id, ruled) {
+        (Some(id), _) => (explicit(db, paths, id)?, ChoiceReason::Explicit),
+        (None, Some(r)) => r,
+        (None, None) => match active(db, settings)? {
+            None if list(db)?.iter().any(|m| !m.meta.kind.is_general()) => {
+                return Err(LlmError::ModelNeeded(NEEDS_GENERAL_MODEL.into()));
+            }
+            _ => (
+                active_choice(db, paths, settings, "AI explanation")?,
+                ChoiceReason::Active,
+            ),
+        },
+    };
+    if m.meta.kind == ModelKind::Translation {
+        return Err(LlmError::ModelNeeded(NEEDS_GENERAL_MODEL.into()));
+    }
+    let notes = notes
+        .into_iter()
+        .map(|why| format!("{why}; using '{}'", m.id))
+        .collect();
+    Ok(ModelChoice {
+        model: m,
+        reason,
+        notes,
+    })
+}
+
+/// `model use --lang <lang> [<id> | --clear]` (FR-017): sets or removes the rule; the model
+/// must be installed and not broken. Returns the model of a new rule.
+pub fn set_language_rule(
+    db: &UserDb,
+    paths: &Paths,
+    config_file: &Path,
+    lang: Lang,
+    id: Option<&str>,
+) -> Result<Option<InstalledModel>> {
+    let mut s = Settings::load(config_file)?;
+    let m = match id {
+        Some(id) => {
+            let m = get(db, id)?.ok_or_else(|| not_installed(id))?;
+            if let ModelStatus::Broken(reason) = status(&m, paths, None) {
+                return Err(CoreError::invalid(m.file_path(paths), reason));
+            }
+            s.model.by_language.insert(lang, id.to_owned());
+            Some(m)
+        }
+        None => {
+            s.model.by_language.remove(&lang);
+            None
+        }
+    };
+    s.save(config_file)?;
     Ok(m)
 }
 
 /// Builds the registry row for a verified catalog download already in `models/`.
 pub fn catalog_row(
     item: &super::catalog::CatalogModel,
-    meta: ModelMeta,
+    mut meta: ModelMeta,
     file_size: u64,
 ) -> InstalledModel {
+    // The catalog decides what a catalog model is (data-model.md §4).
+    meta.kind = item.kind;
+    meta.prompt_format = item.prompt_format;
     InstalledModel {
         id: item.id.clone(),
         origin: ModelOrigin::Catalog,
@@ -332,20 +675,26 @@ pub fn import(
         installed_at: now_rfc3339(),
     };
     upsert(db, &row)?;
-    let settings = Settings::load(config_file)?;
-    let became_active = active(db, &settings)?.is_none();
-    if became_active {
-        set_active(config_file, Some(&id))?;
-    }
+    let (became_active, became_translation) = assign_first_role(db, config_file, &row)?;
     Ok(super::install::InstallOutcome {
         model: row,
         became_active,
+        became_translation,
     })
 }
 
+/// What `model remove` did.
+#[derive(Debug, Clone)]
+pub struct Removed {
+    pub model: InstalledModel,
+    /// Language rules that named the model and were removed (FR-017).
+    pub rules: Vec<Lang>,
+}
+
 /// `model remove`: deletes a catalog model's file (and partial downloads) but only
-/// unregisters an imported one; clears `model.active` if it named this model.
-pub fn remove(db: &UserDb, paths: &Paths, config_file: &Path, id: &str) -> Result<InstalledModel> {
+/// unregisters an imported one; clears `model.active`, `translate.model` and language rules
+/// that named this model.
+pub fn remove(db: &UserDb, paths: &Paths, config_file: &Path, id: &str) -> Result<Removed> {
     let m = get(db, id)?.ok_or_else(|| {
         CoreError::NotFound(format!(
             "model '{id}' is not installed (see `offlinegloss model list`)"
@@ -376,8 +725,29 @@ pub fn remove(db: &UserDb, paths: &Paths, config_file: &Path, id: &str) -> Resul
     }
     db.conn()
         .execute("DELETE FROM models WHERE id = ?1", params![id])?;
-    if Settings::load(config_file)?.model.active.as_deref() == Some(id) {
-        set_active(config_file, None)?;
+    let mut s = Settings::load(config_file)?;
+    let mut changed = false;
+    if s.model.active.as_deref() == Some(id) {
+        s.model.active = None;
+        changed = true;
     }
-    Ok(m)
+    if s.translate.model.as_deref() == Some(id) {
+        s.translate.model = None;
+        changed = true;
+    }
+    let rules: Vec<Lang> = s
+        .model
+        .by_language
+        .iter()
+        .filter(|(_, v)| v.as_str() == id)
+        .map(|(l, _)| *l)
+        .collect();
+    for l in &rules {
+        s.model.by_language.remove(l);
+        changed = true;
+    }
+    if changed {
+        s.save(config_file)?;
+    }
+    Ok(Removed { model: m, rules })
 }

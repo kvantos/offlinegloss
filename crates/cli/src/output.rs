@@ -29,6 +29,8 @@ pub enum CliError {
     Remote(RemoteError),
     Llm(LlmError),
     Usage(String),
+    /// Bad or missing data files, with a message of its own (exit 4).
+    Data(String),
 }
 
 impl From<LlmError> for CliError {
@@ -62,6 +64,7 @@ impl CliError {
             CliError::Remote(e) => e.code(),
             CliError::Llm(e) => e.code(),
             CliError::Usage(_) => "usage",
+            CliError::Data(_) => "data",
         }
     }
 
@@ -83,7 +86,7 @@ impl CliError {
             CliError::Core(e) => e.to_string(),
             CliError::Remote(e) => e.to_string(),
             CliError::Llm(e) => e.to_string(),
-            CliError::Usage(m) => m.clone(),
+            CliError::Usage(m) | CliError::Data(m) => m.clone(),
         }
     }
 }

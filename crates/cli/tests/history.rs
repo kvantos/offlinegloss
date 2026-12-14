@@ -390,3 +390,67 @@ mod ai {
         assert_eq!(ids(&e, "translate").len(), 2);
     }
 }
+
+/// 007 T009: `translate.model` and `model.by_language.<lang>` (contracts/cli.md `config`).
+#[test]
+fn config_model_roles() {
+    let t = TestData::new();
+    assert_eq!(
+        json(&t, &["config", "get", "translate.model"])["value"],
+        Value::Null
+    );
+    assert_eq!(
+        json(&t, &["config", "get", "model.by_language.zh"])["value"],
+        Value::Null
+    );
+    assert_eq!(
+        json(&t, &["config", "get", "model.catalog_url"])["value"],
+        "https://github.com/kvantos/offlinegloss/releases/download/models-latest/models-v2.json"
+    );
+
+    assert_eq!(
+        run(
+            &t,
+            &["config", "set", "translate.model", "madlad400-3b-q4km"]
+        )
+        .0,
+        0
+    );
+    assert_eq!(
+        run(
+            &t,
+            &["config", "set", "model.by_language.zh", "qwen3.5-4b-q4km"]
+        )
+        .0,
+        0
+    );
+    assert_eq!(
+        json(&t, &["config", "get", "translate.model"])["value"],
+        "madlad400-3b-q4km"
+    );
+    assert_eq!(
+        json(&t, &["config", "get", "model.by_language.zh"])["value"],
+        "qwen3.5-4b-q4km"
+    );
+    let file = std::fs::read_to_string(t.dir.path().join("config.toml")).unwrap();
+    assert!(file.contains("[model.by_language]"), "{file}");
+
+    let (code, _, err) = run(&t, &["config", "set", "model.by_language.de", "x1"]);
+    assert_eq!(code, 2);
+    assert!(err.contains("model.by_language.de"), "{err}");
+    assert_eq!(
+        run(&t, &["config", "set", "translate.model", "Bad Id"]).0,
+        2
+    );
+
+    assert_eq!(run(&t, &["config", "set", "model.by_language.zh", ""]).0, 0);
+    assert_eq!(run(&t, &["config", "set", "translate.model", ""]).0, 0);
+    assert_eq!(
+        json(&t, &["config", "get", "model.by_language.zh"])["value"],
+        Value::Null
+    );
+    assert_eq!(
+        json(&t, &["config", "get", "translate.model"])["value"],
+        Value::Null
+    );
+}

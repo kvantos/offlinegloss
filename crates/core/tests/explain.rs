@@ -230,7 +230,7 @@ mod service {
         assert!(r.grammar.is_some() && r.json_schema.is_some());
         assert_eq!(r.max_tokens, 400);
         assert!((r.temperature - 0.2).abs() < 1e-6);
-        let user = &r.messages.last().unwrap().content;
+        let user = &r.messages().last().unwrap().content;
         assert!(user.contains("Word: книгами"));
         assert!(user.contains("Sentence: Он пришёл с книгами."));
         assert!(user.contains("Base form (from the dictionary): книга"));
@@ -257,7 +257,7 @@ mod service {
         assert_eq!(reqs[1].temperature, 0.0);
         assert!(
             reqs[0]
-                .messages
+                .messages()
                 .last()
                 .unwrap()
                 .content

@@ -215,6 +215,142 @@ pub fn split_parts(text: &str, max_tokens: usize, count: &dyn Fn(&str) -> usize)
     parts
 }
 
+/// Context length for `lang_tag` (translation-only) models (007 research R1).
+pub const SEQ2SEQ_CONTEXT: u32 = 1024;
+
+/// Input tokens of one piece for a `lang_tag` model (007 research R7).
+pub const SEQ2SEQ_PIECE_TOKENS: usize = 200;
+
+/// Splits `text` (trimmed) for a sentence-level `lang_tag` model (007 research R7): one
+/// sentence per piece (split at `。！？.!?`; MADLAD drops sentences when given several);
+/// a sentence above `max_tokens` is cut at the limit (at a space where there is one).
+/// Separators, including paragraph breaks, are kept in `sep_after`.
+pub fn split_sentences(text: &str, max_tokens: usize, count: &dyn Fn(&str) -> usize) -> Vec<Part> {
+    let mut parts: Vec<Part> = Vec::new();
+    let push = |parts: &mut Vec<Part>, piece: &str, sep: String| {
+        let keep = piece.trim_end().len();
+        parts.push(Part {
+            text: piece[..keep].to_owned(),
+            sep_after: format!("{}{sep}", &piece[keep..]),
+        });
+    };
+    for (para, sep) in paragraphs(text.trim()) {
+        let sents = sentences(&para);
+        let last = sents.len().saturating_sub(1);
+        for (i, s) in sents.into_iter().enumerate() {
+            let mut rest = s;
+            while count(rest.trim_end()) > max_tokens {
+                let cut = cut_at_limit(rest, max_tokens, count);
+                push(&mut parts, &rest[..cut], String::new());
+                rest = &rest[cut..];
+            }
+            let sep_after = if i == last {
+                sep.clone()
+            } else {
+                String::new()
+            };
+            push(&mut parts, rest, sep_after);
+        }
+    }
+    if let Some(last) = parts.last_mut() {
+        last.sep_after.clear();
+    }
+    parts
+}
+
+/// The longest prefix of `s` within `max_tokens` (at least one character), ending after a
+/// space when the prefix has one.
+fn cut_at_limit(s: &str, max_tokens: usize, count: &dyn Fn(&str) -> usize) -> usize {
+    let bounds: Vec<usize> = s
+        .char_indices()
+        .map(|(i, _)| i)
+        .skip(1)
+        .chain([s.len()])
+        .collect();
+    // Largest boundary whose prefix fits (counts grow with the prefix).
+    let (mut lo, mut hi) = (0usize, bounds.len());
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        if count(s[..bounds[mid - 1]].trim_end()) <= max_tokens {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    let end = if lo == 0 { bounds[0] } else { bounds[lo - 1] };
+    match s[..end].rfind(char::is_whitespace) {
+        Some(i) if i > 0 && !s[..i].trim().is_empty() => {
+            i + s[i..].chars().next().map_or(1, char::len_utf8)
+        }
+        _ => end,
+    }
+}
+
+const ENTITIES: [(&str, &str); 5] = [
+    ("&lt;", "<"),
+    ("&gt;", ">"),
+    ("&amp;", "&"),
+    ("&quot;", "\""),
+    ("&#39;", "'"),
+];
+
+/// Decodes the five basic HTML entities MADLAD sometimes produces (007 research R1
+/// "Post-processing"); everything else is kept as is.
+pub fn decode_entities(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find('&') {
+        out.push_str(&rest[..i]);
+        rest = &rest[i..];
+        match ENTITIES.iter().find(|(e, _)| rest.starts_with(e)) {
+            Some((e, c)) => {
+                out.push_str(c);
+                rest = &rest[e.len()..];
+            }
+            None => {
+                out.push('&');
+                rest = &rest[1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Streaming [`decode_entities`]: holds back a trailing `&…` that may still become an
+/// entity.
+#[derive(Debug, Default)]
+pub struct EntityFilter {
+    pending: String,
+}
+
+impl EntityFilter {
+    pub fn push(&mut self, chunk: &str) -> String {
+        self.pending.push_str(chunk);
+        let hold = match self.pending.rfind('&') {
+            Some(i) => {
+                let tail = &self.pending[i..];
+                if ENTITIES
+                    .iter()
+                    .any(|(e, _)| e.starts_with(tail) && e.len() > tail.len())
+                {
+                    i
+                } else {
+                    self.pending.len()
+                }
+            }
+            None => self.pending.len(),
+        };
+        let rest = self.pending.split_off(hold);
+        let done = std::mem::replace(&mut self.pending, rest);
+        decode_entities(&done)
+    }
+
+    pub fn finish(&mut self) -> String {
+        decode_entities(&std::mem::take(&mut self.pending))
+    }
+}
+
 /// Output budget of one part: stops endless repetition (spec edge case, research R5).
 pub fn max_output_tokens(input_tokens: usize) -> u32 {
     (2 * input_tokens + 64).min(u32::MAX as usize) as u32

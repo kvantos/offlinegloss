@@ -1,5 +1,6 @@
 //! User settings stored in an optional `config.toml` (data-model.md §3).
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -8,9 +9,10 @@ use serde::{Deserialize, Serialize};
 use crate::lang::Lang;
 use crate::{CoreError, Result};
 
-/// Model catalog published with the project's releases (specs/002-local-llm research R6).
+/// Model catalog published with the project's releases (specs/002-local-llm research R6);
+/// format 2 since 007 (`models.json`, format 1, stays published for 002 binaries).
 pub const DEFAULT_MODEL_CATALOG_URL: &str =
-    "https://github.com/kvantos/offlinegloss/releases/download/models-latest/models.json";
+    "https://github.com/kvantos/offlinegloss/releases/download/models-latest/models-v2.json";
 
 /// Catalog of the latest published dictionary release (see tools/dictbuild/README.md).
 pub const DEFAULT_CATALOG_URL: &str =
@@ -48,6 +50,10 @@ pub struct ModelSettings {
     pub threads: u32,
     /// Context length in tokens; 0 = default for the device class.
     pub context: u32,
+    /// Language rules: language → installed model id (specs/007-model-choices data-model.md
+    /// §3 config model.by_language, FR-017).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub by_language: BTreeMap<Lang, String>,
 }
 
 impl Default for ModelSettings {
@@ -58,6 +64,7 @@ impl Default for ModelSettings {
             idle_unload_secs: 300,
             threads: 0,
             context: 0,
+            by_language: BTreeMap::new(),
         }
     }
 }
@@ -76,11 +83,18 @@ impl ModelSettings {
 pub struct TranslateSettings {
     /// Default target language.
     pub target: Lang,
+    /// Installed model used for translations; `None` = `model.active` (specs/007-model-choices
+    /// data-model.md §3 config translate.model, FR-008).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
 }
 
 impl Default for TranslateSettings {
     fn default() -> Self {
-        Self { target: Lang::En }
+        Self {
+            target: Lang::En,
+            model: None,
+        }
     }
 }
 
@@ -218,6 +232,61 @@ mod tests {
         assert_eq!(s.model.idle_unload_secs, 300);
         assert_eq!(s.translate.target, Lang::Ru);
         assert_eq!(s.explain.lang, Lang::En);
+    }
+
+    #[test]
+    fn model_roles_default_to_empty() {
+        let s = Settings::default();
+        assert_eq!(s.translate.model, None);
+        assert!(s.model.by_language.is_empty());
+        // 002 config files (no new keys) still load.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        fs::write(&path, "[model]\nactive = \"x\"\n").unwrap();
+        let s = Settings::load(&path).unwrap();
+        assert_eq!(s.translate.model, None);
+        assert!(s.model.by_language.is_empty());
+    }
+
+    #[test]
+    fn model_roles_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let mut s = Settings::default();
+        s.translate.model = Some("madlad400-3b-q4km".into());
+        s.model
+            .by_language
+            .insert(Lang::Zh, "qwen3.5-4b-q4km".into());
+        s.model
+            .by_language
+            .insert(Lang::Ru, "gemma-4-e2b-q4km".into());
+        s.save(&path).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.contains("[model.by_language]"), "{text}");
+        assert_eq!(Settings::load(&path).unwrap(), s);
+
+        fs::write(
+            &path,
+            "[translate]\nmodel = \"m\"\n[model.by_language]\nzh = \"q\"\n",
+        )
+        .unwrap();
+        let s = Settings::load(&path).unwrap();
+        assert_eq!(s.translate.model.as_deref(), Some("m"));
+        assert_eq!(
+            s.model.by_language.get(&Lang::Zh).map(String::as_str),
+            Some("q")
+        );
+    }
+
+    #[test]
+    fn by_language_accepts_known_languages_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        fs::write(&path, "[model.by_language]\nde = \"q\"\n").unwrap();
+        match Settings::load(&path) {
+            Err(CoreError::Config(m)) => assert!(m.contains("de"), "{m}"),
+            other => panic!("expected a config error, got {other:?}"),
+        }
     }
 
     #[test]

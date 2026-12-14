@@ -350,3 +350,412 @@ mod import {
         assert!(import_id(&"a".repeat(100)).len() <= 64);
     }
 }
+
+/// 007 T010: kind and prompt format live in `models.meta` (specs/007-model-choices
+/// data-model.md §4); rows written by 002 read as general/chat.
+#[test]
+fn meta_stores_kind_and_prompt_format() {
+    use offlinegloss_core::llm::{ModelKind, PromptFormat};
+    let e = env();
+    let db = e.t.db();
+    let mut m = publish_test_model(e.src.path(), "http://127.0.0.1:1", "transl", "1");
+    m.kind = ModelKind::Translation;
+    m.prompt_format = PromptFormat::LangTag;
+    let meta = offlinegloss_core::llm::gguf::read(&e.src.path().join("transl-1.gguf"))
+        .unwrap()
+        .meta;
+    assert_eq!(
+        meta.kind,
+        ModelKind::General,
+        "a GGUF read alone is general"
+    );
+    let row = registry::catalog_row(&m, meta, 1);
+    registry::upsert(&db, &row).unwrap();
+    let back = registry::get(&db, "transl").unwrap().unwrap();
+    assert_eq!(
+        (back.meta.kind, back.meta.prompt_format),
+        (ModelKind::Translation, PromptFormat::LangTag)
+    );
+
+    // A 002 row: meta JSON without the new keys.
+    let mut old: serde_json::Value = serde_json::to_value(&back.meta).unwrap();
+    old.as_object_mut().unwrap().remove("kind");
+    old.as_object_mut().unwrap().remove("prompt_format");
+    db.conn()
+        .execute(
+            "UPDATE models SET meta = ?1 WHERE id = 'transl'",
+            [old.to_string()],
+        )
+        .unwrap();
+    let back = registry::get(&db, "transl").unwrap().unwrap();
+    assert_eq!(
+        (back.meta.kind, back.meta.prompt_format),
+        (ModelKind::General, PromptFormat::Chat)
+    );
+}
+
+// ------------------------------------------------------------------ 007 US2 (T027)
+
+mod roles {
+    use super::*;
+    use offlinegloss_core::lang::Lang;
+    use offlinegloss_core::llm::LlmError;
+    use offlinegloss_core::llm::registry::{ChoiceReason, UseFor};
+    use offlinegloss_core::test_util::llm::{install_test_model, install_test_translation_model};
+
+    fn settings(e: &Env) -> Settings {
+        Settings::load(&e.config).unwrap()
+    }
+
+    fn translate(
+        e: &Env,
+        explicit: Option<&str>,
+        from: Lang,
+        to: Lang,
+    ) -> Result<(String, ChoiceReason, Vec<String>), LlmError> {
+        let db = e.t.db();
+        registry::choose_translate(
+            &db,
+            &e.t.paths,
+            &settings(e),
+            &ModelCatalog::builtin(),
+            explicit,
+            Some(from),
+            Some(to),
+        )
+        .map(|c| (c.model.id, c.reason, c.notes))
+    }
+
+    fn explain(e: &Env, explicit: Option<&str>) -> Result<(String, ChoiceReason), LlmError> {
+        let db = e.t.db();
+        registry::choose_explain(&db, &e.t.paths, &settings(e), explicit, None)
+            .map(|c| (c.model.id, c.reason))
+    }
+
+    #[test]
+    fn first_installed_model_of_each_kind_takes_its_role() {
+        let e = env();
+        install_test_translation_model(&e.t.paths, &e.config, "transl");
+        let s = settings(&e);
+        assert_eq!(s.translate.model.as_deref(), Some("transl"));
+        assert_eq!(
+            s.model.active, None,
+            "a translation model never becomes model.active"
+        );
+        install_test_model(&e.t.paths, &e.config, "gen");
+        let s = settings(&e);
+        assert_eq!(s.model.active.as_deref(), Some("gen"));
+        assert_eq!(s.translate.model.as_deref(), Some("transl"));
+        install_test_translation_model(&e.t.paths, &e.config, "transl2");
+        assert_eq!(settings(&e).translate.model.as_deref(), Some("transl"));
+    }
+
+    #[test]
+    fn translate_and_explain_resolution() {
+        let e = env();
+        install_test_model(&e.t.paths, &e.config, "gen");
+        assert_eq!(
+            translate(&e, None, Lang::Ru, Lang::En).unwrap(),
+            ("gen".into(), ChoiceReason::Active, vec![])
+        );
+        install_test_translation_model(&e.t.paths, &e.config, "transl");
+        assert_eq!(
+            translate(&e, None, Lang::Ru, Lang::En).unwrap(),
+            ("transl".into(), ChoiceReason::Translate, vec![])
+        );
+        assert_eq!(
+            translate(&e, Some("gen"), Lang::Ru, Lang::En).unwrap().1,
+            ChoiceReason::Explicit
+        );
+        assert_eq!(
+            explain(&e, None).unwrap(),
+            ("gen".into(), ChoiceReason::Active)
+        );
+        assert_eq!(ChoiceReason::Translate.as_str(), "translate");
+
+        // Explain never uses a translation-only model.
+        let err = explain(&e, Some("transl")).unwrap_err();
+        assert_eq!(err.code(), "model_needed");
+        assert!(err.to_string().contains("translation-only"), "{err}");
+    }
+
+    #[test]
+    fn explain_with_only_a_translation_model_needs_a_general_one() {
+        let e = env();
+        install_test_translation_model(&e.t.paths, &e.config, "transl");
+        let err = explain(&e, None).unwrap_err();
+        assert_eq!(err.code(), "model_needed");
+        assert!(
+            err.to_string().contains("needs a general language model"),
+            "{err}"
+        );
+        // …while translate works with it.
+        assert_eq!(translate(&e, None, Lang::Ru, Lang::En).unwrap().0, "transl");
+    }
+
+    #[test]
+    fn missing_or_broken_translation_model_falls_back_with_a_note() {
+        let e = env();
+        install_test_model(&e.t.paths, &e.config, "gen");
+        let t = install_test_translation_model(&e.t.paths, &e.config, "transl");
+        std::fs::remove_file(t.file_path(&e.t.paths)).unwrap();
+        let (id, reason, notes) = translate(&e, None, Lang::Ru, Lang::En).unwrap();
+        assert_eq!((id.as_str(), reason), ("gen", ChoiceReason::Active));
+        assert_eq!(notes, ["translation model 'transl' is broken; using 'gen'"]);
+
+        let mut s = settings(&e);
+        s.translate.model = Some("ghost".into());
+        s.save(&e.config).unwrap();
+        let (_, _, notes) = translate(&e, None, Lang::Ru, Lang::En).unwrap();
+        assert_eq!(
+            notes,
+            ["translation model 'ghost' is not installed; using 'gen'"]
+        );
+    }
+
+    #[test]
+    fn a_language_the_translation_model_lacks_uses_the_general_model() {
+        let e = env();
+        install_test_model(&e.t.paths, &e.config, "gen");
+        let t = install_test_translation_model(&e.t.paths, &e.config, "transl");
+        // The helper's catalog lists zh, en, ru; restrict to en/ru via the installed langs.
+        let db = e.t.db();
+        let mut cat = ModelCatalog::builtin();
+        let mut item = offlinegloss_core::test_util::llm::publish_test_model(
+            e.src.path(),
+            "http://127.0.0.1:1",
+            "transl",
+            &t.version,
+        );
+        item.kind = offlinegloss_core::llm::ModelKind::Translation;
+        item.prompt_format = offlinegloss_core::llm::PromptFormat::LangTag;
+        item.langs = vec![Lang::En, Lang::Ru];
+        cat.models.push(item);
+        let pick = |explicit, from, to| {
+            registry::choose_translate(
+                &db,
+                &e.t.paths,
+                &settings(&e),
+                &cat,
+                explicit,
+                Some(from),
+                Some(to),
+            )
+        };
+        let c = pick(None, Lang::Ru, Lang::En).unwrap();
+        assert_eq!(c.model.id, "transl");
+        let c = pick(None, Lang::Ru, Lang::Zh).unwrap();
+        assert_eq!(c.model.id, "gen");
+        assert_eq!(c.notes, ["'transl' does not translate zh; using 'gen'"]);
+        let err = pick(Some("transl"), Lang::Zh, Lang::En).unwrap_err();
+        assert_eq!(err.code(), "usage");
+    }
+
+    #[test]
+    fn use_for_roles() {
+        let e = env();
+        install_test_model(&e.t.paths, &e.config, "gen");
+        install_test_model(&e.t.paths, &e.config, "gen2");
+        install_test_translation_model(&e.t.paths, &e.config, "transl");
+        let db = e.t.db();
+        let use_ =
+            |id, r| registry::use_model_for(&db, &e.t.paths, &e.config, id, r).map(|(_, r)| r);
+
+        // A general model, default `both`: active and clears translate.model.
+        assert_eq!(use_("gen2", None).unwrap(), UseFor::Both);
+        let s = settings(&e);
+        assert_eq!(
+            (s.model.active.as_deref(), s.translate.model.as_deref()),
+            (Some("gen2"), None)
+        );
+        assert_eq!(use_("transl", None).unwrap(), UseFor::Translate);
+        assert_eq!(settings(&e).translate.model.as_deref(), Some("transl"));
+        assert_eq!(use_("gen", Some(UseFor::Explain)).unwrap(), UseFor::Explain);
+        let s = settings(&e);
+        assert_eq!(
+            (s.model.active.as_deref(), s.translate.model.as_deref()),
+            (Some("gen"), Some("transl"))
+        );
+        assert_eq!(
+            use_("gen2", Some(UseFor::Translate)).unwrap(),
+            UseFor::Translate
+        );
+        assert_eq!(settings(&e).translate.model.as_deref(), Some("gen2"));
+
+        for r in [Some(UseFor::Explain), Some(UseFor::Both)] {
+            let err = use_("transl", r).unwrap_err();
+            assert_eq!(err.code(), "usage");
+            assert!(
+                err.to_string()
+                    .ends_with("transl is a translation-only model; it cannot explain words"),
+                "{err}"
+            );
+        }
+
+        // Removing the translation model clears translate.model.
+        registry::use_model_for(&db, &e.t.paths, &e.config, "transl", None).unwrap();
+        registry::remove(&db, &e.t.paths, &e.config, "transl").unwrap();
+        assert_eq!(settings(&e).translate.model, None);
+    }
+}
+
+// ------------------------------------------------------------------ 007 US4 (T045, T046)
+
+mod rules {
+    use super::*;
+    use offlinegloss_core::lang::Lang;
+    use offlinegloss_core::llm::registry::ChoiceReason;
+    use offlinegloss_core::test_util::llm::{install_test_model, install_test_translation_model};
+
+    fn set_rule(e: &Env, lang: Lang, id: &str) {
+        let mut s = Settings::load(&e.config).unwrap();
+        s.model.by_language.insert(lang, id.into());
+        s.save(&e.config).unwrap();
+    }
+
+    fn tr(
+        e: &Env,
+        explicit: Option<&str>,
+        from: Lang,
+        to: Lang,
+    ) -> (String, ChoiceReason, Vec<String>) {
+        let c = registry::choose_translate(
+            &e.t.db(),
+            &e.t.paths,
+            &Settings::load(&e.config).unwrap(),
+            &ModelCatalog::builtin(),
+            explicit,
+            Some(from),
+            Some(to),
+        )
+        .unwrap();
+        (c.model.id, c.reason, c.notes)
+    }
+
+    fn ex(e: &Env, word: Lang) -> (String, ChoiceReason) {
+        let c = registry::choose_explain(
+            &e.t.db(),
+            &e.t.paths,
+            &Settings::load(&e.config).unwrap(),
+            None,
+            Some(word),
+        )
+        .unwrap();
+        (c.model.id, c.reason)
+    }
+
+    #[test]
+    fn translate_order_with_language_rules() {
+        let e = env();
+        install_test_model(&e.t.paths, &e.config, "gen");
+        install_test_model(&e.t.paths, &e.config, "qwen");
+        install_test_model(&e.t.paths, &e.config, "rus");
+        install_test_translation_model(&e.t.paths, &e.config, "transl");
+        set_rule(&e, Lang::Zh, "qwen");
+
+        let lang_zh = ChoiceReason::Lang(Lang::Zh);
+        assert_eq!(tr(&e, None, Lang::Zh, Lang::Ru).0, "qwen");
+        assert_eq!(tr(&e, None, Lang::Ru, Lang::Zh).1, lang_zh);
+        assert_eq!(tr(&e, None, Lang::Ru, Lang::En).0, "transl");
+        assert_eq!(
+            tr(&e, Some("gen"), Lang::Zh, Lang::En).1,
+            ChoiceReason::Explicit
+        );
+        assert_eq!(lang_zh.as_str(), "lang:zh");
+
+        // Two rules: the source language wins.
+        set_rule(&e, Lang::Ru, "rus");
+        assert_eq!(tr(&e, None, Lang::Ru, Lang::Zh).0, "rus");
+        assert_eq!(tr(&e, None, Lang::Zh, Lang::Ru).0, "qwen");
+        assert_eq!(
+            tr(&e, None, Lang::En, Lang::Ru).1,
+            ChoiceReason::Lang(Lang::Ru)
+        );
+
+        // No translation model: model.active.
+        let mut s = Settings::load(&e.config).unwrap();
+        s.translate.model = None;
+        s.save(&e.config).unwrap();
+        assert_eq!(tr(&e, None, Lang::En, Lang::En).1, ChoiceReason::Active);
+    }
+
+    #[test]
+    fn broken_rule_model_is_skipped_with_a_note() {
+        let e = env();
+        install_test_model(&e.t.paths, &e.config, "gen");
+        let q = install_test_model(&e.t.paths, &e.config, "qwen");
+        set_rule(&e, Lang::Zh, "qwen");
+        std::fs::remove_file(q.file_path(&e.t.paths)).unwrap();
+        let (id, reason, notes) = tr(&e, None, Lang::Zh, Lang::En);
+        assert_eq!((id.as_str(), reason), ("gen", ChoiceReason::Active));
+        assert_eq!(notes, ["model for zh 'qwen' is broken; using 'gen'"]);
+        set_rule(&e, Lang::Zh, "ghost");
+        assert_eq!(
+            tr(&e, None, Lang::Zh, Lang::En).2,
+            ["model for zh 'ghost' is not installed; using 'gen'"]
+        );
+    }
+
+    #[test]
+    fn explain_uses_a_rule_only_for_general_models() {
+        let e = env();
+        install_test_model(&e.t.paths, &e.config, "gen");
+        install_test_model(&e.t.paths, &e.config, "qwen");
+        install_test_translation_model(&e.t.paths, &e.config, "transl");
+        set_rule(&e, Lang::Zh, "qwen");
+        set_rule(&e, Lang::Ru, "transl");
+        assert_eq!(
+            ex(&e, Lang::Zh),
+            ("qwen".into(), ChoiceReason::Lang(Lang::Zh))
+        );
+        assert_eq!(ex(&e, Lang::Ru), ("gen".into(), ChoiceReason::Active));
+        assert_eq!(ex(&e, Lang::En), ("gen".into(), ChoiceReason::Active));
+        // …while translations from Russian use the translation model by the rule.
+        assert_eq!(
+            tr(&e, None, Lang::Ru, Lang::En).1,
+            ChoiceReason::Lang(Lang::Ru)
+        );
+    }
+
+    #[test]
+    fn removing_a_model_removes_its_rules() {
+        let e = env();
+        install_test_model(&e.t.paths, &e.config, "gen");
+        install_test_model(&e.t.paths, &e.config, "qwen");
+        set_rule(&e, Lang::Zh, "qwen");
+        set_rule(&e, Lang::En, "qwen");
+        set_rule(&e, Lang::Ru, "gen");
+        let r = registry::remove(&e.t.db(), &e.t.paths, &e.config, "qwen").unwrap();
+        assert_eq!(r.model.id, "qwen");
+        assert_eq!(r.rules, [Lang::Zh, Lang::En]);
+        let s = Settings::load(&e.config).unwrap();
+        assert_eq!(s.model.by_language.len(), 1);
+        assert_eq!(s.model.by_language[&Lang::Ru], "gen");
+    }
+
+    #[test]
+    fn set_and_clear_a_rule() {
+        let e = env();
+        install_test_model(&e.t.paths, &e.config, "qwen");
+        let db = e.t.db();
+        let m = registry::set_language_rule(&db, &e.t.paths, &e.config, Lang::Zh, Some("qwen"))
+            .unwrap();
+        assert_eq!(m.unwrap().id, "qwen");
+        assert_eq!(
+            Settings::load(&e.config).unwrap().model.by_language[&Lang::Zh],
+            "qwen"
+        );
+        assert!(
+            registry::set_language_rule(&db, &e.t.paths, &e.config, Lang::Zh, Some("nope"))
+                .is_err()
+        );
+        registry::set_language_rule(&db, &e.t.paths, &e.config, Lang::Zh, None).unwrap();
+        assert!(
+            Settings::load(&e.config)
+                .unwrap()
+                .model
+                .by_language
+                .is_empty()
+        );
+    }
+}

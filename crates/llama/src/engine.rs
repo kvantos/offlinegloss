@@ -21,7 +21,8 @@ use llama_cpp_2::model::{LlamaChatMessage, LlamaModel};
 use llama_cpp_2::sampling::LlamaSampler;
 use offlinegloss_core::cancel::CancelFlag;
 use offlinegloss_core::llm::{
-    GenEnd, GenOutcome, GenRequest, LlmEngine, LlmError, ModelInfo, estimate_tokens,
+    GenEnd, GenInput, GenOutcome, GenRequest, LlmEngine, LlmError, ModelInfo, PromptFormat,
+    estimate_tokens,
 };
 
 use crate::template::ChatTemplate;
@@ -40,6 +41,8 @@ pub struct LoadOptions {
     /// Context length in tokens.
     pub n_ctx: u32,
     pub threads: u32,
+    /// `lang_tag` for translation-only (encoder-decoder) models.
+    pub prompt_format: PromptFormat,
 }
 
 enum LoadEvent {
@@ -99,6 +102,7 @@ impl LlamaEngine {
             name: opts.name.clone(),
             n_ctx: opts.n_ctx,
             threads: opts.threads,
+            prompt_format: opts.prompt_format,
         };
         let cancel_load = cancel.clone();
         let handle = std::thread::Builder::new()
@@ -195,9 +199,19 @@ fn worker(opts: LoadOptions, cancel: CancelFlag, load_tx: Sender<LoadEvent>, job
             return;
         }
     };
+    // An encoder-decoder model encodes the whole input in one micro-batch (007 research R1).
+    let seq2seq = model
+        .meta_val_str("general.architecture")
+        .is_ok_and(|a| offlinegloss_core::llm::gguf::ENCODER_DECODER_ARCHS.contains(&a.as_str()));
+    let batch = if seq2seq {
+        opts.n_ctx
+    } else {
+        PROMPT_BATCH as u32
+    };
     let ctx_params = LlamaContextParams::default()
         .with_n_ctx(NonZeroU32::new(opts.n_ctx))
-        .with_n_batch(PROMPT_BATCH as u32)
+        .with_n_batch(batch)
+        .with_n_ubatch(batch)
         .with_n_threads(opts.threads as i32)
         .with_n_threads_batch(opts.threads as i32);
     let mut ctx = match model.new_context(backend, ctx_params) {
@@ -268,13 +282,20 @@ fn render_prompt(
     template: Option<&ChatTemplate>,
     req: &GenRequest,
 ) -> Result<String, LlmError> {
-    if let Some(Ok(p)) = template.map(|t| t.render(&req.messages)) {
+    let messages = match &req.input {
+        GenInput::Chat(m) => m,
+        GenInput::Seq2Seq(_) => {
+            return Err(LlmError::Engine(
+                "a translation-only request reached the chat path".into(),
+            ));
+        }
+    };
+    if let Some(Ok(p)) = template.map(|t| t.render(messages)) {
         return Ok(p);
     }
     let engine_err = |e: &dyn std::fmt::Display| LlmError::Engine(format!("chat template: {e}"));
     let builtin = model.chat_template(None).map_err(|e| engine_err(&e))?;
-    let msgs = req
-        .messages
+    let msgs = messages
         .iter()
         .map(|m| LlamaChatMessage::new(m.role.as_str().into(), m.content.clone()))
         .collect::<Result<Vec<_>, _>>()
@@ -330,6 +351,9 @@ fn generate(
     cancel: &CancelFlag,
     events: &Sender<Event>,
 ) -> Result<GenOutcome, LlmError> {
+    if let GenInput::Seq2Seq(text) = &req.input {
+        return generate_seq2seq(model, ctx, text, req, cancel, events);
+    }
     let start = Instant::now();
     let decode_err = |e: &dyn std::fmt::Display| LlmError::Engine(format!("decode: {e}"));
     let prompt = render_prompt(model, template, req)?;
@@ -403,6 +427,92 @@ fn generate(
             .map_err(|e| decode_err(&e))?;
         pos += 1;
         ctx.decode(&mut batch).map_err(|e| decode_err(&e))?;
+    }
+    if !pending.is_empty() {
+        let s = String::from_utf8_lossy(&pending).into_owned();
+        out.text.push_str(&s);
+        let _ = events.send(Event::Text(s));
+    }
+    Ok(out)
+}
+
+/// Encoder-decoder generation (MADLAD, 007 research R1): encode the whole input, then
+/// decode greedily from the decoder start token until end of generation, streaming tokens.
+fn generate_seq2seq(
+    model: &LlamaModel,
+    ctx: &mut LlamaContext<'_>,
+    text: &str,
+    req: &GenRequest,
+    cancel: &CancelFlag,
+    events: &Sender<Event>,
+) -> Result<GenOutcome, LlmError> {
+    let start = Instant::now();
+    let err = |what: &str, e: &dyn std::fmt::Display| LlmError::Engine(format!("{what}: {e}"));
+    let vocab = model.vocab();
+    let tokens = vocab.tokenize(text.as_bytes(), true, true);
+    let n_ctx = ctx.n_ctx() as usize;
+    if tokens.is_empty() || tokens.len() + 16 >= n_ctx {
+        return Err(LlmError::Engine(format!(
+            "the input is too long for the model's context ({} of {n_ctx} tokens)",
+            tokens.len()
+        )));
+    }
+    let mut out = GenOutcome {
+        text: String::new(),
+        end: GenEnd::Stop,
+        ttft_ms: 0,
+        tokens: 0,
+    };
+    if cancel.is_cancelled() {
+        out.end = GenEnd::Cancelled;
+        return Ok(out);
+    }
+    ctx.clear_kv_cache();
+    let mut batch = LlamaBatch::new(tokens.len().max(1), 1);
+    for (i, t) in tokens.iter().enumerate() {
+        batch
+            .add(*t, i as i32, &[0], false)
+            .map_err(|e| err("encode", &e))?;
+    }
+    ctx.encode(&mut batch).map_err(|e| err("encode", &e))?;
+
+    let max_tokens = (req.max_tokens as usize).min(n_ctx);
+    let mut sampler = LlamaSampler::greedy();
+    batch.clear();
+    batch
+        .add(model.decode_start_token(), 0, &[0], true)
+        .map_err(|e| err("decode", &e))?;
+    ctx.decode(&mut batch).map_err(|e| err("decode", &e))?;
+    let mut pos = 1;
+    let mut pending = Vec::new();
+    loop {
+        if cancel.is_cancelled() {
+            out.end = GenEnd::Cancelled;
+            break;
+        }
+        let tok = sampler.sample(ctx, batch.n_tokens() - 1);
+        if vocab.is_eog(tok) {
+            break;
+        }
+        if out.tokens as usize >= max_tokens || pos as usize + 1 >= n_ctx {
+            out.end = GenEnd::MaxTokens;
+            break;
+        }
+        if out.tokens == 0 {
+            out.ttft_ms = start.elapsed().as_millis() as u64;
+        }
+        out.tokens += 1;
+        pending.extend(vocab.token_to_piece(tok, false, None));
+        if let Some(s) = take_utf8(&mut pending) {
+            out.text.push_str(&s);
+            let _ = events.send(Event::Text(s));
+        }
+        batch.clear();
+        batch
+            .add(tok, pos, &[0], true)
+            .map_err(|e| err("decode", &e))?;
+        pos += 1;
+        ctx.decode(&mut batch).map_err(|e| err("decode", &e))?;
     }
     if !pending.is_empty() {
         let s = String::from_utf8_lossy(&pending).into_owned();

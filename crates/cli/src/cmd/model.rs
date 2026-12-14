@@ -5,10 +5,14 @@ use std::io::IsTerminal;
 use clap::{Args, Subcommand};
 use offlinegloss_core::CoreError;
 use offlinegloss_core::cancel::CancelFlag;
-use offlinegloss_core::llm::catalog::{self, CatalogModel, CatalogStatus, ModelCatalog};
+use offlinegloss_core::lang::Lang;
+use offlinegloss_core::llm::ModelKind;
+use offlinegloss_core::llm::catalog::{
+    self, CatalogModel, CatalogStatus, ModelCatalog, SpeedClass, SpeedHere,
+};
 use offlinegloss_core::llm::install::install_from_part;
 use offlinegloss_core::llm::memory;
-use offlinegloss_core::llm::registry::{self, ImportOptions, InstalledModel, ModelStatus};
+use offlinegloss_core::llm::registry::{self, ImportOptions, InstalledModel, ModelStatus, UseFor};
 use offlinegloss_core::sysmem::{self, DeviceClass};
 use offlinegloss_remote::catalog_fetch::{self, FetchedModelCatalog};
 use offlinegloss_remote::download::download;
@@ -37,11 +41,26 @@ enum ModelCmd {
     Install {
         #[arg(required = true, value_name = "ID")]
         ids: Vec<String>,
+        /// Do not ask before downloading a model that is slow on this machine
+        #[arg(long)]
+        yes: bool,
     },
     /// List installed models
     List,
-    /// Make an installed model the active one
-    Use { id: String },
+    /// Choose the model for translations and/or explanations, or for one language
+    Use {
+        #[arg(required_unless_present = "clear")]
+        id: Option<String>,
+        /// Role: a general model defaults to both, a translation-only model to translate
+        #[arg(long = "for", value_enum, value_name = "ROLE", conflicts_with = "lang")]
+        role: Option<RoleArg>,
+        /// Use the model for this language (texts and words in it)
+        #[arg(long, value_parser = parse_lang, value_name = "zh|en|ru")]
+        lang: Option<Lang>,
+        /// With --lang: remove the language rule
+        #[arg(long, requires = "lang", conflicts_with = "id")]
+        clear: bool,
+    },
     /// Use a GGUF model file you already have (desktop only; the file is not copied)
     Import {
         file: std::path::PathBuf,
@@ -69,9 +88,19 @@ enum ModelCmd {
 pub fn run(ctx: &Ctx, args: &ModelArgs) -> CliResult {
     match &args.cmd {
         ModelCmd::Catalog { refresh } => runtime()?.block_on(show_catalog(ctx, *refresh)),
-        ModelCmd::Install { ids } => runtime()?.block_on(install(ctx, ids)),
+        ModelCmd::Install { ids, yes } => runtime()?.block_on(install(ctx, ids, *yes)),
         ModelCmd::List => list(ctx),
-        ModelCmd::Use { id } => use_model(ctx, id),
+        ModelCmd::Use {
+            id,
+            lang: Some(lang),
+            clear,
+            ..
+        } => use_for_lang(ctx, *lang, if *clear { None } else { id.as_deref() }),
+        ModelCmd::Use { id, role, .. } => use_model(
+            ctx,
+            id.as_deref().expect("clap requires an id without --clear"),
+            role.map(RoleArg::to_use_for),
+        ),
         ModelCmd::Import {
             file,
             id,
@@ -129,86 +158,203 @@ fn classes(v: &[DeviceClass]) -> String {
     v.iter().map(|c| c.as_str()).collect::<Vec<_>>().join(",")
 }
 
+/// Status of an installed catalog model that the catalog no longer lists (007 spec edge case).
+const NO_LONGER_OFFERED: &str = "no longer offered";
+
+/// `fast (~8.1 words/s)`, `(est.)` for estimates, `–` without a figure.
+fn speed_text(s: Option<&SpeedHere>) -> String {
+    s.map_or_else(
+        || "–".to_owned(),
+        |s| {
+            let words = if s.words_per_s >= 10.0 {
+                format!("{:.0}", s.words_per_s)
+            } else {
+                format!("{:.1}", s.words_per_s)
+            };
+            let est = if s.estimated { " (est.)" } else { "" };
+            format!("{} (~{words} words/s){est}", s.class.as_str())
+        },
+    )
+}
+
+fn kind_text(k: ModelKind) -> &'static str {
+    match k {
+        ModelKind::General => "general",
+        ModelKind::Translation => "translate",
+    }
+}
+
+/// Installed catalog models that the catalog no longer lists.
+fn not_offered<'a>(
+    installed: &'a [InstalledModel],
+    catalog: &ModelCatalog,
+) -> Vec<&'a InstalledModel> {
+    installed
+        .iter()
+        .filter(|m| m.origin == registry::ModelOrigin::Catalog && catalog.get(&m.id).is_none())
+        .collect()
+}
+
 async fn show_catalog(ctx: &Ctx, refresh: bool) -> CliResult {
     let fetched = get_catalog(ctx, refresh).await?;
     let installed = registry::list(&ctx.db()?)?;
     let class = DeviceClass::current();
+    let machine = sysmem::machine_class();
     let total = sysmem::total_memory();
-    let rows: Vec<(&CatalogModel, CatalogStatus, bool)> = fetched
-        .catalog
+    let catalog = &fetched.catalog;
+    let star = catalog.recommended(class, total).map(|m| m.id.as_str());
+
+    struct Row<'a> {
+        m: &'a CatalogModel,
+        status: CatalogStatus,
+        suitable: bool,
+        recommended: bool,
+        speed: Option<SpeedHere>,
+    }
+    let mut rows: Vec<Row> = catalog
         .models
         .iter()
-        .map(|m| {
-            (
-                m,
-                catalog::status(m, &installed, &ctx.paths),
-                m.is_recommended(class, total),
-            )
+        .map(|m| Row {
+            m,
+            status: catalog::status(m, &installed, &ctx.paths),
+            suitable: m.suitable(class, total),
+            recommended: star == Some(m.id.as_str()),
+            speed: m.speed_here(machine),
         })
         .collect();
+    // General models by tier, then translation models; catalog order within (stable sort).
+    rows.sort_by_key(|r| (!r.m.kind.is_general(), r.m.tier()));
+    let gone = not_offered(&installed, catalog);
 
     if ctx.out.json {
-        let items: Vec<Value> = rows
+        let mut items: Vec<Value> = rows
             .iter()
-            .map(|(m, s, rec)| {
+            .map(|r| {
+                let m = r.m;
                 json!({
                     "id": m.id, "name": m.name, "version": m.version,
+                    "kind": m.kind, "prompt_format": m.prompt_format,
                     "file_size": m.file_size, "mem_required": m.mem_required,
+                    "tier": m.tier(), "suitable": r.suitable, "speed": r.speed,
                     "langs": m.langs, "recommended_for": m.recommended_for,
-                    "recommended": rec, "default": m.default, "license": m.license,
-                    "attribution": m.attribution, "source_url": m.source_url, "status": s,
+                    "recommended": r.recommended, "default": m.default, "license": m.license,
+                    "attribution": m.attribution, "source_url": m.source_url,
+                    "note": m.note, "status": r.status,
                 })
             })
             .collect();
+        items.extend(gone.iter().map(|m| {
+            json!({
+                "id": m.id, "name": m.name, "version": m.version,
+                "kind": m.meta.kind, "prompt_format": m.meta.prompt_format,
+                "file_size": m.file_size, "status": "no_longer_offered",
+            })
+        }));
         ctx.out.print_json(&json!({
             "source": fetched.source,
             "offline": fetched.offline,
             "device_class": class,
+            "machine_class": machine,
             "models": items,
         }));
         return Ok(exit::OK);
     }
-    let table: Vec<[String; 8]> = rows
+    let mark = |r: &Row| {
+        if r.recommended {
+            "★ "
+        } else if r.suitable {
+            "· "
+        } else {
+            "  "
+        }
+    };
+    let mut table: Vec<[String; 9]> = rows
         .iter()
-        .map(|(m, s, rec)| {
+        .map(|r| {
             [
-                format!("{}{}", if *rec { "★ " } else { "  " }, m.id),
-                m.name.clone(),
-                human_bytes(m.file_size),
-                human_bytes(m.mem_required),
-                join(&m.langs),
-                classes(&m.recommended_for),
-                m.license.clone(),
-                status_text(*s).to_owned(),
+                format!("{}{}", mark(r), r.m.id),
+                r.m.name.clone(),
+                kind_text(r.m.kind).to_owned(),
+                human_bytes(r.m.file_size),
+                human_bytes(r.m.mem_required),
+                r.m.tier().label().to_owned(),
+                speed_text(r.speed.as_ref()),
+                r.m.license.clone(),
+                status_text(r.status).to_owned(),
             ]
         })
         .collect();
+    table.extend(gone.iter().map(|m| {
+        [
+            format!("  {}", m.id),
+            m.name.clone(),
+            kind_text(m.meta.kind).to_owned(),
+            human_bytes(m.file_size),
+            "–".into(),
+            "–".into(),
+            "–".into(),
+            "–".into(),
+            NO_LONGER_OFFERED.into(),
+        ]
+    }));
     print_table(
         ctx,
         [
-            "  ID", "NAME", "SIZE", "MEMORY", "LANGS", "FOR", "LICENSE", "STATUS",
+            "  ID",
+            "NAME",
+            "KIND",
+            "SIZE",
+            "MEMORY",
+            "TIER",
+            "SPEED HERE",
+            "LICENSE",
+            "STATUS",
         ],
         &table,
     );
     if fetched.offline {
         eprintln!("Offline: showing the {} model catalog.", fetched.source);
     }
-    if !rows.iter().any(|(_, s, _)| *s == CatalogStatus::Installed) {
-        let pick = rows
-            .iter()
-            .find(|(m, _, rec)| *rec && m.default)
-            .or(rows.iter().find(|r| r.2));
-        if let Some((m, _, _)) = pick {
+    if star.is_none() {
+        if let Some(m) = catalog.smallest_general(class) {
             eprintln!(
-                "Install the recommended model with: offlinegloss model install {}",
+                "note: no catalog model fits this machine's memory well; the smallest is {}",
                 m.id
             );
+        }
+    }
+    if !rows.iter().any(|r| r.status == CatalogStatus::Installed) {
+        if let Some(id) = star {
+            eprintln!("Install the recommended model with: offlinegloss model install {id}");
         }
     }
     Ok(exit::OK)
 }
 
-async fn install(ctx: &Ctx, ids: &[String]) -> CliResult {
+/// FR-006, FR-020: the slow-note and the catalog note before a download; `false` when the
+/// user declines on a terminal.
+fn before_download(ctx: &Ctx, item: &CatalogModel, yes: bool) -> bool {
+    if let Some(s) = item.speed_here(sysmem::machine_class()) {
+        if s.class == SpeedClass::Slow {
+            eprintln!(
+                "note: {} is slow on this machine (about {:.1} words per second; {} download).",
+                item.id,
+                s.words_per_s,
+                human_bytes(item.file_size)
+            );
+            let tty = std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
+            if tty && !yes && !ctx.out.json && !confirm("Continue?") {
+                return false;
+            }
+        }
+    }
+    if let Some(note) = &item.note {
+        eprintln!("note: {note}");
+    }
+    true
+}
+
+async fn install(ctx: &Ctx, ids: &[String], yes: bool) -> CliResult {
     let fetched = catalog_fetch::local_model_catalog(&ctx.paths);
     let db = ctx.db()?;
     let config = engine::config_file()?;
@@ -243,6 +389,10 @@ async fn install(ctx: &Ctx, ids: &[String]) -> CliResult {
             up_to_date.push(json!({"id": id, "version": item.version}));
             continue;
         }
+        if !before_download(ctx, item, yes) {
+            eprintln!("{id} was not downloaded.");
+            return Ok(exit::CANCELLED);
+        }
         let part = item.part_path(&ctx.paths);
         let mut reporter = ProgressReporter::new(ctx, &item.id, &item.version, item.file_size);
         let result = download(&client, &item.url, &part, |p| reporter.update(p), &cancel).await;
@@ -263,6 +413,9 @@ async fn install(ctx: &Ctx, ids: &[String]) -> CliResult {
                     eprintln!("Installed {id} {}.", item.version);
                     if out.became_active {
                         eprintln!("{id} is now the active model.");
+                    }
+                    if out.became_translation {
+                        eprintln!("{id} is now the translation model.");
                     }
                 }
                 done.push(json!({"id": id, "version": item.version, "active": out.became_active}));
@@ -300,7 +453,7 @@ async fn install(ctx: &Ctx, ids: &[String]) -> CliResult {
 
 /// Memory needed by an installed model at this device's context length.
 pub fn mem_needed(ctx: &Ctx, m: &InstalledModel, catalog: &ModelCatalog) -> u64 {
-    memory::estimate(m, Some(catalog), context_len(ctx))
+    memory::estimate(m, Some(catalog), context_len(ctx, m))
 }
 
 fn list(ctx: &Ctx) -> CliResult {
@@ -325,6 +478,10 @@ fn list(ctx: &Ctx) -> CliResult {
                     "id": m.id, "name": m.name, "version": m.version, "origin": m.origin,
                     "path": m.file_path(&ctx.paths), "file_size": m.file_size,
                     "mem_required": need, "status": st.as_str(), "active": act,
+                    "kind": m.meta.kind, "prompt_format": m.meta.prompt_format,
+                    "roles": roles(m, &ctx.settings),
+                    "offered": m.origin != registry::ModelOrigin::Catalog
+                        || catalog.get(&m.id).is_some(),
                 })
             })
             .collect();
@@ -338,26 +495,33 @@ fn list(ctx: &Ctx) -> CliResult {
         );
         return Ok(exit::OK);
     }
-    let table: Vec<[String; 7]> = rows
+    let table: Vec<[String; 8]> = rows
         .iter()
-        .map(|(m, st, need, act)| {
+        .map(|(m, st, need, _)| {
             [
                 m.id.clone(),
                 m.name.clone(),
+                kind_text(m.meta.kind).to_owned(),
                 human_bytes(m.file_size),
                 human_bytes(*need),
                 m.origin.as_str().to_owned(),
-                st.as_str().replace('_', " "),
-                if *act { "*".into() } else { String::new() },
+                if m.origin == registry::ModelOrigin::Catalog && catalog.get(&m.id).is_none() {
+                    format!("{} ({NO_LONGER_OFFERED})", st.as_str().replace('_', " "))
+                } else {
+                    st.as_str().replace('_', " ")
+                },
+                role_text(m, &ctx.settings),
             ]
         })
         .collect();
     print_table(
         ctx,
-        ["ID", "NAME", "SIZE", "MEMORY", "ORIGIN", "STATUS", "ACTIVE"],
+        [
+            "ID", "NAME", "KIND", "SIZE", "MEMORY", "ORIGIN", "STATUS", "ROLE",
+        ],
         &table,
     );
-    if active.is_none() {
+    if active.is_none() && rows.iter().any(|(m, ..)| m.meta.kind.is_general()) {
         eprintln!("No model is active: choose one with `offlinegloss model use <ID>`.");
     }
     for (m, st, _, _) in &rows {
@@ -375,14 +539,112 @@ fn capitalize(s: &str) -> String {
     })
 }
 
-fn use_model(ctx: &Ctx, id: &str) -> CliResult {
-    let m = registry::use_model(&ctx.db()?, &ctx.paths, &engine::config_file()?, id)?;
+#[derive(Debug, Clone, Copy, clap::ValueEnum)]
+enum RoleArg {
+    Translate,
+    Explain,
+    Both,
+}
+
+impl RoleArg {
+    fn to_use_for(self) -> UseFor {
+        match self {
+            RoleArg::Translate => UseFor::Translate,
+            RoleArg::Explain => UseFor::Explain,
+            RoleArg::Both => UseFor::Both,
+        }
+    }
+}
+
+/// `model use [--for]` (specs/007-model-choices contracts/cli.md `model use`).
+fn use_model(ctx: &Ctx, id: &str, role: Option<UseFor>) -> CliResult {
+    let config = engine::config_file()?;
+    let (m, role) = registry::use_model_for(&ctx.db()?, &ctx.paths, &config, id, role)?;
+    let note = catalog_fetch::local_model_catalog(&ctx.paths)
+        .catalog
+        .get(id)
+        .and_then(|c| c.note.clone());
     if ctx.out.json {
-        ctx.out.print_json(&json!({"active": m.id}));
+        let s = offlinegloss_core::settings::Settings::load(&config)?;
+        ctx.out.print_json(&json!({
+            "id": m.id, "for": role, "active": s.model.active, "translate_model": s.translate.model,
+        }));
     } else {
-        crate::outln!("Active model: {} ({}).", m.id, m.name);
+        if matches!(role, UseFor::Translate | UseFor::Both) {
+            crate::outln!("Translation model: {} ({}).", m.id, m.name);
+        }
+        if matches!(role, UseFor::Explain | UseFor::Both) {
+            crate::outln!("Explanation model: {} ({}).", m.id, m.name);
+        }
+    }
+    if let Some(n) = note {
+        eprintln!("note: {n}");
     }
     Ok(exit::OK)
+}
+
+fn parse_lang(s: &str) -> Result<Lang, String> {
+    s.parse()
+}
+
+/// `model use --lang <lang> [<id> | --clear]` (contracts/cli.md `model use`, FR-017).
+fn use_for_lang(ctx: &Ctx, lang: Lang, id: Option<&str>) -> CliResult {
+    let config = engine::config_file()?;
+    let db = ctx.db()?;
+    let m = registry::set_language_rule(&db, &ctx.paths, &config, lang, id)?;
+    if ctx.out.json {
+        ctx.out
+            .print_json(&json!({"lang": lang, "model": m.as_ref().map(|m| &m.id)}));
+        return Ok(exit::OK);
+    }
+    match m {
+        None => crate::outln!("Rule for {lang} removed."),
+        Some(m) => {
+            crate::outln!("Model for {lang}: {} ({}).", m.id, m.name);
+            if !m.meta.kind.is_general() {
+                let s = offlinegloss_core::settings::Settings::load(&config)?;
+                if let Some(active) = registry::active(&db, &s)? {
+                    eprintln!(
+                        "note: explanations of {lang} words keep using '{}'",
+                        active.id
+                    );
+                }
+            }
+        }
+    }
+    Ok(exit::OK)
+}
+
+/// A model's roles (contracts/cli.md `model list`): `explain`, `translate`, `lang:<l>`.
+fn roles(m: &InstalledModel, settings: &offlinegloss_core::settings::Settings) -> Vec<String> {
+    let mut r = Vec::new();
+    if settings.model.active.as_deref() == Some(m.id.as_str()) {
+        r.push("explain");
+    }
+    // With no translation model, the general model also translates (data-model.md §3).
+    let translates = match settings.translate.model.as_deref() {
+        Some(t) => t == m.id,
+        None => settings.model.active.as_deref() == Some(m.id.as_str()),
+    };
+    if translates {
+        r.push("translate");
+    }
+    let mut r: Vec<String> = r.into_iter().map(String::from).collect();
+    for (l, id) in &settings.model.by_language {
+        if *id == m.id {
+            r.push(format!("lang:{l}"));
+        }
+    }
+    r
+}
+
+/// ROLE column text: `explain+translate`, `zh`, …
+fn role_text(m: &InstalledModel, settings: &offlinegloss_core::settings::Settings) -> String {
+    roles(m, settings)
+        .iter()
+        .map(|r| r.strip_prefix("lang:").unwrap_or(r))
+        .collect::<Vec<_>>()
+        .join("+")
 }
 
 fn import(ctx: &Ctx, file: &std::path::Path, opts: &ImportOptions) -> CliResult {
@@ -391,14 +653,20 @@ fn import(ctx: &Ctx, file: &std::path::Path, opts: &ImportOptions) -> CliResult 
     let m = &out.model;
     let catalog = catalog_fetch::local_model_catalog(&ctx.paths).catalog;
     let need = mem_needed(ctx, m, &catalog);
+    let only = if m.meta.kind.is_general() {
+        ""
+    } else {
+        "translation-only, "
+    };
     if ctx.out.json {
         ctx.out.print_json(&json!({
             "id": m.id, "name": m.name, "origin": m.origin, "path": m.path,
-            "file_size": m.file_size, "mem_required": need, "active": out.became_active,
+            "kind": m.meta.kind, "file_size": m.file_size, "mem_required": need,
+            "active": out.became_active, "translate": out.became_translation,
         }));
     } else {
         crate::outln!(
-            "Imported {} ({}, {}, needs about {} of memory).",
+            "Imported {} ({only}{}, {}, needs about {} of memory).",
             m.id,
             m.name,
             human_bytes(m.file_size),
@@ -406,6 +674,9 @@ fn import(ctx: &Ctx, file: &std::path::Path, opts: &ImportOptions) -> CliResult 
         );
         if out.became_active {
             crate::outln!("{} is now the active model.", m.id);
+        }
+        if out.became_translation {
+            crate::outln!("{} is now the translation model.", m.id);
         }
     }
     Ok(exit::OK)
@@ -435,11 +706,15 @@ fn remove(ctx: &Ctx, id: &str, yes: bool) -> CliResult {
             return Ok(exit::OK);
         }
     }
-    registry::remove(&db, &ctx.paths, &engine::config_file()?, id)?;
+    let removed = registry::remove(&db, &ctx.paths, &engine::config_file()?, id)?;
     if ctx.out.json {
-        ctx.out.print_json(&json!({ "removed": id }));
+        ctx.out
+            .print_json(&json!({ "removed": id, "rules_removed": removed.rules }));
     } else {
         crate::outln!("Removed {id}.");
+        for l in &removed.rules {
+            crate::outln!("Rule for {l} removed.");
+        }
     }
     Ok(exit::OK)
 }
@@ -454,7 +729,19 @@ fn info(ctx: &Ctx, id: &str) -> CliResult {
             "model '{id}' is neither installed nor in the catalog"
         ))));
     }
-    let n_ctx = context_len(ctx);
+    let lang_tag = installed
+        .as_ref()
+        .map(|m| m.meta.prompt_format)
+        .or(item.map(|c| c.prompt_format))
+        == Some(offlinegloss_core::llm::PromptFormat::LangTag);
+    let n_ctx = match &installed {
+        Some(m) => context_len(ctx, m),
+        None if lang_tag => offlinegloss_core::llm::translate::SEQ2SEQ_CONTEXT,
+        None => match ctx.settings.model.context {
+            0 => DeviceClass::current().default_context(),
+            n => n,
+        },
+    };
     let available = sysmem::available_memory();
     let need = match (&installed, item) {
         (Some(m), _) => mem_needed(ctx, m, &catalog),

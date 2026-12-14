@@ -24,6 +24,7 @@ fn reports(dir: &std::path::Path) -> (String, String) {
         match p.extension().unwrap().to_str().unwrap() {
             "md" => md = Some(std::fs::read_to_string(&p).unwrap()),
             "jsonl" => jsonl = Some(std::fs::read_to_string(&p).unwrap()),
+            "json" => assert!(name.ends_with(".summary.json"), "{name}"),
             other => panic!("unexpected file .{other}"),
         }
     }
@@ -127,4 +128,125 @@ fn ctrl_c_writes_an_incomplete_report() {
         md.contains(&format!("**incomplete**: stopped after {done} of 18 items")),
         "{md}"
     );
+}
+
+// ------------------------------------------------------------------ 007 Story 3 (T056)
+
+mod compare_007 {
+    use super::*;
+
+    fn files(dir: &std::path::Path, suffix: &str) -> Vec<std::path::PathBuf> {
+        let mut v: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .flatten()
+            .map(|f| f.path())
+            .filter(|p| p.to_string_lossy().ends_with(suffix))
+            .collect();
+        v.sort();
+        v
+    }
+
+    #[test]
+    fn summaries_and_comparison() {
+        let e = Env::with_dicts();
+        e.model("tiny").translation_model("transl");
+        e.set_script(&eval_script());
+        let out = e.t.dir.path().join("r");
+        let o = out.to_str().unwrap();
+        let (code, v) = e.json(&["eval", "--limit", "1", "--out", o]);
+        assert_eq!(code, 0, "{v}");
+        assert_eq!(v["kind"], "general");
+        let general = std::path::PathBuf::from(v["summary"].as_str().unwrap());
+        assert!(general.to_string_lossy().ends_with("-tiny.summary.json"));
+        let s: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&general).unwrap()).unwrap();
+        assert_eq!(s["explanations_supported"], true);
+        assert_eq!(s["words"].as_array().unwrap().len(), 3);
+
+        let (code, stdout, err) = e.run(&["eval", "--model", "transl", "--limit", "1", "--out", o]);
+        assert_eq!(code, 0, "{err}");
+        assert!(
+            stdout.contains("Words: not supported by this model (translation-only)."),
+            "{stdout}"
+        );
+        assert!(err.contains("(6 items)"), "{err}");
+        let (code, _, err) = e.run(&["eval", "--model", "transl", "--only", "explain", "--out", o]);
+        assert_eq!(code, 2, "{err}");
+
+        // Arguments: the summary, a .md report and a .jsonl report.
+        let md = files(&out, "-transl.md").pop().unwrap();
+        let jsonl = files(&out, "-tiny.jsonl").pop().unwrap();
+        let (code, stdout, err) = e.run(&[
+            "eval",
+            "compare",
+            general.to_str().unwrap(),
+            md.to_str().unwrap(),
+            "--out",
+            o,
+        ]);
+        assert_eq!(code, 0, "{err}");
+        assert!(
+            stdout.starts_with("| Direction | tiny | transl |"),
+            "{stdout}"
+        );
+        assert!(
+            stdout.contains("| Words ru | 2/2 structured")
+                || stdout.contains("| Words ru | 1/1 structured"),
+            "{stdout}"
+        );
+        assert!(stdout.contains("| not supported |"), "{stdout}");
+        assert_eq!(files(&out, "-compare.md").len(), 1);
+        assert!(err.contains("Comparison: "), "{err}");
+
+        // A stem works too; --json shape.
+        let stem = jsonl
+            .to_str()
+            .unwrap()
+            .strip_suffix(".jsonl")
+            .unwrap()
+            .to_owned();
+        let (code, v) = e.json(&[
+            "eval",
+            "compare",
+            &stem,
+            jsonl.to_str().unwrap(),
+            "--out",
+            o,
+        ]);
+        assert_eq!(code, 0, "{v}");
+        assert_eq!(v["set_version"], 1);
+        assert_eq!(v["models"].as_array().unwrap().len(), 2);
+        assert_eq!(v["rows"][0]["key"], "zh>en");
+
+        // Errors.
+        let (code, _, err) = e.run(&["eval", "compare", general.to_str().unwrap()]);
+        assert_eq!(code, 2, "one report: {err}");
+        let (code, _, err) = e.run(&[
+            "eval",
+            "compare",
+            general.to_str().unwrap(),
+            "/nonexistent/x.md",
+        ]);
+        assert_eq!(code, 4, "{err}");
+        assert!(
+            err.contains("/nonexistent/x.md: no summary (re-run eval with this version)"),
+            "{err}"
+        );
+        let mut other: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&general).unwrap()).unwrap();
+        other["header"]["eval_set"] = 2.into();
+        let v2 = out.join("v2.summary.json");
+        std::fs::write(&v2, other.to_string()).unwrap();
+        let (code, _, err) = e.run(&[
+            "eval",
+            "compare",
+            general.to_str().unwrap(),
+            v2.to_str().unwrap(),
+        ]);
+        assert_eq!(code, 2, "{err}");
+        assert!(
+            err.contains("reports use different eval sets: v1, v2"),
+            "{err}"
+        );
+    }
 }

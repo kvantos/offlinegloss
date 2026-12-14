@@ -45,6 +45,18 @@ offlinegloss translate "Я читаю книгу в библиотеке." --to 
 offlinegloss explain книгами --context "Он пришёл домой с книгами."
 ```
 
+Bigger machines can use bigger models: `offlinegloss model catalog` marks the models that fit
+yours and shows how fast each runs. You can also add MADLAD-400 3B, a translation-only model,
+and send Chinese to Qwen3.5 4B ("Strong for Chinese."):
+
+```sh
+offlinegloss model install madlad400-3b-q4km        # becomes the translation model
+offlinegloss model install qwen3.5-4b-q4km
+offlinegloss model use qwen3.5-4b-q4km --lang zh    # Chinese texts and words go to Qwen
+```
+
+Explanations always use a general model (Gemma or Qwen).
+
 More dictionaries: `offlinegloss dict catalog`, then `offlinegloss dict install wikt-en-ru`
 (Russian→English with inflected forms), `wikt-en-zh`, `wikt-en-en`, … See the full
 [command reference](docs/cli.md).
@@ -57,7 +69,7 @@ offlinegloss lookup tushuguan          # pinyin without tones
 offlinegloss suggest кни               # headwords starting with a prefix
 offlinegloss dict import ~/dicts/My/My.ifo
 offlinegloss translate -i               # interactive translation, model stays loaded
-offlinegloss model catalog              # models and how much memory they need
+offlinegloss model catalog              # models, memory, speed on this machine
 offlinegloss history list               # lookups, translations and explanations
 offlinegloss fav add книга
 offlinegloss config set history.enabled false
@@ -126,7 +138,9 @@ license and attribution.
 | Model | Source | License |
 |---|---|---|
 | `gemma-4-e2b-q4km` (desktop default) | [Gemma 4 E2B](https://huggingface.co/google/gemma-4-E2B), Google DeepMind; GGUF by [Unsloth](https://huggingface.co/unsloth) | Apache-2.0 |
+| `gemma-4-e4b-q4km` (16 GB machines) | [Gemma 4 E4B](https://huggingface.co/google/gemma-4-E4B), Google DeepMind; GGUF by Unsloth | Apache-2.0 |
 | `qwen3.5-4b-q4km`, `qwen3.5-2b-q4km` (phone default) | [Qwen3.5](https://huggingface.co/Qwen), Qwen Team, Alibaba Cloud; GGUF by Unsloth | Apache-2.0 |
+| `madlad400-3b-q4km` (translation only) | [MADLAD-400 3B](https://huggingface.co/google/madlad400-3b-mt), Google; GGUF by [mtsdurica](https://huggingface.co/mtsdurica/madlad400-3b-mt-Q4_K_M-GGUF) | Apache-2.0 |
 
 Inference uses [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT) through the
 `llama-cpp-2` crate. You can also import your own GGUF file with `offlinegloss model import`.

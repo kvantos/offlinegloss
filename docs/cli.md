@@ -93,29 +93,59 @@ They need a binary built with the `local` feature (the default) and an installed
 ```sh
 offlinegloss model catalog [--refresh]      # models you can download; ★ = recommended here
 offlinegloss model install <ID>...          # download, verify, install (resumes after Ctrl-C)
-offlinegloss model list                     # installed models; ACTIVE marks the one in use
-offlinegloss model use <ID>                 # make a model the active one
+offlinegloss model list                     # installed models and their roles
+offlinegloss model use <ID> [--for translate|explain|both]
+offlinegloss model use <ID> --lang <zh|en|ru>   # use a model for one language
+offlinegloss model use --lang <zh|en|ru> --clear
 offlinegloss model info <ID>                # details, license, memory needed vs. available
 offlinegloss model import <FILE.gguf> [--id <ID>] [--name <NAME>] [--replace]
 offlinegloss model remove <ID> [--yes]
 ```
 
-- **Catalog**: built into the program, replaced by the published `models.json` (release
+- **Catalog**: built into the program, replaced by the published `models-v2.json` (release
   `models-latest`) when that is newer. Only `--refresh` goes online; offline you get the
-  cached or built-in list with a note. Current models:
+  cached or built-in list with a note. On a 16 GB laptop without a GPU:
 
-  | Id | Size | Memory | For | License |
-  |---|---|---|---|---|
-  | `gemma-4-e2b-q4km` | 3.1 GB | 5.1 GB | desktop (default) | Apache-2.0 |
-  | `qwen3.5-4b-q4km` | 2.7 GB | 5.0 GB | desktop | Apache-2.0 |
-  | `qwen3.5-2b-q4km` | 1.3 GB | 2.4 GB | phone (default), small desktops | Apache-2.0 |
+  ```
+    ID                 NAME                   KIND       SIZE    MEMORY  TIER   SPEED HERE             LICENSE     STATUS
+  · qwen3.5-2b-q4km    Qwen3.5 2B (4-bit)     general    1.3 GB  2.4 GB  8 GB   fast (~9.3 words/s)    Apache-2.0  not installed
+  ★ gemma-4-e2b-q4km   Gemma 4 E2B (4-bit)    general    3.1 GB  5.1 GB  16 GB  fast (~8.1 words/s)    Apache-2.0  not installed
+  · gemma-4-e4b-q4km   Gemma 4 E4B (4-bit)    general    5.0 GB  6.3 GB  16 GB  usable (~4.6 words/s)  Apache-2.0  not installed
+  · qwen3.5-4b-q4km    Qwen3.5 4B (4-bit)     general    2.7 GB  5.0 GB  16 GB  usable (~4.5 words/s)  Apache-2.0  not installed
+  · madlad400-3b-q4km  MADLAD-400 3B (4-bit)  translate  1.9 GB  3.6 GB  8 GB   fast (~6.8 words/s)    Apache-2.0  not installed
+  ```
+
+  - **KIND**: `general` models translate and explain words; `translate` models (MADLAD-400)
+    only translate.
+  - **TIER**: the smallest machine the model is meant for: `8 GB`, `16 GB` or `>16 GB`
+    of total memory, counting what a desktop session already uses.
+  - **Marks**: ★ is the recommended model for this machine, · a model that fits it; a model
+    without a mark needs more memory than this machine has.
+  - **SPEED HERE**: measured on a 16 GB laptop CPU (`fast` ≥ 8 tokens/s, `usable` 4–8,
+    `slow` below 4), in words per second. On Apple Silicon the figures are estimates, marked
+    `(est.)`, until they are measured.
+  - Some models carry a note, shown under the table, before a download and on `model use`
+    (for example "Strong for Chinese." for Qwen3.5 4B). Installing a slow model asks first;
+    `--yes` skips the question.
+  - Installed models that the catalog no longer lists stay usable and are shown as
+    `no longer offered`.
 
 - **Install** works like `dict install`: SHA-256 check, `.part` file kept on Ctrl-C and
-  resumed by the same command. The first installed model becomes the active one.
+  resumed by the same command. The first general model becomes the active model; the first
+  translation-only model becomes the translation model.
+- **Roles**: the active model (`model.active`) explains words and translates. A translation
+  model (`translate.model`) takes over translations. `model use <ID>` sets both roles for a
+  general model and the translation role for a translation-only model; `--for` picks one.
+  A translation-only model cannot explain words (`--for explain` exits 2).
+- **Language rules** (`model.by_language`): `model use qwen3.5-4b-q4km --lang zh` sends
+  translations from or into Chinese and explanations of Chinese words to that model.
+  `model list` shows roles in the ROLE column (`explain`, `translate`, `zh`, …).
 - **Import** registers your own GGUF file in place (it is never copied or deleted). The file
-  must be complete, of a supported architecture, and contain a chat template; otherwise
+  must be complete and of a supported architecture. A chat model needs a chat template; a T5
+  model with `<2xx>` language tokens (MADLAD-400) is imported as translation-only. Otherwise
   exit 4 with the reason. The id defaults to `file-<name>`.
 - **Remove** deletes a downloaded model's file; an imported model is only unregistered.
+  Roles and language rules that named the model are removed, and the command says so.
 - **Memory**: before loading, the model's memory need is compared with the memory available
   now. Close to the limit you get a warning (a question on a terminal); above it, exit 7 with
   a hint to use a smaller model. `--force-load` loads anyway.
@@ -131,9 +161,19 @@ offlinegloss translate -i                   # interactive: one line = one reques
 - The source language is detected (`--from` to set it). The target is `--to`, else
   `translate.target`; if the text is already in that language, English is used (Russian
   when the default target is English). Text is limited to 10,000 characters.
-- The translation is streamed as it is produced; stderr shows `ru → zh · <model>`.
+- The translation is streamed as it is produced; stderr shows `ru → zh · <model>`, with the
+  language of the rule when one chose the model (`ru → zh · qwen3.5-4b-q4km (zh)`).
+- **Which model**: `--model`, else the rule for the source language, else the rule for the
+  target language, else the translation model, else the active model. A model that is
+  missing or broken, or a translation model that does not cover the language, is skipped
+  with a note (`note: translation model 'madlad400-3b-q4km' is not installed; using
+  'gemma-4-e2b-q4km'`). `--json` output names the model and the reason (`model_reason`:
+  `explicit`, `lang:zh`, `translate` or `active`).
+- A translation-only model translates one sentence at a time and keeps paragraph breaks.
 - Interactive session commands: `:to <lang>`, `:from <lang>|auto`, `:unload`, `:quit`. The
-  model stays loaded and is unloaded after `model.idle_unload_secs` without a request.
+  model stays loaded and is unloaded after `model.idle_unload_secs` without a request. When
+  a line needs another model (a language rule), the session says `loading <id> (<reason>)…`
+  and keeps one model loaded at a time.
 - Ctrl-C stops the output (`[cancelled]`, exit 130); a cancelled translation is not saved.
 
 ### Explain a word
@@ -151,19 +191,37 @@ answer cannot be read as a structured explanation, its text is shown as
 `(unstructured answer)`. Limits: word 100 characters, context 1,000. Without a model, the
 dictionary entries are still printed and the command exits 6.
 
+The model is `--model`, else the rule for the word's language if it names a general model,
+else the active model. Translation-only models never explain words: with only such a model
+installed, the dictionary entries are printed and the command exits 6.
+
 ### Evaluate a model
 
 ```sh
 offlinegloss eval [--model <ID>] [--only translate|explain] [--limit N] [--out <DIR>]
+offlinegloss eval compare <REPORT> <REPORT>... [--out <DIR>]
 ```
 
 Runs the built-in evaluation set (v1: 90 sentences translated into both other languages,
-30 per direction, and 30 words to explain) and writes a Markdown report and a JSONL file
-(default `<data>/eval/<time>-<model>.md`). The summary shows, per direction, how often the
+30 per direction, and 30 words to explain) and writes a Markdown report, a JSONL file and a
+summary (default `<data>/eval/<time>-<model>.md`, `.jsonl`, `.summary.json`). The summary shows, per direction, how often the
 output was in the target language, time to first token and tokens per second, and per word
 language how often the explanation was structured. The report has an empty `rating` column
 for a bilingual reviewer. `--limit N` is a quick check with N items per direction. Ctrl-C
-stops after the current item and writes a report marked incomplete (exit 130).
+stops after the current item and writes a report marked incomplete (exit 130). A
+translation-only model runs the translations only; its summary says words are not supported.
+
+`eval compare` puts two or more runs side by side, one column per model, and writes
+`<time>-compare.md`. A REPORT is a `.summary.json` file or a report (`.md`, `.jsonl` or the
+name without extension) next to one. Runs of different eval set versions cannot be compared
+(exit 2); a report without a summary (made by an older version) exits 4.
+
+```
+| Direction | madlad400-3b-q4km | gemma-4-e2b-q4km | gemma-4-e4b-q4km |
+|---|---|---|---|
+| zh → en | 30/30 · 0.4 s · 8.9 t/s | 30/30 · 1.4 s · 11.1 t/s | 30/30 · 2.7 s · 6.2 t/s |
+| Words zh | not supported | 10/10 structured · 24.5 s | 10/10 structured · 43.7 s |
+```
 
 `translate`, `explain` and `eval` share `--model <ID>`, `--force-load` and `--threads <N>`.
 
@@ -200,7 +258,9 @@ offlinegloss config set <KEY> <VALUE>      # empty value resets catalog_url / da
 | `output.color` | `auto` / `always` / `never` | `auto` |
 | `catalog_url` | `https://…` (plain `http://` only for localhost) | `dicts-latest` release |
 | `data_dir` | absolute path | platform data directory |
-| `model.active` | installed model id (empty = none) | first installed model |
+| `model.active` | installed general model id (empty = none) | first installed general model |
+| `translate.model` | model for translations (empty = the active model) | first installed translation-only model |
+| `model.by_language.zh` (`.en`, `.ru`) | model for texts and words in that language (empty = no rule) | none |
 | `model.catalog_url` | `https://…` (plain `http://` only for localhost) | `models-latest` release |
 | `model.idle_unload_secs` | seconds without a request before the model is unloaded (0 = never) | `300` |
 | `model.threads` | CPU threads, 0 = physical cores (at most 8) | `0` |

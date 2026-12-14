@@ -124,3 +124,62 @@ fn validation_rules() {
     let e = gguf::read(&path).unwrap().validate(&path).unwrap_err();
     assert!(reason(e).contains("unsupported model architecture 'clip'"));
 }
+
+// ------------------------------------------------------------------ 007 T028
+
+/// data-model.md §4: an encoder-decoder (`t5`) GGUF with `<2xx>` language tokens is a
+/// translation-only model; without them it still needs a chat template.
+#[test]
+fn t5_with_language_tokens_is_translation_only() {
+    use offlinegloss_core::llm::{ModelKind, PromptFormat};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("m.gguf");
+    TestGguf::madlad("Test MADLAD").write(&path);
+    let info = gguf::read(&path).unwrap();
+    assert_eq!(info.meta.arch, "t5");
+    assert_eq!(
+        (info.meta.kind, info.meta.prompt_format),
+        (ModelKind::Translation, PromptFormat::LangTag)
+    );
+    assert!(!info.meta.has_chat_template);
+    info.validate(&path).unwrap();
+
+    // t5 without language tokens and without a chat template: rejected as in 002.
+    let mut plain = TestGguf::madlad("Plain T5");
+    plain.set(
+        "tokenizer.ggml.tokens",
+        GgufMeta::StrArray(vec!["<pad>".into(), "a".into(), "<2>".into()]),
+    );
+    plain.write(&path);
+    let info = gguf::read(&path).unwrap();
+    assert_eq!(info.meta.kind, ModelKind::General);
+    assert!(reason(info.validate(&path).unwrap_err()).contains("chat template"));
+
+    // Chat models are unchanged.
+    TestGguf::qwen35("Q").write(&path);
+    let info = gguf::read(&path).unwrap();
+    assert_eq!(
+        (info.meta.kind, info.meta.prompt_format),
+        (ModelKind::General, PromptFormat::Chat)
+    );
+}
+
+/// T038: the import estimate for MADLAD-400 3B covers the spike's measured 3.26 GB peak
+/// at the 1024-token context of `lang_tag` models (research R1, R3).
+#[test]
+fn t5_memory_estimate_covers_the_measured_peak() {
+    use offlinegloss_core::llm::memory;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("m.gguf");
+    TestGguf::madlad("M").write(&path);
+    let mut meta = gguf::read(&path).unwrap().meta;
+    // The real file's header (madlad400-3b-mt-q4_k_m.gguf).
+    meta.n_layer = 32;
+    meta.n_layer_kv = 32;
+    meta.n_head_kv = 16;
+    meta.key_length = 128;
+    meta.value_length = 128;
+    let est = memory::estimate_file(1_858_124_864, &meta, 1024);
+    assert!(est >= 3_260_000_000, "{est}");
+    assert!(est <= 4_000_000_000, "{est}");
+}

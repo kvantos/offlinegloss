@@ -1,6 +1,5 @@
 ---
 source: crates/core/tests/eval.rs
-assertion_line: 129
 expression: md
 ---
 # OfflineGloss evaluation report
@@ -8,6 +7,7 @@ expression: md
 | | |
 |---|---|
 | Model | tiny — Tiny |
+| Kind | general |
 | Model version | 1 |
 | File sha256 | abababababababababababababababababababababababababababababababab |
 | Eval set | v1 |

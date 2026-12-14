@@ -12,7 +12,6 @@ use super::registry::{self, InstalledModel};
 use crate::cancel::CancelFlag;
 use crate::dict::install::sha256_file;
 use crate::paths::Paths;
-use crate::settings::Settings;
 use crate::userdata::db::UserDb;
 use crate::{CoreError, Result};
 
@@ -21,6 +20,8 @@ pub struct InstallOutcome {
     pub model: InstalledModel,
     /// The model became the active one (no usable model was active before).
     pub became_active: bool,
+    /// A translation-only model became `translate.model` (none was set before; 007).
+    pub became_translation: bool,
 }
 
 /// Installs `item` from its complete download `part`.
@@ -60,13 +61,10 @@ pub fn install_from_part(
     let model = registry::catalog_row(item, info.meta, info.file_size);
     registry::upsert(db, &model)?;
 
-    let settings = Settings::load(config_file)?;
-    let has_active = registry::active(db, &settings)?.is_some();
-    if !has_active {
-        registry::set_active(config_file, Some(&model.id))?;
-    }
+    let (became_active, became_translation) = registry::assign_first_role(db, config_file, &model)?;
     Ok(InstallOutcome {
         model,
-        became_active: !has_active,
+        became_active,
+        became_translation,
     })
 }

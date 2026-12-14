@@ -59,6 +59,43 @@ impl TestGguf {
         }
     }
 
+    /// A MADLAD-400-like translation-only model: `t5`, `<2xx>` language tokens, no chat
+    /// template (specs/007-model-choices research R1).
+    pub fn madlad(name: &str) -> Self {
+        let mut g = Self::qwen35(name);
+        g.kv.retain(|(k, _)| !k.starts_with("qwen35.") && k != "tokenizer.chat_template");
+        g.set("general.architecture", GgufMeta::Str("t5".into()));
+        for (k, v) in [
+            ("block_count", 4),
+            ("context_length", 512),
+            ("embedding_length", 256),
+            ("attention.head_count", 4),
+            ("attention.key_length", 64),
+            ("attention.value_length", 64),
+            ("decoder_start_token_id", 0),
+        ] {
+            g.set(&format!("t5.{k}"), GgufMeta::U32(v));
+        }
+        g.set(
+            "tokenizer.ggml.tokens",
+            GgufMeta::StrArray(
+                [
+                    "<pad>",
+                    "</s>",
+                    "<unk>",
+                    "<2en>",
+                    "<2ru>",
+                    "<2zh>",
+                    "<2zh_Latn>",
+                    "▁a",
+                ]
+                .map(String::from)
+                .to_vec(),
+            ),
+        );
+        g
+    }
+
     /// A Gemma-4-like model: 10 layers, 4 shared, sliding window except every 5th.
     pub fn gemma4(name: &str) -> Self {
         let mut g = Self::qwen35(name);
@@ -172,7 +209,9 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 use crate::cancel::CancelFlag;
-use crate::llm::{GenEnd, GenOutcome, GenRequest, LlmEngine, LlmError, ModelInfo};
+use crate::llm::{
+    GenEnd, GenInput, GenOutcome, GenRequest, LlmEngine, LlmError, ModelInfo, PromptFormat,
+};
 
 /// One scripted reply: text chunks streamed with a delay before each.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -201,10 +240,14 @@ impl ScriptedTurn {
     }
 }
 
-/// A reply chosen when some message of the request contains `contains`.
+/// A reply chosen when some message of the request contains `contains`; with `seq2seq`,
+/// when a `Seq2Seq` input (tag and text, e.g. `<2ru> 我在读书`) contains it instead. Chat
+/// rules never match `Seq2Seq` inputs and the other way round.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ScriptedRule {
     pub contains: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub seq2seq: bool,
     #[serde(flatten)]
     pub turn: ScriptedTurn,
 }
@@ -274,6 +317,7 @@ impl ScriptedEngine {
                 name: format!("Scripted ({model_id})"),
                 n_ctx,
                 threads: 1,
+                prompt_format: PromptFormat::Chat,
             },
             queue: Mutex::new(script.turns.into()),
             rules: script.rules,
@@ -282,6 +326,12 @@ impl ScriptedEngine {
                 .unwrap_or_else(|| ScriptedTurn::text(&["ok"])),
             requests: Mutex::new(Vec::new()),
         }
+    }
+
+    /// Makes this a `lang_tag` (translation-only) or chat model.
+    pub fn with_prompt_format(mut self, f: PromptFormat) -> Self {
+        self.info.prompt_format = f;
+        self
     }
 
     /// "Loads" the engine: runs the script's load phase, reporting progress in 0..=1;
@@ -324,7 +374,12 @@ impl ScriptedEngine {
         }
         self.rules
             .iter()
-            .find(|r| req.messages.iter().any(|m| m.content.contains(&r.contains)))
+            .find(|r| match &req.input {
+                GenInput::Chat(msgs) => {
+                    !r.seq2seq && msgs.iter().any(|m| m.content.contains(&r.contains))
+                }
+                GenInput::Seq2Seq(text) => r.seq2seq && text.contains(&r.contains),
+            })
             .map_or_else(|| self.fallback.clone(), |r| r.turn.clone())
     }
 }
@@ -398,6 +453,11 @@ pub fn publish_test_model(dir: &Path, base_url: &str, id: &str, version: &str) -
         source_url: "https://example.org/model".into(),
         description: None,
         default: false,
+        kind: crate::llm::ModelKind::General,
+        prompt_format: crate::llm::PromptFormat::Chat,
+        speed: None,
+        ttft_ms: None,
+        note: None,
     }
 }
 
@@ -420,10 +480,31 @@ pub fn install_test_model(
     item.file_size = size;
     let row = registry::catalog_row(&item, meta, size);
     registry::upsert(&db, &row).expect("insert model");
-    let settings = crate::settings::Settings::load(config_file).expect("settings");
-    if registry::active(&db, &settings).expect("active").is_none() {
-        registry::set_active(config_file, Some(id)).expect("set active");
-    }
+    registry::assign_first_role(&db, config_file, &row).expect("roles");
+    row
+}
+
+/// Registers a synthetic translation-only catalog model (`lang_tag`, zh/en/ru) like
+/// [`install_test_model`]; the first one becomes `translate.model`.
+pub fn install_test_translation_model(
+    paths: &crate::paths::Paths,
+    config_file: &Path,
+    id: &str,
+) -> crate::llm::registry::InstalledModel {
+    use crate::llm::registry;
+    let db = crate::userdata::db::UserDb::open(&paths.user_db()).expect("open user.db");
+    let file = paths.models_dir().join(format!("{id}.gguf"));
+    std::fs::create_dir_all(paths.models_dir()).expect("models dir");
+    let size = TestGguf::madlad(&format!("Test {id}")).write(&file);
+    let meta = crate::llm::gguf::read(&file).expect("valid test gguf").meta;
+    let scratch = tempfile::tempdir().expect("temp dir");
+    let mut item = publish_test_model(scratch.path(), "http://127.0.0.1:1", id, "1");
+    item.file_size = size;
+    item.kind = crate::llm::ModelKind::Translation;
+    item.prompt_format = PromptFormat::LangTag;
+    let row = registry::catalog_row(&item, meta, size);
+    registry::upsert(&db, &row).expect("insert model");
+    registry::assign_first_role(&db, config_file, &row).expect("roles");
     row
 }
 
@@ -437,12 +518,24 @@ pub fn model_catalog_json(models: &[CatalogModel]) -> String {
     .expect("serializable")
 }
 
+/// A format-2 catalog document (specs/007-model-choices `models-v2.json`), newer than the
+/// built-in one.
+pub fn model_catalog_v2_json(models: &[CatalogModel]) -> String {
+    ModelCatalog {
+        format: crate::llm::catalog::MODEL_CATALOG_FORMAT,
+        generated_at: "2099-01-01T00:00:00Z".into(),
+        models: models.to_vec(),
+    }
+    .to_pretty_json()
+}
+
 /// A script answering every eval item: explanations (a valid JSON with sense "book"),
 /// and translations in the requested target language.
 pub fn eval_script() -> Script {
     let answer = r#"{"lemma": "книга", "pos": "noun", "pronunciation": "", "meaning_in_context": "a book", "senses": ["book"], "examples": [], "notes": ""}"#;
     let rule = |contains: &str, text: &str| ScriptedRule {
         contains: contains.into(),
+        seq2seq: false,
         turn: ScriptedTurn::text(&[text]),
     };
     Script {
@@ -463,7 +556,7 @@ mod tests {
 
     fn req(text: &str) -> GenRequest {
         GenRequest {
-            messages: vec![ChatMessage::user(text)],
+            input: GenInput::Chat(vec![ChatMessage::user(text)]),
             max_tokens: 10,
             temperature: 0.0,
             top_p: 1.0,
@@ -486,7 +579,7 @@ mod tests {
             (out.text.as_str(), out.end, out.tokens),
             ("Я читаю", GenEnd::Stop, 2)
         );
-        assert_eq!(e.requests()[0].messages[0].content, "hi");
+        assert_eq!(e.requests()[0].messages()[0].content, "hi");
     }
 
     #[test]
@@ -494,6 +587,7 @@ mod tests {
         let script = Script {
             rules: vec![ScriptedRule {
                 contains: "Chinese".into(),
+                seq2seq: false,
                 turn: ScriptedTurn::text(&["你好"]),
             }],
             ..Script::default()
@@ -510,6 +604,100 @@ mod tests {
             e.generate(&req("other"), &c, &mut |_| {}).unwrap().text,
             "ok"
         );
+    }
+
+    fn seq2seq(text: &str) -> GenRequest {
+        GenRequest {
+            input: GenInput::Seq2Seq(text.to_owned()),
+            ..req("")
+        }
+    }
+
+    fn seq2seq_script() -> Script {
+        Script {
+            rules: vec![
+                ScriptedRule {
+                    contains: "<2ru> 我在读书".into(),
+                    seq2seq: true,
+                    turn: ScriptedTurn::slow(&["Я ", "читаю ", "книгу."], 20),
+                },
+                ScriptedRule {
+                    contains: "Chinese".into(),
+                    seq2seq: false,
+                    turn: ScriptedTurn::text(&["你好"]),
+                },
+            ],
+            ..Script::default()
+        }
+    }
+
+    #[test]
+    fn seq2seq_rules_match_tag_and_text_and_stream() {
+        let e = ScriptedEngine::new(seq2seq_script());
+        let mut seen = Vec::new();
+        let out = e
+            .generate(
+                &seq2seq("<2ru> 我在读书。"),
+                &CancelFlag::new(),
+                &mut |t| seen.push(t.to_owned()),
+            )
+            .unwrap();
+        assert_eq!(seen, ["Я ", "читаю ", "книгу."]);
+        assert_eq!(
+            (out.text.as_str(), out.end),
+            ("Я читаю книгу.", GenEnd::Stop)
+        );
+        // Another target tag does not match.
+        let c = CancelFlag::new();
+        assert_eq!(
+            e.generate(&seq2seq("<2en> 我在读书。"), &c, &mut |_| {})
+                .unwrap()
+                .text,
+            "ok"
+        );
+        assert_eq!(
+            e.requests()[0].input,
+            GenInput::Seq2Seq("<2ru> 我在读书。".into())
+        );
+    }
+
+    #[test]
+    fn chat_and_seq2seq_rules_never_cross() {
+        let e = ScriptedEngine::new(seq2seq_script());
+        let c = CancelFlag::new();
+        // A chat request containing the tag text does not use the Seq2Seq rule.
+        assert_eq!(
+            e.generate(&req("<2ru> 我在读书。"), &c, &mut |_| {})
+                .unwrap()
+                .text,
+            "ok"
+        );
+        // A Seq2Seq input containing a chat rule's text does not use the chat rule.
+        assert_eq!(
+            e.generate(&seq2seq("<2zh> Chinese"), &c, &mut |_| {})
+                .unwrap()
+                .text,
+            "ok"
+        );
+        assert_eq!(
+            e.generate(&req("into Chinese"), &c, &mut |_| {})
+                .unwrap()
+                .text,
+            "你好"
+        );
+    }
+
+    #[test]
+    fn seq2seq_honours_cancellation() {
+        let e = ScriptedEngine::new(seq2seq_script());
+        let cancel = CancelFlag::new();
+        let c2 = cancel.clone();
+        let out = e
+            .generate(&seq2seq("<2ru> 我在读书。"), &cancel, &mut |_| {
+                c2.cancel()
+            })
+            .unwrap();
+        assert_eq!((out.text.as_str(), out.end), ("Я ", GenEnd::Cancelled));
     }
 
     #[test]
@@ -575,11 +763,13 @@ mod tests {
     #[test]
     fn script_json_round_trip() {
         let json = r#"{"turns":[{"chunks":["a"],"delay_ms":5}],
-                       "rules":[{"contains":"x","chunks":["y"]}],
+                       "rules":[{"contains":"x","chunks":["y"]},
+                                {"contains":"<2ru>","seq2seq":true,"chunks":["z"]}],
                        "load":{"steps":2,"delay_ms":1}}"#;
         let s: Script = serde_json::from_str(json).unwrap();
         assert_eq!(s.turns[0].delay_ms, 5);
         assert_eq!(s.rules[0].turn.chunks, ["y"]);
+        assert!(!s.rules[0].seq2seq && s.rules[1].seq2seq);
         assert_eq!(s.load.unwrap().steps, 2);
     }
 }

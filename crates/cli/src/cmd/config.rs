@@ -4,6 +4,8 @@ use std::path::PathBuf;
 
 use clap::{Args, Subcommand};
 use offlinegloss_core::dict::catalog::is_allowed_url;
+use offlinegloss_core::lang::Lang;
+use offlinegloss_core::llm::catalog::is_valid_model_id;
 use offlinegloss_core::paths;
 use offlinegloss_core::settings::{ColorMode, Settings};
 use serde_json::json;
@@ -12,8 +14,8 @@ use super::Ctx;
 use crate::output::{CliError, CliResult, exit};
 
 const KEYS: &str = "history.enabled, catalog_url, output.color, data_dir, model.active, \
-model.catalog_url, model.idle_unload_secs, model.threads, model.context, translate.target, \
-explain.lang";
+model.catalog_url, model.idle_unload_secs, model.threads, model.context, \
+model.by_language.<zh|en|ru>, translate.target, translate.model, explain.lang";
 
 #[derive(Debug, Args)]
 pub struct ConfigArgs {
@@ -25,13 +27,34 @@ pub struct ConfigArgs {
 enum ConfigCmd {
     /// Print the effective value of a setting
     Get { key: String },
-    /// Change a setting (an empty value resets catalog_url, data_dir, model.active and
-    /// model.catalog_url to the default)
+    /// Change a setting (an empty value resets catalog_url, data_dir, model.active,
+    /// model.catalog_url and translate.model to the default and removes a
+    /// model.by_language rule)
     Set { key: String, value: String },
 }
 
 fn unknown(key: &str) -> CliError {
     CliError::Usage(format!("unknown setting '{key}' (known: {KEYS})"))
+}
+
+/// `model.by_language.<lang>` → the language; another language is a usage error naming the key.
+fn by_language_key(key: &str) -> Option<CliResult<Lang>> {
+    let lang = key.strip_prefix("model.by_language.")?;
+    Some(lang.parse().map_err(|_| {
+        CliError::Usage(format!(
+            "unknown setting '{key}': model.by_language takes zh, en or ru"
+        ))
+    }))
+}
+
+fn model_id(key: &str, value: &str) -> CliResult<String> {
+    if is_valid_model_id(value) {
+        Ok(value.to_owned())
+    } else {
+        Err(CliError::Usage(format!(
+            "invalid value for {key}: a model id (2–64 lowercase letters, digits, '.' or '-')"
+        )))
+    }
 }
 
 fn color_name(c: ColorMode) -> &'static str {
@@ -44,6 +67,9 @@ fn color_name(c: ColorMode) -> &'static str {
 
 /// Effective value: configured, overridden (data dir), or default.
 fn get(ctx: &Ctx, s: &Settings, key: &str) -> CliResult<serde_json::Value> {
+    if let Some(lang) = by_language_key(key) {
+        return Ok(json!(s.model.by_language.get(&lang?)));
+    }
     Ok(match key {
         "history.enabled" => json!(s.history.enabled),
         "catalog_url" => json!(s.catalog_url()),
@@ -55,6 +81,7 @@ fn get(ctx: &Ctx, s: &Settings, key: &str) -> CliResult<serde_json::Value> {
         "model.threads" => json!(s.model.threads),
         "model.context" => json!(s.model.context),
         "translate.target" => json!(s.translate.target),
+        "translate.model" => json!(s.translate.model),
         "explain.lang" => json!(s.explain.lang),
         _ => return Err(unknown(key)),
     })
@@ -62,6 +89,15 @@ fn get(ctx: &Ctx, s: &Settings, key: &str) -> CliResult<serde_json::Value> {
 
 fn set(s: &mut Settings, key: &str, value: &str) -> CliResult<()> {
     let invalid = |m: &str| CliError::Usage(format!("invalid value for {key}: {m}"));
+    if let Some(lang) = by_language_key(key) {
+        let lang = lang?;
+        if value.is_empty() {
+            s.model.by_language.remove(&lang);
+        } else {
+            s.model.by_language.insert(lang, model_id(key, value)?);
+        }
+        return Ok(());
+    }
     match key {
         "history.enabled" => {
             s.history.enabled = match value {
@@ -124,6 +160,8 @@ fn set(s: &mut Settings, key: &str, value: &str) -> CliResult<()> {
         "translate.target" => {
             s.translate.target = value.parse().map_err(|e: String| invalid(&e))?
         }
+        "translate.model" if value.is_empty() => s.translate.model = None,
+        "translate.model" => s.translate.model = Some(model_id(key, value)?),
         "explain.lang" => s.explain.lang = value.parse().map_err(|e: String| invalid(&e))?,
         _ => return Err(unknown(key)),
     }

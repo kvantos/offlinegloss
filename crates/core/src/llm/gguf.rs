@@ -8,6 +8,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use super::{ModelKind, PromptFormat};
 use crate::{CoreError, Result};
 
 const MAGIC: &[u8; 4] = b"GGUF";
@@ -146,6 +147,13 @@ pub struct ModelMeta {
     pub value_length: u32,
     pub n_ctx_train: u32,
     pub has_chat_template: bool,
+    /// What the model does (specs/007-model-choices data-model.md §4): from the catalog
+    /// entry, or detected on import. Rows written by 002 have none: `general`.
+    #[serde(default)]
+    pub kind: ModelKind,
+    /// How its input is built (§4); rows written by 002: `chat`.
+    #[serde(default)]
+    pub prompt_format: PromptFormat,
 }
 
 impl ModelMeta {
@@ -175,7 +183,8 @@ pub struct GgufInfo {
 
 impl GgufInfo {
     /// Checks an import candidate (FR-005, contracts/cli.md `model import`): supported
-    /// architecture, a chat template, and tensor data that fits in the file.
+    /// architecture, a chat template (a translation-only model needs none), and tensor data that
+    /// fits in the file.
     pub fn validate(&self, path: &Path) -> Result<()> {
         if !SUPPORTED_ARCHS.contains(&self.meta.arch.as_str()) {
             return Err(CoreError::invalid(
@@ -183,7 +192,7 @@ impl GgufInfo {
                 format!("unsupported model architecture '{}'", self.meta.arch),
             ));
         }
-        if self.chat_template.is_none() {
+        if self.chat_template.is_none() && self.meta.kind.is_general() {
             return Err(CoreError::invalid(
                 path,
                 "the model has no chat template (only chat/instruct models are supported)",
@@ -203,6 +212,20 @@ impl GgufInfo {
         }
         Ok(())
     }
+}
+
+/// Architectures with an encoder (llama.cpp runs them with `llama_encode`).
+pub const ENCODER_DECODER_ARCHS: &[&str] = &["t5"];
+
+/// `<2xx>` or `<2xx_Script>`: a MADLAD target-language token.
+fn is_lang_tag(b: &[u8]) -> bool {
+    b.starts_with(b"<2")
+        && b.ends_with(b">")
+        && b.len() >= 5
+        && b[2..b.len() - 1]
+            .iter()
+            .all(|c| c.is_ascii_alphanumeric() || *c == b'_')
+        && b[2].is_ascii_lowercase()
 }
 
 /// A metadata value; arrays keep only what the reader needs.
@@ -278,6 +301,37 @@ impl<R: Read + Seek> Reader<R> {
         String::from_utf8(buf)
             .map_err(|_| CoreError::invalid(&self.path, "invalid UTF-8 in header"))
     }
+    /// Reads the token list (an array), counting `<2xx>` language tags (007 research R1).
+    fn count_lang_tags(&mut self) -> Result<usize> {
+        let elem = self.u32()?;
+        let n = self.len(MAX_ITEMS, "array length")?;
+        if elem != 8 {
+            return match elem {
+                0 | 1 | 7 => self.skip(n),
+                2 | 3 => self.skip(n * 2),
+                4..=6 => self.skip(n * 4),
+                10..=12 => self.skip(n * 8),
+                _ => Err(CoreError::invalid(&self.path, "corrupt header: token list")),
+            }
+            .map(|()| 0);
+        }
+        let mut tags = 0;
+        for _ in 0..n {
+            let len = self.len(MAX_STRING, "string length")?;
+            // Tags are short (`<2en>`, `<2zh_Latn>`); skip anything longer unread.
+            if (5..=16).contains(&len) {
+                let mut buf = vec![0u8; len as usize];
+                self.r.read_exact(&mut buf).map_err(|e| self.err(e))?;
+                if is_lang_tag(&buf) {
+                    tags += 1;
+                }
+            } else {
+                self.skip(len)?;
+            }
+        }
+        Ok(tags)
+    }
+
     fn skip_string(&mut self) -> Result<()> {
         let n = self.len(MAX_STRING, "string length")?;
         self.skip(n)
@@ -411,9 +465,14 @@ pub fn read(path: &Path) -> Result<GgufInfo> {
     let kv_count = r.len(MAX_ITEMS, "metadata count")?;
 
     let mut kv = std::collections::HashMap::new();
+    let mut lang_tags = 0usize;
     for _ in 0..kv_count {
         let key = r.string()?;
         let ty = r.u32()?;
+        if key == "tokenizer.ggml.tokens" && ty == 9 {
+            lang_tags = r.count_lang_tags()?;
+            continue;
+        }
         let keep = key.starts_with("general.")
             || key == "tokenizer.chat_template"
             || !key.starts_with("tokenizer.");
@@ -477,6 +536,18 @@ pub fn read(path: &Path) -> Result<GgufInfo> {
         n_ctx_train: u("context_length").unwrap_or(0),
         has_chat_template: str_of("tokenizer.chat_template").is_some(),
         arch: arch.clone(),
+        kind: ModelKind::General,
+        prompt_format: PromptFormat::Chat,
+    };
+    // data-model.md §4: an encoder-decoder with `<2xx>` target-language tokens (MADLAD).
+    let meta = if ENCODER_DECODER_ARCHS.contains(&arch.as_str()) && lang_tags > 0 {
+        ModelMeta {
+            kind: ModelKind::Translation,
+            prompt_format: PromptFormat::LangTag,
+            ..meta
+        }
+    } else {
+        meta
     };
     Ok(GgufInfo {
         version,

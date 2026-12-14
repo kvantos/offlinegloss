@@ -48,6 +48,17 @@ impl Env {
         self
     }
 
+    /// Registers a synthetic translation-only model (the first one becomes
+    /// `translate.model`).
+    pub fn translation_model(&self, id: &str) -> &Self {
+        offlinegloss_core::test_util::llm::install_test_translation_model(
+            &self.t.paths,
+            &self.config,
+            id,
+        );
+        self
+    }
+
     pub fn set_script(&self, script: &Script) {
         std::fs::write(&self.script, serde_json::to_string(script).unwrap()).unwrap();
     }
@@ -64,7 +75,9 @@ impl Env {
             .env("OFFLINEGLOSS_CONFIG", &self.config)
             .env("OFFLINEGLOSS_TEST_ENGINE", &self.script)
             .env_remove("OFFLINEGLOSS_DATA_DIR")
-            .env_remove("OFFLINEGLOSS_DEBUG_AVAILABLE_MEM");
+            .env_remove("OFFLINEGLOSS_DEBUG_AVAILABLE_MEM")
+            .env_remove("OFFLINEGLOSS_DEBUG_TOTAL_MEM")
+            .env_remove("OFFLINEGLOSS_DEBUG_MACHINE_CLASS");
         for (k, v) in &self.extra_env {
             c.env(k, v);
         }
@@ -95,6 +108,36 @@ impl Env {
         let (code, out, err) = self.run(&a);
         let v = serde_json::from_str(&out).unwrap_or_else(|e| panic!("{e}: {out} / {err}"));
         (code, v)
+    }
+
+    /// Runs on a pseudo-terminal (stdin, stdout and stderr are a TTY) with `script` from
+    /// util-linux, typing `input`; returns (exit code, everything printed).
+    #[cfg(target_os = "linux")]
+    pub fn run_tty(&self, args: &[&str], input: &str) -> (i32, String) {
+        let cmd = self.command();
+        let quote =
+            |s: &std::ffi::OsStr| format!("'{}'", s.to_string_lossy().replace('\'', "'\\''"));
+        let mut line = quote(cmd.get_program());
+        for a in cmd.get_args().chain(args.iter().map(std::ffi::OsStr::new)) {
+            line.push(' ');
+            line.push_str(&quote(a));
+        }
+        let mut script = std::process::Command::new("script");
+        script.args(["-q", "-e", "-c", &line, "/dev/null"]);
+        for (k, v) in cmd.get_envs() {
+            match v {
+                Some(v) => script.env(k, v),
+                None => script.env_remove(k),
+            };
+        }
+        let o = Command::from_std(script)
+            .write_stdin(input.to_owned())
+            .output()
+            .unwrap();
+        (
+            o.status.code().unwrap_or(-1),
+            String::from_utf8_lossy(&o.stdout).into_owned(),
+        )
     }
 
     /// Starts the binary with piped stdin/stdout/stderr.

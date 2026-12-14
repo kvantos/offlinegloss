@@ -17,6 +17,12 @@ pub fn lang_name(l: Lang) -> &'static str {
 }
 
 /// Messages for translating one part of a text (research R5, FR-014).
+/// Input of a `lang_tag` (translation-only) model: MADLAD's target tag, a space and the
+/// text; no system prompt, no chat template (specs/007-model-choices research R1).
+pub fn lang_tag_input(text: &str, to: Lang) -> String {
+    format!("<2{}> {text}", to.as_str())
+}
+
 pub fn translation_messages(text: &str, from: Lang, to: Lang) -> Vec<ChatMessage> {
     vec![
         ChatMessage::system(format!(
@@ -132,6 +138,18 @@ pub fn explanation_messages(p: &ExplainPrompt<'_>) -> Vec<ChatMessage> {
 
 #[cfg(test)]
 mod tests {
+    /// 007 T024: MADLAD's input is the target tag and the text, nothing else (research R1).
+    #[test]
+    fn lang_tag_input_is_tag_space_text() {
+        use crate::lang::Lang;
+        assert_eq!(
+            super::lang_tag_input("我在读书。", Lang::En),
+            "<2en> 我在读书。"
+        );
+        assert_eq!(super::lang_tag_input("I read.", Lang::Zh), "<2zh> I read.");
+        assert_eq!(super::lang_tag_input("I read.", Lang::Ru), "<2ru> I read.");
+    }
+
     use super::*;
 
     fn render(msgs: &[ChatMessage]) -> String {

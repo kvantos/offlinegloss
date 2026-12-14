@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use clap::Args;
 use offlinegloss_core::lang::Lang;
 use offlinegloss_core::llm::prompt::PROMPT_VERSION;
+use offlinegloss_core::llm::registry::{ChoiceReason, ModelChoice};
 use offlinegloss_core::llm::translate::{self, TranslateRequest, Translation};
 use offlinegloss_core::llm::{LlmEngine, service};
 use offlinegloss_core::sysmem::DeviceClass;
@@ -72,27 +73,40 @@ fn plan(
     })
 }
 
+/// The model for `req` (specs/007-model-choices data-model.md §3).
+fn choose(ctx: &Ctx, args: &TranslateArgs, req: &TranslateRequest) -> CliResult<ModelChoice> {
+    let (source, _) = translate::source_lang(&req.text, req.from)?;
+    engine::choose_translate(ctx, &args.engine, Some(source), Some(req.to))
+}
+
 fn one_shot(ctx: &Ctx, args: &TranslateArgs, text: &str) -> CliResult {
     let req = plan(ctx, text, args.from, args.to)?;
     let interrupt = Interrupt::install(true);
-    let model = engine::select_model(ctx, &args.engine, "Translation")?;
-    let engine = engine::load(ctx, &args.engine, &model, &interrupt.cancel)?;
+    let choice = choose(ctx, args, &req)?;
+    engine::print_notes(&choice);
+    let engine = engine::load(ctx, &args.engine, &choice.model, &interrupt.cancel)?;
     let started = Instant::now();
-    let t = run_one(ctx, engine.as_ref(), &req, &interrupt)?;
+    let t = run_one(ctx, engine.as_ref(), &choice, &req, &interrupt)?;
     record(ctx, &req, &t);
-    finish(ctx, &t, started.elapsed())
+    finish(ctx, &t, choice.reason, started.elapsed())
 }
 
 /// Translates one request, streaming to stdout unless `--json`.
 fn run_one(
     ctx: &Ctx,
     engine: &dyn LlmEngine,
+    choice: &ModelChoice,
     req: &TranslateRequest,
     interrupt: &Interrupt,
 ) -> CliResult<Translation> {
     let (source, _) = translate::source_lang(&req.text, req.from)?;
     if !ctx.out.json {
-        eprintln!("{source} → {} · {}", req.to, engine.model_info().id);
+        eprintln!(
+            "{source} → {} · {}{}",
+            req.to,
+            engine.model_info().id,
+            engine::reason_suffix(choice)
+        );
     }
     let json = ctx.out.json;
     let max_part = DeviceClass::current().max_part_tokens();
@@ -128,7 +142,7 @@ fn record(ctx: &Ctx, req: &TranslateRequest, t: &Translation) {
     );
 }
 
-fn finish(ctx: &Ctx, t: &Translation, elapsed: Duration) -> CliResult {
+fn finish(ctx: &Ctx, t: &Translation, reason: ChoiceReason, elapsed: Duration) -> CliResult {
     if t.cancelled {
         if ctx.out.json {
             return Err(CliError::Core(offlinegloss_core::CoreError::Cancelled));
@@ -139,7 +153,8 @@ fn finish(ctx: &Ctx, t: &Translation, elapsed: Duration) -> CliResult {
     if ctx.out.json {
         ctx.out.print_json(&json!({
             "text": t.text, "from": t.from, "to": t.to, "detected": t.detected,
-            "model": t.model_id, "parts": t.parts, "ms": elapsed.as_millis() as u64,
+            "model": t.model_id, "model_reason": reason.as_str(), "parts": t.parts,
+            "ms": elapsed.as_millis() as u64,
         }));
     }
     Ok(exit::OK)
@@ -148,16 +163,17 @@ fn finish(ctx: &Ctx, t: &Translation, elapsed: Duration) -> CliResult {
 /// `translate -i`: one request per line; `:to`, `:from`, `:unload`, `:quit`.
 fn interactive(ctx: &Ctx, args: &TranslateArgs) -> CliResult {
     let interrupt = Interrupt::install(false);
-    let model = engine::select_model(ctx, &args.engine, "Translation")?;
+    // The usual model, for the greeting; each request resolves its own (data-model.md §3).
+    let usual = engine::choose_translate(ctx, &args.engine, args.from, args.to)?;
     let mut to = args.to;
     let mut from = args.from;
-    let mut loaded: Option<Box<dyn LlmEngine>> = None;
+    let mut loaded: Option<(String, Box<dyn LlmEngine>)> = None;
     let tty = std::io::stdin().is_terminal();
     if tty {
         eprintln!(
             "Interactive translation with {}. One text per line; :to <lang>, :from <lang>|auto, \
              :unload, :quit.",
-            model.id
+            usual.model.id
         );
     }
     // Lines come from a reader thread so the model can be unloaded while idle (FR-010).
@@ -238,10 +254,26 @@ fn interactive(ctx: &Ctx, args: &TranslateArgs) -> CliResult {
                 continue;
             }
         };
+        let choice = match choose(ctx, args, &req) {
+            Ok(c) => c,
+            Err(e) => {
+                ctx.out.error(&e);
+                continue;
+            }
+        };
         interrupt.set_busy(true);
+        if loaded
+            .as_ref()
+            .is_some_and(|(id, _)| *id != choice.model.id)
+        {
+            // One model at a time: free the previous one first (FR-019).
+            loaded = None;
+            eprintln!("loading {} ({})…", choice.model.id, choice.reason.as_str());
+        }
         if loaded.is_none() {
-            match engine::load(ctx, &args.engine, &model, &interrupt.cancel) {
-                Ok(e) => loaded = Some(e),
+            engine::print_notes(&choice);
+            match engine::load(ctx, &args.engine, &choice.model, &interrupt.cancel) {
+                Ok(e) => loaded = Some((choice.model.id.clone(), e)),
                 Err(e) if e.code() == "cancelled" => {
                     interrupt.set_busy(false);
                     eprintln!("[cancelled]");
@@ -250,14 +282,17 @@ fn interactive(ctx: &Ctx, args: &TranslateArgs) -> CliResult {
                 Err(e) => return Err(e),
             }
         }
-        let engine = loaded.as_deref().expect("loaded above");
+        let engine = loaded
+            .as_ref()
+            .map(|(_, e)| e.as_ref())
+            .expect("loaded above");
         let started = Instant::now();
-        let result = run_one(ctx, engine, &req, &interrupt);
+        let result = run_one(ctx, engine, &choice, &req, &interrupt);
         interrupt.set_busy(false);
         match result {
             Ok(t) => {
                 record(ctx, &req, &t);
-                finish(ctx, &t, started.elapsed())?;
+                finish(ctx, &t, choice.reason, started.elapsed())?;
             }
             Err(e) => ctx.out.error(&e),
         }

@@ -2,8 +2,8 @@
 //! and word explanation. Used by the CLI now and by the server in feature 003.
 
 use super::explain::{self, ExplainRequest, Explanation, ExplanationBody};
-use super::translate::{self, ThinkFilter, TranslateRequest, Translation};
-use super::{GenEnd, GenRequest, LlmEngine, LlmError, grammar, prompt};
+use super::translate::{self, EntityFilter, ThinkFilter, TranslateRequest, Translation};
+use super::{GenEnd, GenInput, GenRequest, LlmEngine, LlmError, PromptFormat, grammar, prompt};
 use crate::CoreError;
 use crate::cancel::CancelFlag;
 use crate::dict::EntryHit;
@@ -33,8 +33,10 @@ impl TrailTrim {
 
 /// Translates `req`, streaming the text to `on_text` as it is produced. Long texts are
 /// split into parts of at most `max_part_tokens` input tokens, translated in order and
-/// joined with the original separators (FR-015). Cancellation returns the partial text
-/// with `cancelled: true`.
+/// joined with the original separators (FR-015). A `lang_tag` (translation-only) model
+/// gets sentence pieces of at most [`translate::SEQ2SEQ_PIECE_TOKENS`] instead, as
+/// encoder-decoder requests, greedily (007 research R1, R7). Cancellation returns the
+/// partial text with `cancelled: true`.
 pub fn translate(
     engine: &dyn LlmEngine,
     req: &TranslateRequest,
@@ -47,7 +49,13 @@ pub fn translate(
     if from == req.to {
         return Err(CoreError::InvalidInput(format!("source and target are both {from}")).into());
     }
-    let parts = translate::split_parts(&req.text, max_part_tokens, &|t| engine.count_tokens(t));
+    let seq2seq = engine.model_info().prompt_format == PromptFormat::LangTag;
+    let count = |t: &str| engine.count_tokens(t);
+    let parts = if seq2seq {
+        translate::split_sentences(&req.text, translate::SEQ2SEQ_PIECE_TOKENS, &count)
+    } else {
+        translate::split_parts(&req.text, max_part_tokens, &count)
+    };
     let mut result = Translation {
         text: String::new(),
         from,
@@ -62,33 +70,70 @@ pub fn translate(
             result.cancelled = true;
             break;
         }
+        let (input, temperature) = if seq2seq {
+            (
+                GenInput::Seq2Seq(prompt::lang_tag_input(&part.text, req.to)),
+                0.0,
+            )
+        } else {
+            (
+                GenInput::Chat(prompt::translation_messages(&part.text, from, req.to)),
+                TRANSLATE_TEMPERATURE,
+            )
+        };
         let gen_req = GenRequest {
-            messages: prompt::translation_messages(&part.text, from, req.to),
+            input,
             max_tokens: translate::max_output_tokens(engine.count_tokens(&part.text)),
-            temperature: TRANSLATE_TEMPERATURE,
+            temperature,
             top_p: TRANSLATE_TOP_P,
             grammar: None,
             json_schema: None,
         };
         let mut think = ThinkFilter::default();
+        let mut entities = EntityFilter::default();
         let mut trim = TrailTrim::default();
         let text = &mut result.text;
         let outcome = engine.generate(&gen_req, cancel, &mut |chunk| {
-            let shown = think.push(chunk);
+            let mut shown = think.push(chunk);
+            if seq2seq {
+                shown = entities.push(&shown);
+            }
             if !shown.is_empty() {
                 trim.push(&shown, on_text, text);
             }
         })?;
+        let tail = entities.finish();
+        if !tail.is_empty() {
+            trim.push(&tail, on_text, text);
+        }
         if outcome.end == GenEnd::Cancelled {
             result.cancelled = true;
             break;
         }
-        if i + 1 < parts.len() && !part.sep_after.is_empty() {
-            on_text(&part.sep_after);
-            result.text.push_str(&part.sep_after);
+        let sep = if seq2seq {
+            sentence_sep(&part.sep_after, req.to)
+        } else {
+            part.sep_after.as_str()
+        };
+        if i + 1 < parts.len() && !sep.is_empty() {
+            on_text(sep);
+            result.text.push_str(sep);
         }
     }
     Ok(result)
+}
+
+/// Between translated sentences of a `lang_tag` model: paragraph breaks as in the source,
+/// otherwise the target's own spacing (one space; none in Chinese), since the source
+/// spacing belongs to the source script.
+fn sentence_sep(source_sep: &str, to: crate::lang::Lang) -> &str {
+    if source_sep.contains('\n') {
+        source_sep
+    } else if to == crate::lang::Lang::Zh {
+        ""
+    } else {
+        " "
+    }
 }
 
 /// Sampling for explanations (research R8); the retry is greedy.
@@ -119,7 +164,7 @@ pub fn explain(
         dictionary: &reference,
     });
     let mut gen_req = GenRequest {
-        messages,
+        input: GenInput::Chat(messages),
         max_tokens: EXPLAIN_MAX_TOKENS,
         temperature: EXPLAIN_TEMPERATURE,
         top_p: TRANSLATE_TOP_P,
