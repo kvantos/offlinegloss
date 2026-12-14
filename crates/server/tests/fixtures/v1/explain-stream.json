@@ -1,0 +1,13 @@
+{
+  "request": { "method": "POST", "path": "/v1/explain", "body": { "word": "книгами", "stream": true } },
+  "status": 200,
+  "events": [
+    ["dictionary", { "entries": [ { "dict_id": "test-ru-en", "dict_name": "Test Russian–English",
+                                    "matched": { "kind": "form", "form": "книгами", "tags": "instrumental plural" },
+                                    "entry": { "headword": "книга" } } ] }],
+    ["meta", { "model": "gen", "model_reason": "active", "notes": [], "detected_from": "ru" }],
+    ["status", { "state": "loaded", "model": "gen" }],
+    ["done", { "word": "книгами", "lang": "en", "from": "ru", "model": "gen", "model_reason": "active", "notes": [],
+               "dictionary": [], "backed_by_dictionary": true, "explanation": { "structured": true, "lemma": "книга" } }]
+  ]
+}

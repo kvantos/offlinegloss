@@ -10,6 +10,8 @@ pub mod fav;
 pub mod history;
 pub mod lookup;
 pub mod model;
+pub mod serve;
+pub mod server;
 pub mod translate;
 
 use std::io::{BufRead, Write};

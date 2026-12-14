@@ -1,0 +1,5 @@
+{
+  "request": { "method": "GET", "path": "/v1/info", "token": "wrong" },
+  "status": 401,
+  "response": { "error": { "code": "unauthorized", "message": "missing or wrong access token" } }
+}

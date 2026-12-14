@@ -1,0 +1,8 @@
+{
+  "request": { "method": "POST", "path": "/v1/translate", "body": { "text": "Я читаю книгу." } },
+  "status": 200,
+  "response": {
+    "text": "我在读书。", "from": "ru", "to": "en", "detected": true,
+    "model": "gen", "model_reason": "active", "notes": [], "parts": 1, "ms": 12
+  }
+}

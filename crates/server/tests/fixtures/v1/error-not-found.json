@@ -1,0 +1,5 @@
+{
+  "request": { "method": "POST", "path": "/v1/translate", "body": { "text": "Я читаю книгу.", "to": "zh", "model": "no-such-model" } },
+  "status": 404,
+  "response": { "error": { "code": "not_found", "message": "not found: model 'no-such-model' is not installed" } }
+}

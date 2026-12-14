@@ -1,0 +1,5 @@
+{
+  "request": { "method": "GET", "path": "/v1/health" },
+  "status": 200,
+  "response": { "status": "ok", "server_version": "0.1.0", "api_version": 1 }
+}

@@ -52,6 +52,33 @@ and an `Accept: text/event-stream` request. Two parallel long translations: the 
 `busy` after 10 s with `Retry-After`. A request with `-H "Origin: http://example.com"` gets
 `403 forbidden`, with or without the token.
 
+**Outcome (T030, 2026-12-14, 16 GB CPU laptop, release build, one machine; data dir with
+Gemma 4 E2B as the active model, Qwen3.5 2B and others installed; CC-CEDICT and Wiktionary
+ru–en):**
+- `serve --listen 127.0.0.1:7739` printed the banner (address with the home-network hint,
+  `Engine: local · translation: gemma-4-e2b-q4km · explanations: gemma-4-e2b-q4km`,
+  dictionaries, token hint); no model was loaded at start. The token file was created with
+  mode 0600.
+- `health`, `info`, `lookup` (книгами → книга, form match), `suggest` (кни → 10 headwords)
+  answered as in `docs/api.md`.
+- The first `translate` with the active model got `503 memory` ("needs about 5.1 GB, 3.6 GB
+  available … such as 'qwen3.5-2b-q4km'"): the server's memory check works like the CLI's.
+  The rest of the check used `"model": "qwen3.5-2b-q4km"` (`model_reason` `explicit`).
+- `translate` Я читаю книгу. → 我正在看书。 in 2.5 s including the model load. `"stream": true`
+  sent `meta`, keep-alive comments, one `delta` per token, `done`; the `Accept:
+  text/event-stream` request streamed the same way. `explain книгами` with context gave a
+  structured explanation backed by the dictionary in 23 s.
+- Two long translations at once: the second got `503 busy` after 10.0 s with `Retry-After: 5`;
+  the first finished (106 s). A lookup during the generation took 4 ms (SC-004).
+- `Origin: http://example.com` → `403 forbidden` with the token and on `/v1/health`.
+- A client giving up mid-request (streamed and plain) is logged `translate 499`. During token
+  generation the model is free again 0.08 s later; while the engine still reads a long prompt
+  (before the first token), about 0.95 s later, because llama.cpp's prompt processing checks
+  the cancel flag less often (002 engine behavior; within SC-005's 1 s).
+- `kill -TERM` stopped the server in 0.3 s with exit 0 ("Server stopped.").
+- The log had one line per request (time, operation, status, duration, model) and no request
+  text; the texts used were found nowhere under the data dir (SC-007).
+
 ## 4. Story 3: MCP
 
 Claude Code:

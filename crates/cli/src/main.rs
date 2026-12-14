@@ -76,6 +76,10 @@ enum Command {
     Eval(cmd::eval::EvalArgs),
     /// Install and manage language models
     Model(cmd::model::ModelArgs),
+    /// Offer dictionaries, translation and explanations to other programs (HTTP API)
+    Serve(cmd::serve::ServeArgs),
+    /// The home server's access token
+    Server(cmd::server::ServerArgs),
     #[cfg(feature = "dev-fixtures")]
     #[command(hide = true)]
     Dev(cmd::dev::DevArgs),
@@ -115,6 +119,8 @@ fn run(cli: &Cli, out: &mut Output) -> CliResult {
         Command::Explain(a) => cmd::explain::run(&ctx, a),
         Command::Eval(a) => cmd::eval::run(&ctx, a),
         Command::Model(a) => cmd::model::run(&ctx, a),
+        Command::Serve(a) => cmd::serve::run(&ctx, a),
+        Command::Server(a) => cmd::server::run(&ctx, a),
         #[cfg(feature = "dev-fixtures")]
         Command::Dev(a) => cmd::dev::run(&ctx, a),
     }

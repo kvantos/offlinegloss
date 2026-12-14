@@ -1,0 +1,5 @@
+{
+  "request": { "method": "GET", "path": "/v1/dict/suggest?q=%D0%BA%D0%BD%D0%B8&limit=3" },
+  "status": 200,
+  "response": { "prefix": "кни", "suggestions": ["книга"] }
+}

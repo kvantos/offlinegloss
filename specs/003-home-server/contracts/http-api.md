@@ -120,10 +120,11 @@ Streaming: `dictionary`, `meta`, `status`… (when the model loads), then `done`
 ## Errors
 
 ```json
-{ "error": { "code": "busy", "message": "the model is busy with another request; try again in 5 seconds" } }
+{ "error": { "code": "busy", "message": "the model is busy with another request; try again in 5 seconds", "retry_after": 5 } }
 ```
 
-Codes and statuses: research R5. `busy` sets `Retry-After`. In a stream, the last event is
+Codes and statuses: research R5. `busy` sets `Retry-After` and `retry_after` (seconds; absent
+for other codes). In a stream, the last event is
 `event: error` with the same object as `error`.
 
 ## `POST /mcp` (and `GET /mcp` where the MCP transport uses it)

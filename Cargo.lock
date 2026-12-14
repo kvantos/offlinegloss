@@ -1583,9 +1583,12 @@ name = "offlinegloss-server"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "futures-util",
  "getrandom 0.4.3",
+ "http-body-util",
  "offlinegloss-core",
  "offlinegloss-llama",
+ "reqwest",
  "rmcp",
  "schemars",
  "serde",
@@ -1593,6 +1596,7 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tokio",
+ "tower",
 ]
 
 [[package]]
@@ -1986,6 +1990,8 @@ dependencies = [
  "rustls",
  "rustls-pki-types",
  "rustls-platform-verifier",
+ "serde",
+ "serde_json",
  "sync_wrapper",
  "tokio",
  "tokio-rustls",
