@@ -70,6 +70,12 @@ dependency.
   community file turns out to be broken.
 - MADLAD-400 7B/10B: better on paper, 2–3× larger and slower; not measured. Users can import them.
 
+**Full eval with the CLI (T043, 2026-12-14, 16 GB CPU laptop, eval set v1, one sentence per
+request):** 30/30 in the target language in every direction; median first token 325–361 ms;
+median 8.9–9.4 tokens/s. SC-004 holds (≥ 95 % in the target language, first token ≤ 2 s); the
+reviewer verdict above stands. The catalog entry now has `speed.cpu` 9.1 (Apple 18.2,
+estimated as for the other models) and `ttft_ms.cpu` 340.
+
 ## R2. Larger general models (16 GB tier)
 
 **Decision**: the 16 GB tier gets **Gemma 4 E4B** as its catalog entry (opt-in, not a default).

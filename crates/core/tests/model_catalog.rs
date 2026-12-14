@@ -44,11 +44,10 @@ fn builtin_catalog_is_valid_and_pinned() {
                 (ModelKind::Translation, PromptFormat::LangTag, false)
             );
             assert!(m.note.is_some());
-            // Speed figures come from its full eval with the CLI (007 T043).
-            continue;
+        } else {
+            assert_eq!(m.kind, ModelKind::General, "{}", m.id);
+            assert_eq!(m.prompt_format, PromptFormat::Chat, "{}", m.id);
         }
-        assert_eq!(m.kind, ModelKind::General, "{}", m.id);
-        assert_eq!(m.prompt_format, PromptFormat::Chat, "{}", m.id);
         let speed = m.speed.as_ref().expect("speed figures");
         assert!(
             speed.cpu.unwrap() > 0.0 && speed.apple_estimated,

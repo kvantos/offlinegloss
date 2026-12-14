@@ -10,7 +10,10 @@ use serde::{Deserialize, Serialize};
 
 use super::explain::{ExplainRequest, ExplanationBody};
 use super::translate::TranslateRequest;
-use super::{GenOutcome, GenRequest, LlmEngine, LlmError, ModelInfo, prompt, service};
+use super::{
+    GenOutcome, GenRequest, LlmEngine, LlmError, ModelInfo, ModelKind, PromptFormat, prompt,
+    service,
+};
 use crate::cancel::CancelFlag;
 use crate::dict::registry::OpenDict;
 use crate::dict::render::body_to_text;
@@ -61,6 +64,20 @@ impl EvalSet {
     /// The built-in set v1.
     pub fn v1() -> Self {
         serde_json::from_str(include_str!("eval_v1.json")).expect("valid built-in eval set")
+    }
+
+    /// [`EvalSet::items`] for a model of `kind`: a translation-only model gets translation
+    /// items only (FR-015).
+    pub fn items_for(
+        &self,
+        kind: ModelKind,
+        only: Option<EvalKind>,
+        limit: Option<usize>,
+    ) -> Vec<EvalItem> {
+        match kind {
+            ModelKind::Translation => self.items(Some(EvalKind::Translate), limit),
+            ModelKind::General => self.items(only, limit),
+        }
     }
 
     /// Items in fixed order: translations by direction ([`DIRECTIONS`]), then words by
@@ -138,10 +155,13 @@ impl EvalItem {
 }
 
 /// Report header (contracts/cli.md `eval`).
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EvalHeader {
     pub model_id: String,
     pub model_name: String,
+    /// Translation-only models have no word explanations (specs/007 FR-015).
+    #[serde(default)]
+    pub kind: ModelKind,
     pub model_version: String,
     pub model_sha256: Option<String>,
     pub eval_set: u32,
@@ -465,71 +485,291 @@ fn cell(s: &str) -> String {
         .replace('\n', "<br>")
 }
 
+/// Per-direction figures of a run (specs/007 data-model.md §5 EvalSummary.directions).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DirectionSummary {
+    /// `zh>en`
+    pub direction: String,
+    pub items: usize,
+    pub in_target: usize,
+    pub median_ttft_ms: Option<u64>,
+    pub median_tokens_per_s: Option<f64>,
+}
+
+/// Per-language word figures (specs/007 data-model.md §5 EvalSummary.words).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WordSummary {
+    pub lang: Lang,
+    pub items: usize,
+    pub structured: usize,
+    /// Words whose dictionary gloss appears among the senses…
+    pub matches: usize,
+    /// …of the words found in the installed dictionaries.
+    pub checked: usize,
+    pub median_total_ms: Option<u64>,
+}
+
+/// `<stem>.summary.json` (specs/007 data-model.md §5 EvalSummary), read by `eval compare`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EvalSummary {
+    pub format: u32,
+    pub header: EvalHeader,
+    pub complete: bool,
+    /// `--limit` or `--only` was given.
+    pub partial: bool,
+    pub directions: Vec<DirectionSummary>,
+    pub words: Vec<WordSummary>,
+    pub explanations_supported: bool,
+}
+
+pub const SUMMARY_FORMAT: u32 = 1;
+
+/// The summary of a run.
+pub fn summary(r: &EvalReport) -> EvalSummary {
+    let directions = DIRECTIONS
+        .iter()
+        .filter_map(|(from, to)| {
+            let d = format!("{from}>{to}");
+            let items: Vec<_> = r
+                .items
+                .iter()
+                .filter(|i| i.kind == EvalKind::Translate && i.direction == d)
+                .collect();
+            (!items.is_empty()).then(|| DirectionSummary {
+                in_target: items
+                    .iter()
+                    .filter(|i| i.in_target_lang == Some(true))
+                    .count(),
+                items: items.len(),
+                median_ttft_ms: median(items.iter().map(|i| i.ttft_ms as f64).collect())
+                    .map(|m| m.round() as u64),
+                median_tokens_per_s: median(items.iter().filter_map(|i| i.tokens_per_s).collect())
+                    .map(|m| (m * 10.0).round() / 10.0),
+                direction: d,
+            })
+        })
+        .collect();
+    let words = [Lang::Zh, Lang::En, Lang::Ru]
+        .into_iter()
+        .filter_map(|l| {
+            let items: Vec<_> = r
+                .items
+                .iter()
+                .filter(|i| i.kind == EvalKind::Explain && i.direction == l.as_str())
+                .collect();
+            let checked: Vec<bool> = items.iter().filter_map(|i| i.matches_dictionary).collect();
+            (!items.is_empty()).then(|| WordSummary {
+                lang: l,
+                items: items.len(),
+                structured: items.iter().filter(|i| i.structured == Some(true)).count(),
+                matches: checked.iter().filter(|m| **m).count(),
+                checked: checked.len(),
+                median_total_ms: median(items.iter().map(|i| i.total_ms as f64).collect())
+                    .map(|m| m.round() as u64),
+            })
+        })
+        .collect();
+    EvalSummary {
+        format: SUMMARY_FORMAT,
+        header: r.header.clone(),
+        complete: !r.incomplete,
+        partial: r.header.limit.is_some() || r.header.only.is_some(),
+        directions,
+        words,
+        explanations_supported: r.header.kind.is_general(),
+    }
+}
+
+fn arrow(direction: &str) -> String {
+    direction.replace('>', " → ")
+}
+
 /// The summary tables (also printed by the CLI).
 pub fn render_summary(r: &EvalReport) -> String {
+    let s = summary(r);
     let mut out = String::new();
-    let tr: Vec<&ItemResult> = r
-        .items
-        .iter()
-        .filter(|i| i.kind == EvalKind::Translate)
-        .collect();
-    if !tr.is_empty() {
+    if !s.directions.is_empty() {
         out.push_str(
             "| Direction | Items | In target language | Median TTFT (ms) | Median tokens/s |\n",
         );
         out.push_str("|---|---|---|---|---|\n");
-        for (from, to) in DIRECTIONS {
-            let d = format!("{from}>{to}");
-            let items: Vec<_> = tr.iter().filter(|i| i.direction == d).collect();
-            if items.is_empty() {
-                continue;
-            }
-            let ok = items
-                .iter()
-                .filter(|i| i.in_target_lang == Some(true))
-                .count();
+        for d in &s.directions {
             out.push_str(&format!(
-                "| {from} → {to} | {} | {} | {} | {} |\n",
-                items.len(),
-                rate(ok, items.len()),
-                opt(median(items.iter().map(|i| i.ttft_ms as f64).collect()), 0),
-                opt(
-                    median(items.iter().filter_map(|i| i.tokens_per_s).collect()),
-                    1
-                ),
+                "| {} | {} | {} | {} | {} |\n",
+                arrow(&d.direction),
+                d.items,
+                rate(d.in_target, d.items),
+                opt(d.median_ttft_ms.map(|m| m as f64), 0),
+                opt(d.median_tokens_per_s, 1),
             ));
         }
     }
-    let words: Vec<&ItemResult> = r
-        .items
-        .iter()
-        .filter(|i| i.kind == EvalKind::Explain)
-        .collect();
-    if !words.is_empty() {
+    if !s.words.is_empty() {
         if !out.is_empty() {
             out.push('\n');
         }
         out.push_str("| Words | Items | Structured | Matches dictionary | Median total (s) |\n");
         out.push_str("|---|---|---|---|---|\n");
-        for l in [Lang::Zh, Lang::En, Lang::Ru] {
-            let items: Vec<_> = words.iter().filter(|i| i.direction == l.as_str()).collect();
-            if items.is_empty() {
-                continue;
-            }
-            let structured = items.iter().filter(|i| i.structured == Some(true)).count();
-            let with_dict: Vec<_> = items.iter().filter_map(|i| i.matches_dictionary).collect();
+        for w in &s.words {
             out.push_str(&format!(
-                "| {l} | {} | {} | {} | {} |\n",
-                items.len(),
-                rate(structured, items.len()),
-                rate(with_dict.iter().filter(|m| **m).count(), with_dict.len()),
-                opt(
-                    median(items.iter().map(|i| i.total_ms as f64 / 1000.0).collect()),
-                    1
-                ),
+                "| {} | {} | {} | {} | {} |\n",
+                w.lang,
+                w.items,
+                rate(w.structured, w.items),
+                rate(w.matches, w.checked),
+                opt(w.median_total_ms.map(|m| m as f64 / 1000.0), 1),
             ));
         }
     }
+    if !s.explanations_supported {
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str("Words: not supported by this model (translation-only).\n");
+    }
+    out
+}
+
+/// Models side by side (specs/007 data-model.md §5 EvalComparison).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct EvalComparison {
+    pub set_version: u32,
+    pub models: Vec<EvalSummary>,
+    pub rows: Vec<ComparisonRow>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ComparisonRow {
+    /// `direction` or `words`
+    pub kind: &'static str,
+    /// `zh>en` or a word language.
+    pub key: String,
+    /// One cell per model, in the order of `models`.
+    pub cells: Vec<String>,
+}
+
+/// Builds the comparison; summaries of different eval set versions are refused.
+pub fn compare(models: Vec<EvalSummary>) -> Result<EvalComparison, String> {
+    let mut versions: Vec<u32> = models.iter().map(|m| m.header.eval_set).collect();
+    versions.sort_unstable();
+    versions.dedup();
+    if versions.len() > 1 {
+        let list: Vec<String> = versions.iter().map(|v| format!("v{v}")).collect();
+        return Err(format!(
+            "reports use different eval sets: {}",
+            list.join(", ")
+        ));
+    }
+    let mut rows = Vec::new();
+    for (from, to) in DIRECTIONS {
+        let key = format!("{from}>{to}");
+        let cells: Vec<Option<String>> = models
+            .iter()
+            .map(|m| {
+                m.directions.iter().find(|d| d.direction == key).map(|d| {
+                    format!(
+                        "{}/{} · {} s · {} t/s",
+                        d.in_target,
+                        d.items,
+                        opt(d.median_ttft_ms.map(|ms| ms as f64 / 1000.0), 1),
+                        opt(d.median_tokens_per_s, 1)
+                    )
+                })
+            })
+            .collect();
+        if cells.iter().any(Option::is_some) {
+            rows.push(ComparisonRow {
+                kind: "direction",
+                key,
+                cells: cells
+                    .into_iter()
+                    .map(|c| c.unwrap_or_else(|| "–".into()))
+                    .collect(),
+            });
+        }
+    }
+    for l in [Lang::Zh, Lang::En, Lang::Ru] {
+        if !models.iter().any(|m| m.words.iter().any(|w| w.lang == l)) {
+            continue;
+        }
+        let cells = models
+            .iter()
+            .map(|m| match m.words.iter().find(|w| w.lang == l) {
+                Some(w) => format!(
+                    "{}/{} structured · {} s",
+                    w.structured,
+                    w.items,
+                    opt(w.median_total_ms.map(|ms| ms as f64 / 1000.0), 1)
+                ),
+                None if !m.explanations_supported => "not supported".into(),
+                None => "–".into(),
+            })
+            .collect();
+        rows.push(ComparisonRow {
+            kind: "words",
+            key: l.to_string(),
+            cells,
+        });
+    }
+    Ok(EvalComparison {
+        set_version: versions.first().copied().unwrap_or(EVAL_SET_VERSION),
+        models,
+        rows,
+    })
+}
+
+/// The comparison table (printed by `eval compare`).
+pub fn render_comparison_table(c: &EvalComparison) -> String {
+    let mut out = String::from("| Direction |");
+    for m in &c.models {
+        out.push_str(&format!(" {} |", cell(&m.header.model_id)));
+    }
+    out.push_str("\n|---|");
+    out.push_str(&"---|".repeat(c.models.len()));
+    out.push('\n');
+    for r in &c.rows {
+        let label = match r.kind {
+            "direction" => arrow(&r.key),
+            _ => format!("Words {}", r.key),
+        };
+        out.push_str(&format!("| {label} |"));
+        for x in &r.cells {
+            out.push_str(&format!(" {} |", cell(x)));
+        }
+        out.push('\n');
+    }
+    out
+}
+
+/// The `<timestamp>-compare.md` file: the runs, then the table.
+pub fn render_comparison_markdown(c: &EvalComparison) -> String {
+    let mut out = format!(
+        "# OfflineGloss model comparison\n\nEval set v{}. Cells: in target language · median \
+         time to first token · median tokens per second; words: structured answers · median \
+         total time.\n\n| Model | Kind | Version | Device class | Threads | Date | Run |\n\
+         |---|---|---|---|---|---|---|\n",
+        c.set_version
+    );
+    for m in &c.models {
+        let h = &m.header;
+        let mut run = if m.complete { "complete" } else { "incomplete" }.to_owned();
+        if m.partial {
+            run.push_str(", partial");
+        }
+        out.push_str(&format!(
+            "| {} — {} | {} | {} | {} | {} | {} | {} |\n",
+            cell(&h.model_id),
+            cell(&h.model_name),
+            h.kind.as_str(),
+            cell(&h.model_version),
+            h.device_class.as_str(),
+            h.threads,
+            cell(&h.date),
+            run
+        ));
+    }
+    out.push('\n');
+    out.push_str(&render_comparison_table(c));
     out
 }
 
@@ -539,6 +779,14 @@ pub fn render_markdown(r: &EvalReport) -> String {
     let mut out = String::from("# OfflineGloss evaluation report\n\n| | |\n|---|---|\n");
     let mut row = |k: &str, v: String| out.push_str(&format!("| {k} | {} |\n", cell(&v)));
     row("Model", format!("{} — {}", h.model_id, h.model_name));
+    row(
+        "Kind",
+        match h.kind {
+            ModelKind::General => "general",
+            ModelKind::Translation => "translation-only",
+        }
+        .to_owned(),
+    );
     row("Model version", h.model_version.clone());
     row(
         "File sha256",
@@ -673,6 +921,10 @@ pub fn header(
     EvalHeader {
         model_id: info.id.clone(),
         model_name: model_name.to_owned(),
+        kind: match info.prompt_format {
+            PromptFormat::LangTag => ModelKind::Translation,
+            PromptFormat::Chat => ModelKind::General,
+        },
         model_version: model_version.to_owned(),
         model_sha256,
         eval_set: EVAL_SET_VERSION,

@@ -125,6 +125,23 @@ Quality gates (from the reports, research R2/R1): SC-002 for the 16 GB model, SC
 MADLAD-400 3B (≥ 95 % target language per direction + reviewer ≥ 80 %), SC-003 speed figures
 within 2× of the catalog.
 
+**Outcome (T060, 2026-12-14, 16 GB CPU laptop):** full eval runs of MADLAD-400 3B
+(7 min), Gemma 4 E2B (20 min) and Gemma 4 E4B (37 min). Each wrote a `.summary.json`.
+MADLAD's summary printed "Words: not supported by this model (translation-only)."
+`eval compare` printed one table with all six directions for all three models and
+"not supported" in MADLAD's word rows (SC-007):
+
+| Direction | madlad400-3b-q4km | gemma-4-e2b-q4km | gemma-4-e4b-q4km |
+|---|---|---|---|
+| zh → en | 30/30 · 0.4 s · 8.9 t/s | 30/30 · 1.4 s · 11.1 t/s | 30/30 · 2.7 s · 6.2 t/s |
+| ru → en | 30/30 · 0.3 s · 9.0 t/s | 30/30 · 1.4 s · 11.8 t/s | 30/30 · 2.8 s · 5.9 t/s |
+| Words ru | not supported | 10/10 structured · 25.6 s | 10/10 structured · 47.1 s |
+
+SC-003: measured median tokens/s against the catalog `speed.cpu`: Gemma 4 E2B 11.5 vs 10.8,
+Gemma 4 E4B 6.1 vs 6.15, Qwen3.5 4B 6.0 vs 6.0 and Qwen3.5 2B 12.4 vs 12.4 (the Qwen figures
+come from their 002 reports); all within 1.1×. Mixed set versions and missing summaries are
+covered by the CLI tests.
+
 ## 5. Compatibility
 
 A 002 binary with `model.catalog_url` at the published `models.json` still runs

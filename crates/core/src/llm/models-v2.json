@@ -163,6 +163,14 @@
       "description": "Translation only (no word explanations); quick to start and small.",
       "kind": "translation",
       "prompt_format": "lang_tag",
+      "speed": {
+        "cpu": 9.1,
+        "apple": 18.2,
+        "apple_estimated": true
+      },
+      "ttft_ms": {
+        "cpu": 340
+      },
       "note": "Fast, but a bit weaker than the general models for Russian and Chinese; may drop details. Good as a backup."
     }
   ]

@@ -128,7 +128,7 @@ encoder-decoder path; explain never uses a translation-only model.
 - [X] T040 [US2] `model use --for`, `model list` ROLE/`roles`, `note:` on `model use` in `crates/cli/src/cmd/model.rs` (contracts/cli.md `model use`, `model list`)
 - [X] T041 [US2] `translate` and `explain` commands use role resolution; explain's translation-only message and exit 6 in `crates/cli/src/cmd/translate.rs` and `crates/cli/src/cmd/explain.rs` (contracts/cli.md `translate`, `explain`)
 - [X] T042 [US2] Add MADLAD-400 3B to `crates/core/src/llm/models-v2.json`: id `madlad400-3b-q4km`, `kind: translation`, `prompt_format: lang_tag`, `mtsdurica/madlad400-3b-mt-Q4_K_M-GGUF` @ `7f55e827c4c2fd1fdc52893879e18966d2867dba`, sha256 `fc56f16d215db71e856de3c3770974c867e3d95a782d415d4cfabc9fb470b8e4`, 1,858,124,864 bytes, `langs: ["zh","en","ru"]`, `recommended_for: ["desktop"]` (not on phones, research R6), `default: false`, `note: "Fast, but a bit weaker than the general models for Russian and Chinese; may drop details. Good as a backup."`, license Apache-2.0 + attribution (Google, MADLAD-400); format-1 `models.json` unchanged (translation models excluded) (research R1; data-model.md §1 CatalogModel.kind, CatalogModel.prompt_format, CatalogModel.note)
-- [ ] T043 [US2] Full eval of MADLAD-400 3B with the CLI (not the spike) on the 16 GB laptop: ≥ 95 % in target language in every direction with sentence splitting, and median first-token time ≤ 2 s (SC-004; the reviewer verdict is already recorded in R1); set `speed.cpu` and `ttft_ms.cpu` in `crates/core/src/llm/models-v2.json` from its summary; record in `specs/007-model-choices/research.md` R1; drop T042's entry if SC-004 fails (FR-014)
+- [X] T043 [US2] Full eval of MADLAD-400 3B with the CLI (not the spike) on the 16 GB laptop: ≥ 95 % in target language in every direction with sentence splitting, and median first-token time ≤ 2 s (SC-004; the reviewer verdict is already recorded in R1); set `speed.cpu` and `ttft_ms.cpu` in `crates/core/src/llm/models-v2.json` from its summary; record in `specs/007-model-choices/research.md` R1; drop T042's entry if SC-004 fails (FR-014)
 - [X] T044 [US2] Manual check quickstart.md §3 including `unshare -rn` offline run (SC-006) and Ctrl-C in `translate -i`
 
 **Checkpoint**: Stories 1 and 2 work independently.
@@ -170,16 +170,16 @@ puts runs side by side.
 
 ### Tests (write first)
 
-- [ ] T054 [P] [US3] Eval tests in `crates/core/tests/eval.rs` with `ScriptedEngine`: a translation-only model runs only the 180 translation items; report header `Kind | translation-only`; summary `words: []`, `explanations_supported: false`; general model summary has `directions` and `words` with medians matching the report (data-model.md §5 EvalSummary.header, EvalSummary.directions, EvalSummary.words, EvalSummary.explanations_supported; FR-015)
-- [ ] T055 [P] [US3] Compare tests in `crates/core/tests/eval.rs`: 3 summaries → rows per direction and word language, `not supported` cells for translation-only; different `set_version` → error; snapshot of the Markdown table (data-model.md §5 EvalComparison)
-- [ ] T056 [P] [US3] CLI tests in `crates/cli/tests/eval.rs`: `eval` writes `<stem>.summary.json`; `eval compare` accepts summary / stem / `.md` / `.jsonl` paths, needs ≥ 2, exit 2 for mixed set versions, exit 4 for a missing summary, writes `<out>/<timestamp>-compare.md`, `--json` shape (contracts/cli.md `eval`, `eval compare`)
+- [X] T054 [P] [US3] Eval tests in `crates/core/tests/eval.rs` with `ScriptedEngine`: a translation-only model runs only the 180 translation items; report header `Kind | translation-only`; summary `words: []`, `explanations_supported: false`; general model summary has `directions` and `words` with medians matching the report (data-model.md §5 EvalSummary.header, EvalSummary.directions, EvalSummary.words, EvalSummary.explanations_supported; FR-015)
+- [X] T055 [P] [US3] Compare tests in `crates/core/tests/eval.rs`: 3 summaries → rows per direction and word language, `not supported` cells for translation-only; different `set_version` → error; snapshot of the Markdown table (data-model.md §5 EvalComparison)
+- [X] T056 [P] [US3] CLI tests in `crates/cli/tests/eval.rs`: `eval` writes `<stem>.summary.json`; `eval compare` accepts summary / stem / `.md` / `.jsonl` paths, needs ≥ 2, exit 2 for mixed set versions, exit 4 for a missing summary, writes `<out>/<timestamp>-compare.md`, `--json` shape (contracts/cli.md `eval`, `eval compare`)
 
 ### Implementation
 
-- [ ] T057 [US3] Translation-only eval run and `<stem>.summary.json` writer in `crates/core/src/llm/eval.rs` (data-model.md §5 EvalSummary.header, EvalSummary.directions, EvalSummary.words, EvalSummary.explanations_supported)
-- [ ] T058 [US3] `EvalComparison` builder and Markdown/JSON rendering in `crates/core/src/llm/eval.rs` (data-model.md §5 EvalComparison)
-- [ ] T059 [US3] `eval compare <REPORT>... [--out]` and the translation-only summary line in `crates/cli/src/cmd/eval.rs` (contracts/cli.md `eval`, `eval compare`)
-- [ ] T060 [US3] Manual check quickstart.md §4: compare Gemma 4 E2B, Gemma 4 E4B and MADLAD-400 3B reports (SC-007); check every catalog `speed.cpu` against its summary (within 2×, SC-003)
+- [X] T057 [US3] Translation-only eval run and `<stem>.summary.json` writer in `crates/core/src/llm/eval.rs` (data-model.md §5 EvalSummary.header, EvalSummary.directions, EvalSummary.words, EvalSummary.explanations_supported)
+- [X] T058 [US3] `EvalComparison` builder and Markdown/JSON rendering in `crates/core/src/llm/eval.rs` (data-model.md §5 EvalComparison)
+- [X] T059 [US3] `eval compare <REPORT>... [--out]` and the translation-only summary line in `crates/cli/src/cmd/eval.rs` (contracts/cli.md `eval`, `eval compare`)
+- [X] T060 [US3] Manual check quickstart.md §4: compare Gemma 4 E2B, Gemma 4 E4B and MADLAD-400 3B reports (SC-007); check every catalog `speed.cpu` against its summary (within 2×, SC-003)
 
 **Checkpoint**: all stories work independently.
 

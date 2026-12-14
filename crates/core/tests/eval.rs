@@ -235,3 +235,142 @@ fn stop_finishes_the_current_item_and_marks_incomplete() {
     assert_eq!(jsonl.lines().count(), 1);
     assert!(render_markdown(&r).contains("**incomplete**: stopped after 1 of 18 items"));
 }
+
+// ------------------------------------------------------------------ 007 US3 (T054, T055)
+
+mod summaries_007 {
+    use super::*;
+    use offlinegloss_core::llm::eval::{EvalSummary, compare, render_comparison_table, summary};
+    use offlinegloss_core::llm::{ModelKind, PromptFormat};
+
+    fn translation_run(limit: Option<usize>) -> EvalReport {
+        let t = TestData::with_fixtures();
+        let dicts = registry::open_enabled(&t.db(), &t.paths, &[]).unwrap();
+        let script = Script {
+            fallback: Some(ScriptedTurn::text(&["Я читаю."])),
+            ..Script::default()
+        };
+        let engine = ScriptedEngine::with_info(script, "transl", 1024)
+            .with_prompt_format(PromptFormat::LangTag);
+        let info = offlinegloss_core::llm::LlmEngine::model_info(&engine);
+        let header = eval::header(info, "MADLAD", "1", None, limit, None);
+        assert_eq!(header.kind, ModelKind::Translation);
+        let items = EvalSet::v1().items_for(header.kind, None, limit);
+        eval::run(
+            &engine,
+            header,
+            &items,
+            &dicts,
+            &CancelFlag::new(),
+            &mut Vec::new(),
+            &mut |_, _, _| {},
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn translation_only_model_runs_translations_only() {
+        assert_eq!(
+            EvalSet::v1()
+                .items_for(ModelKind::Translation, None, None)
+                .len(),
+            180
+        );
+        assert_eq!(
+            EvalSet::v1()
+                .items_for(ModelKind::Translation, Some(EvalKind::Explain), None)
+                .len(),
+            180
+        );
+        let r = translation_run(Some(2));
+        assert_eq!(r.items.len(), 12);
+        assert!(r.items.iter().all(|i| i.kind == EvalKind::Translate));
+        let md = render_markdown(&r);
+        assert!(md.contains("| Kind | translation-only |"), "{md}");
+        assert!(!md.contains("## Words"));
+        assert!(md.contains("Words: not supported by this model (translation-only)."));
+        let s = summary(&r);
+        assert!(s.words.is_empty());
+        assert!(!s.explanations_supported);
+        assert_eq!(s.directions.len(), 6);
+        assert!(s.partial && s.complete);
+        // ru>en: "Я читаю." is not English.
+        let ru_en = s
+            .directions
+            .iter()
+            .find(|d| d.direction == "ru>en")
+            .unwrap();
+        assert_eq!((ru_en.items, ru_en.in_target), (2, 0));
+        let zh_ru = s
+            .directions
+            .iter()
+            .find(|d| d.direction == "zh>ru")
+            .unwrap();
+        assert_eq!(zh_ru.in_target, 2);
+    }
+
+    #[test]
+    fn general_summary_matches_the_report() {
+        let (r, _) = run(eval_script(), 2, &CancelFlag::new());
+        let s = summary(&r);
+        assert_eq!(s.format, 1);
+        assert!(s.explanations_supported);
+        assert_eq!(s.header.kind, ModelKind::General);
+        assert_eq!(s.directions.len(), 6);
+        assert_eq!(s.words.len(), 3);
+        let md = render_markdown(&r);
+        assert!(md.contains("| Kind | general |"));
+        for d in &s.directions {
+            let ttft = d.median_ttft_ms.unwrap();
+            let row = format!("| {} | {} |", d.direction.replace('>', " → "), d.items);
+            let line = md.lines().find(|l| l.starts_with(&row)).unwrap();
+            assert!(line.contains(&format!("| {ttft} |")), "{line} vs {ttft}");
+        }
+        let ru = s.words.iter().find(|w| w.lang == Lang::Ru).unwrap();
+        assert_eq!((ru.items, ru.structured), (2, 2));
+        assert!(ru.checked <= ru.items && ru.matches <= ru.checked);
+        // Round trip through JSON, as eval compare reads it.
+        let back: EvalSummary = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back, s);
+    }
+
+    fn fixed(mut s: EvalSummary, id: &str) -> EvalSummary {
+        s.header.model_id = id.into();
+        s.header.date = "DATE".into();
+        for d in &mut s.directions {
+            d.median_ttft_ms = Some(1400);
+            d.median_tokens_per_s = Some(11.1);
+        }
+        for w in &mut s.words {
+            w.median_total_ms = Some(25_600);
+        }
+        s
+    }
+
+    #[test]
+    fn comparison_of_three_models() {
+        let (g, _) = run(eval_script(), 2, &CancelFlag::new());
+        let general = fixed(summary(&g), "gen-a");
+        let mut only_tr = general.clone();
+        only_tr.header.model_id = "gen-b".into();
+        only_tr.words.clear();
+        only_tr.header.only = Some(EvalKind::Translate);
+        let madlad = fixed(summary(&translation_run(Some(2))), "madlad");
+        let c = compare(vec![general.clone(), only_tr, madlad]).unwrap();
+        assert_eq!(c.set_version, 1);
+        assert_eq!(c.rows.len(), 6 + 3);
+        let words_zh = c
+            .rows
+            .iter()
+            .find(|r| r.kind == "words" && r.key == "zh")
+            .unwrap();
+        assert_eq!(words_zh.cells[1], "–");
+        assert_eq!(words_zh.cells[2], "not supported");
+        insta::assert_snapshot!(render_comparison_table(&c));
+
+        let mut v2 = general;
+        v2.header.eval_set = 2;
+        let err = compare(vec![v2, fixed(summary(&g), "x")]).unwrap_err();
+        assert_eq!(err, "reports use different eval sets: v1, v2");
+    }
+}
