@@ -86,7 +86,7 @@ fn one_shot(ctx: &Ctx, args: &TranslateArgs, text: &str) -> CliResult {
     engine::print_notes(&choice);
     let engine = engine::load(ctx, &args.engine, &choice.model, &interrupt.cancel)?;
     let started = Instant::now();
-    let t = run_one(ctx, engine.as_ref(), &req, &interrupt)?;
+    let t = run_one(ctx, engine.as_ref(), &choice, &req, &interrupt)?;
     record(ctx, &req, &t);
     finish(ctx, &t, choice.reason, started.elapsed())
 }
@@ -95,12 +95,18 @@ fn one_shot(ctx: &Ctx, args: &TranslateArgs, text: &str) -> CliResult {
 fn run_one(
     ctx: &Ctx,
     engine: &dyn LlmEngine,
+    choice: &ModelChoice,
     req: &TranslateRequest,
     interrupt: &Interrupt,
 ) -> CliResult<Translation> {
     let (source, _) = translate::source_lang(&req.text, req.from)?;
     if !ctx.out.json {
-        eprintln!("{source} → {} · {}", req.to, engine.model_info().id);
+        eprintln!(
+            "{source} → {} · {}{}",
+            req.to,
+            engine.model_info().id,
+            engine::reason_suffix(choice)
+        );
     }
     let json = ctx.out.json;
     let max_part = DeviceClass::current().max_part_tokens();
@@ -281,7 +287,7 @@ fn interactive(ctx: &Ctx, args: &TranslateArgs) -> CliResult {
             .map(|(_, e)| e.as_ref())
             .expect("loaded above");
         let started = Instant::now();
-        let result = run_one(ctx, engine, &req, &interrupt);
+        let result = run_one(ctx, engine, &choice, &req, &interrupt);
         interrupt.set_busy(false);
         match result {
             Ok(t) => {

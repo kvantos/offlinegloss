@@ -792,3 +792,69 @@ mod story2_007 {
         assert!(v["value"].is_null(), "{v}");
     }
 }
+
+// ------------------------------------------------------------------ 007 Story 4 (T047)
+
+mod story4_007 {
+    use super::*;
+
+    #[test]
+    fn language_rules_with_model_use() {
+        let e = Env::new();
+        e.model("gen").model("qwen").translation_model("transl");
+        let (code, out, err) = e.run(&["model", "use", "qwen", "--lang", "zh"]);
+        assert_eq!(code, 0, "{err}");
+        assert!(out.contains("Model for zh: qwen ("), "{out}");
+        assert!(!err.contains("keep using"), "{err}");
+
+        let (code, out, err) = e.run(&["model", "use", "transl", "--lang", "ru"]);
+        assert_eq!(code, 0, "{err}");
+        assert!(out.contains("Model for ru: transl ("), "{out}");
+        assert!(
+            err.contains("note: explanations of ru words keep using 'gen'"),
+            "{err}"
+        );
+
+        let (_, out, _) = e.run(&["model", "list"]);
+        let row = out.lines().find(|l| l.starts_with("qwen ")).unwrap();
+        assert!(row.trim_end().ends_with("zh"), "{row}");
+        let (_, v) = e.json(&["model", "list"]);
+        let roles = |id: &str| {
+            v.as_array()
+                .unwrap()
+                .iter()
+                .find(|m| m["id"] == id)
+                .unwrap()["roles"]
+                .clone()
+        };
+        assert_eq!(roles("qwen"), serde_json::json!(["lang:zh"]));
+        assert_eq!(roles("transl"), serde_json::json!(["translate", "lang:ru"]));
+
+        let (code, _, err) = e.run(&["model", "use", "qwen", "--lang", "zh", "--for", "explain"]);
+        assert_eq!(code, 2, "{err}");
+        let (code, _, err) = e.run(&["model", "use", "nope", "--lang", "zh"]);
+        assert_eq!(code, 1, "{err}");
+
+        let (code, out, err) = e.run(&["model", "use", "--lang", "ru", "--clear"]);
+        assert_eq!(code, 0, "{err}");
+        assert!(out.contains("Rule for ru removed."), "{out}");
+        assert_eq!(roles_after(&e, "transl"), serde_json::json!(["translate"]));
+
+        let (code, out, err) = e.run(&["model", "remove", "qwen", "--yes"]);
+        assert_eq!(code, 0, "{err}");
+        assert!(out.contains("Removed qwen."), "{out}");
+        assert!(out.contains("Rule for zh removed."), "{out}");
+        let (_, v) = e.json(&["config", "get", "model.by_language.zh"]);
+        assert!(v["value"].is_null(), "{v}");
+    }
+
+    fn roles_after(e: &Env, id: &str) -> serde_json::Value {
+        let (_, v) = e.json(&["model", "list"]);
+        v.as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["id"] == id)
+            .unwrap()["roles"]
+            .clone()
+    }
+}

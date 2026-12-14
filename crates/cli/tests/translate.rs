@@ -368,3 +368,82 @@ mod story2_007 {
         assert!(err.contains("Model unloaded after 1 s"), "{err}");
     }
 }
+
+// ------------------------------------------------------------------ 007 Story 4 (T048, T049)
+
+mod story4_007 {
+    use super::*;
+
+    fn rules_env() -> Env {
+        let e = Env::with_dicts();
+        e.model("gen").model("qwen");
+        e.run(&["model", "use", "qwen", "--lang", "zh"]);
+        e.set_script(&Script {
+            fallback: Some(ScriptedTurn::text(&["ok"])),
+            ..Script::default()
+        });
+        e
+    }
+
+    /// SC-008: each request names the model its language calls for.
+    #[test]
+    fn ten_mixed_requests_name_the_expected_model() {
+        let e = rules_env();
+        let translations: [(&str, &str, &str, &str); 7] = [
+            ("我在读书。", "en", "qwen", "lang:zh"),
+            ("I read.", "zh", "qwen", "lang:zh"),
+            ("Я читаю.", "zh", "qwen", "lang:zh"),
+            ("Я читаю.", "en", "gen", "active"),
+            ("I read.", "ru", "gen", "active"),
+            ("我在读书。", "ru", "qwen", "lang:zh"),
+            ("Hello there.", "ru", "gen", "active"),
+        ];
+        for (text, to, id, reason) in translations {
+            let (code, _, err) = e.run(&["translate", "--to", to, text]);
+            assert_eq!(code, 0, "{err}");
+            let suffix = if reason == "lang:zh" { " (zh)" } else { "" };
+            assert!(
+                err.contains(&format!(" · {id}{suffix}\n")),
+                "{text} → {to}: {err}"
+            );
+            let (_, v) = e.json(&["translate", "--to", to, text]);
+            assert_eq!(
+                (v["model"].as_str(), v["model_reason"].as_str()),
+                (Some(id), Some(reason))
+            );
+        }
+        for (word, id) in [
+            ("图书馆", "qwen (zh)"),
+            ("книгами", "gen"),
+            ("library", "gen"),
+        ] {
+            let (_, out, err) = e.run(&["explain", word]);
+            assert!(
+                out.contains(&format!("AI explanation ({id})")),
+                "{word}: {out}{err}"
+            );
+        }
+        let (_, v) = e.json(&["explain", "图书馆"]);
+        assert_eq!(v["model"], "qwen");
+        assert_eq!(v["model_reason"], "lang:zh");
+    }
+
+    #[test]
+    fn interactive_session_switches_models_only_when_needed() {
+        let e = rules_env();
+        let (code, out, err) = e.run_with_stdin(
+            &["translate", "-i", "--to", "en"],
+            "Я читаю.\nЯ пишу.\n我在读书。\n我在写字。\n:to zh\nЯ читаю.\n:to en\nЯ читаю.\n:unload\nЯ пишу.\n",
+        );
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(out.lines().count(), 7, "{out}");
+        // gen → qwen (zh source) → qwen (zh target, no switch) → gen → (unload) → gen
+        assert_eq!(err.matches("loading qwen (lang:zh)…").count(), 1, "{err}");
+        assert_eq!(err.matches("loading gen (active)…").count(), 1, "{err}");
+        assert_eq!(err.matches("Loading qwen").count(), 1, "{err}");
+        assert_eq!(err.matches("Loading gen").count(), 3, "{err}");
+        assert!(err.contains("Model unloaded."), "{err}");
+        assert!(err.contains("zh → en · qwen (zh)"), "{err}");
+        assert!(err.contains("ru → zh · qwen (zh)"), "{err}");
+    }
+}

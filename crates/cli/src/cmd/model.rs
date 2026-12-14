@@ -5,6 +5,7 @@ use std::io::IsTerminal;
 use clap::{Args, Subcommand};
 use offlinegloss_core::CoreError;
 use offlinegloss_core::cancel::CancelFlag;
+use offlinegloss_core::lang::Lang;
 use offlinegloss_core::llm::ModelKind;
 use offlinegloss_core::llm::catalog::{
     self, CatalogModel, CatalogStatus, ModelCatalog, SpeedClass, SpeedHere,
@@ -46,12 +47,19 @@ enum ModelCmd {
     },
     /// List installed models
     List,
-    /// Choose the model for translations and/or explanations
+    /// Choose the model for translations and/or explanations, or for one language
     Use {
-        id: String,
+        #[arg(required_unless_present = "clear")]
+        id: Option<String>,
         /// Role: a general model defaults to both, a translation-only model to translate
-        #[arg(long = "for", value_enum, value_name = "ROLE")]
+        #[arg(long = "for", value_enum, value_name = "ROLE", conflicts_with = "lang")]
         role: Option<RoleArg>,
+        /// Use the model for this language (texts and words in it)
+        #[arg(long, value_parser = parse_lang, value_name = "zh|en|ru")]
+        lang: Option<Lang>,
+        /// With --lang: remove the language rule
+        #[arg(long, requires = "lang", conflicts_with = "id")]
+        clear: bool,
     },
     /// Use a GGUF model file you already have (desktop only; the file is not copied)
     Import {
@@ -82,7 +90,17 @@ pub fn run(ctx: &Ctx, args: &ModelArgs) -> CliResult {
         ModelCmd::Catalog { refresh } => runtime()?.block_on(show_catalog(ctx, *refresh)),
         ModelCmd::Install { ids, yes } => runtime()?.block_on(install(ctx, ids, *yes)),
         ModelCmd::List => list(ctx),
-        ModelCmd::Use { id, role } => use_model(ctx, id, role.map(RoleArg::to_use_for)),
+        ModelCmd::Use {
+            id,
+            lang: Some(lang),
+            clear,
+            ..
+        } => use_for_lang(ctx, *lang, if *clear { None } else { id.as_deref() }),
+        ModelCmd::Use { id, role, .. } => use_model(
+            ctx,
+            id.as_deref().expect("clap requires an id without --clear"),
+            role.map(RoleArg::to_use_for),
+        ),
         ModelCmd::Import {
             file,
             id,
@@ -492,7 +510,7 @@ fn list(ctx: &Ctx) -> CliResult {
                 } else {
                     st.as_str().replace('_', " ")
                 },
-                roles(m, &ctx.settings).join("+"),
+                role_text(m, &ctx.settings),
             ]
         })
         .collect();
@@ -565,11 +583,40 @@ fn use_model(ctx: &Ctx, id: &str, role: Option<UseFor>) -> CliResult {
     Ok(exit::OK)
 }
 
-/// A model's roles (contracts/cli.md `model list`): `explain`, `translate`.
-fn roles(
-    m: &InstalledModel,
-    settings: &offlinegloss_core::settings::Settings,
-) -> Vec<&'static str> {
+fn parse_lang(s: &str) -> Result<Lang, String> {
+    s.parse()
+}
+
+/// `model use --lang <lang> [<id> | --clear]` (contracts/cli.md `model use`, FR-017).
+fn use_for_lang(ctx: &Ctx, lang: Lang, id: Option<&str>) -> CliResult {
+    let config = engine::config_file()?;
+    let db = ctx.db()?;
+    let m = registry::set_language_rule(&db, &ctx.paths, &config, lang, id)?;
+    if ctx.out.json {
+        ctx.out
+            .print_json(&json!({"lang": lang, "model": m.as_ref().map(|m| &m.id)}));
+        return Ok(exit::OK);
+    }
+    match m {
+        None => crate::outln!("Rule for {lang} removed."),
+        Some(m) => {
+            crate::outln!("Model for {lang}: {} ({}).", m.id, m.name);
+            if !m.meta.kind.is_general() {
+                let s = offlinegloss_core::settings::Settings::load(&config)?;
+                if let Some(active) = registry::active(&db, &s)? {
+                    eprintln!(
+                        "note: explanations of {lang} words keep using '{}'",
+                        active.id
+                    );
+                }
+            }
+        }
+    }
+    Ok(exit::OK)
+}
+
+/// A model's roles (contracts/cli.md `model list`): `explain`, `translate`, `lang:<l>`.
+fn roles(m: &InstalledModel, settings: &offlinegloss_core::settings::Settings) -> Vec<String> {
     let mut r = Vec::new();
     if settings.model.active.as_deref() == Some(m.id.as_str()) {
         r.push("explain");
@@ -582,7 +629,22 @@ fn roles(
     if translates {
         r.push("translate");
     }
+    let mut r: Vec<String> = r.into_iter().map(String::from).collect();
+    for (l, id) in &settings.model.by_language {
+        if *id == m.id {
+            r.push(format!("lang:{l}"));
+        }
+    }
     r
+}
+
+/// ROLE column text: `explain+translate`, `zh`, …
+fn role_text(m: &InstalledModel, settings: &offlinegloss_core::settings::Settings) -> String {
+    roles(m, settings)
+        .iter()
+        .map(|r| r.strip_prefix("lang:").unwrap_or(r))
+        .collect::<Vec<_>>()
+        .join("+")
 }
 
 fn import(ctx: &Ctx, file: &std::path::Path, opts: &ImportOptions) -> CliResult {
@@ -644,11 +706,15 @@ fn remove(ctx: &Ctx, id: &str, yes: bool) -> CliResult {
             return Ok(exit::OK);
         }
     }
-    registry::remove(&db, &ctx.paths, &engine::config_file()?, id)?;
+    let removed = registry::remove(&db, &ctx.paths, &engine::config_file()?, id)?;
     if ctx.out.json {
-        ctx.out.print_json(&json!({ "removed": id }));
+        ctx.out
+            .print_json(&json!({ "removed": id, "rules_removed": removed.rules }));
     } else {
         crate::outln!("Removed {id}.");
+        for l in &removed.rules {
+            crate::outln!("Rule for {l} removed.");
+        }
     }
     Ok(exit::OK)
 }

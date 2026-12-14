@@ -298,6 +298,8 @@ pub enum ChoiceReason {
     Translate,
     /// Config `model.active`.
     Active,
+    /// A rule in config `model.by_language` (FR-017).
+    Lang(Lang),
 }
 
 impl ChoiceReason {
@@ -306,6 +308,9 @@ impl ChoiceReason {
             ChoiceReason::Explicit => "explicit",
             ChoiceReason::Translate => "translate",
             ChoiceReason::Active => "active",
+            ChoiceReason::Lang(Lang::Zh) => "lang:zh",
+            ChoiceReason::Lang(Lang::En) => "lang:en",
+            ChoiceReason::Lang(Lang::Ru) => "lang:ru",
         }
     }
 }
@@ -399,10 +404,11 @@ fn missing_lang(
     langs.into_iter().flatten().find(|l| !listed.contains(l))
 }
 
-/// The model for a translation (data-model.md §3): `--model` > `translate.model` >
-/// `model.active`. A missing or broken `translate.model`, or one that does not list a
-/// language of the request, falls back to `model.active` with a note; a `--model` that does
-/// not list it is a usage error.
+/// The model for a translation (data-model.md §3): `--model` > rule for the source
+/// language > rule for the target language > `translate.model` > `model.active`. A step
+/// whose model is missing or broken, or a translation model that does not list a language
+/// of the request, is skipped with a note; a `--model` that does not list it is a usage
+/// error.
 pub fn choose_translate(
     db: &UserDb,
     paths: &Paths,
@@ -423,30 +429,45 @@ pub fn choose_translate(
             notes: Vec::new(),
         });
     }
-    let mut notes = Vec::new();
-    let mut fallback = None;
+    let mut steps: Vec<(ChoiceReason, &str, String)> = Vec::new();
+    for lang in [from, to].into_iter().flatten() {
+        if let Some(id) = settings.model.by_language.get(&lang) {
+            if !steps.iter().any(|(r, ..)| *r == ChoiceReason::Lang(lang)) {
+                steps.push((ChoiceReason::Lang(lang), id, format!("model for {lang}")));
+            }
+        }
+    }
     if let Some(id) = settings.translate.model.as_deref() {
+        steps.push((ChoiceReason::Translate, id, "translation model".into()));
+    }
+    let mut skipped = Vec::new();
+    let mut chosen = None;
+    for (reason, id, what) in steps {
         match usable(db, paths, id)? {
             Ok(m) => match missing_lang(&m, catalog, [from, to]) {
                 None => {
-                    return Ok(ModelChoice {
-                        model: m,
-                        reason: ChoiceReason::Translate,
-                        notes,
-                    });
+                    chosen = Some((m, reason));
+                    break;
                 }
-                Some(l) => fallback = Some(format!("'{id}' does not translate {l}")),
+                Some(l) => skipped.push(format!("'{id}' does not translate {l}")),
             },
-            Err(st) => fallback = Some(format!("translation model '{id}' is {st}")),
+            Err(st) => skipped.push(format!("{what} '{id}' is {st}")),
         }
     }
-    let m = active_choice(db, paths, settings, "Translation")?;
-    if let Some(why) = fallback {
-        notes.push(format!("{why}; using '{}'", m.id));
-    }
+    let (m, reason) = match chosen {
+        Some(c) => c,
+        None => (
+            active_choice(db, paths, settings, "Translation")?,
+            ChoiceReason::Active,
+        ),
+    };
+    let notes = skipped
+        .into_iter()
+        .map(|why| format!("{why}; using '{}'", m.id))
+        .collect();
     Ok(ModelChoice {
         model: m,
-        reason: ChoiceReason::Active,
+        reason,
         notes,
     })
 }
@@ -456,25 +477,37 @@ pub fn choose_translate(
 pub const NEEDS_GENERAL_MODEL: &str = "AI explanation needs a general language model \
      (translation-only models cannot explain words): run `offlinegloss model catalog`.";
 
-/// The model for an explanation (data-model.md §3): `--model` > `model.active`; it must be
-/// a general model.
+/// The model for an explanation (data-model.md §3): `--model` > rule for the word's
+/// language, if it names a usable general model > `model.active`; it must be a general
+/// model.
 pub fn choose_explain(
     db: &UserDb,
     paths: &Paths,
     settings: &Settings,
     explicit_id: Option<&str>,
+    word_lang: Option<Lang>,
 ) -> std::result::Result<ModelChoice, LlmError> {
-    let (m, reason) = match explicit_id {
-        Some(id) => (explicit(db, paths, id)?, ChoiceReason::Explicit),
-        None => match active(db, settings)? {
-            Some(_) => (
-                active_choice(db, paths, settings, "AI explanation")?,
-                ChoiceReason::Active,
-            ),
+    let mut notes = Vec::new();
+    let mut ruled = None;
+    if explicit_id.is_none() {
+        if let Some((lang, id)) =
+            word_lang.and_then(|l| settings.model.by_language.get(&l).map(|id| (l, id)))
+        {
+            match usable(db, paths, id)? {
+                Ok(m) if m.meta.kind.is_general() => ruled = Some((m, ChoiceReason::Lang(lang))),
+                Ok(_) => {}
+                Err(st) => notes.push(format!("model for {lang} '{id}' is {st}")),
+            }
+        }
+    }
+    let (m, reason) = match (explicit_id, ruled) {
+        (Some(id), _) => (explicit(db, paths, id)?, ChoiceReason::Explicit),
+        (None, Some(r)) => r,
+        (None, None) => match active(db, settings)? {
             None if list(db)?.iter().any(|m| !m.meta.kind.is_general()) => {
                 return Err(LlmError::ModelNeeded(NEEDS_GENERAL_MODEL.into()));
             }
-            None => (
+            _ => (
                 active_choice(db, paths, settings, "AI explanation")?,
                 ChoiceReason::Active,
             ),
@@ -483,11 +516,43 @@ pub fn choose_explain(
     if m.meta.kind == ModelKind::Translation {
         return Err(LlmError::ModelNeeded(NEEDS_GENERAL_MODEL.into()));
     }
+    let notes = notes
+        .into_iter()
+        .map(|why| format!("{why}; using '{}'", m.id))
+        .collect();
     Ok(ModelChoice {
         model: m,
         reason,
-        notes: Vec::new(),
+        notes,
     })
+}
+
+/// `model use --lang <lang> [<id> | --clear]` (FR-017): sets or removes the rule; the model
+/// must be installed and not broken. Returns the model of a new rule.
+pub fn set_language_rule(
+    db: &UserDb,
+    paths: &Paths,
+    config_file: &Path,
+    lang: Lang,
+    id: Option<&str>,
+) -> Result<Option<InstalledModel>> {
+    let mut s = Settings::load(config_file)?;
+    let m = match id {
+        Some(id) => {
+            let m = get(db, id)?.ok_or_else(|| not_installed(id))?;
+            if let ModelStatus::Broken(reason) = status(&m, paths, None) {
+                return Err(CoreError::invalid(m.file_path(paths), reason));
+            }
+            s.model.by_language.insert(lang, id.to_owned());
+            Some(m)
+        }
+        None => {
+            s.model.by_language.remove(&lang);
+            None
+        }
+    };
+    s.save(config_file)?;
+    Ok(m)
 }
 
 /// Builds the registry row for a verified catalog download already in `models/`.
@@ -618,9 +683,18 @@ pub fn import(
     })
 }
 
+/// What `model remove` did.
+#[derive(Debug, Clone)]
+pub struct Removed {
+    pub model: InstalledModel,
+    /// Language rules that named the model and were removed (FR-017).
+    pub rules: Vec<Lang>,
+}
+
 /// `model remove`: deletes a catalog model's file (and partial downloads) but only
-/// unregisters an imported one; clears `model.active` if it named this model.
-pub fn remove(db: &UserDb, paths: &Paths, config_file: &Path, id: &str) -> Result<InstalledModel> {
+/// unregisters an imported one; clears `model.active`, `translate.model` and language rules
+/// that named this model.
+pub fn remove(db: &UserDb, paths: &Paths, config_file: &Path, id: &str) -> Result<Removed> {
     let m = get(db, id)?.ok_or_else(|| {
         CoreError::NotFound(format!(
             "model '{id}' is not installed (see `offlinegloss model list`)"
@@ -661,8 +735,19 @@ pub fn remove(db: &UserDb, paths: &Paths, config_file: &Path, id: &str) -> Resul
         s.translate.model = None;
         changed = true;
     }
+    let rules: Vec<Lang> = s
+        .model
+        .by_language
+        .iter()
+        .filter(|(_, v)| v.as_str() == id)
+        .map(|(l, _)| *l)
+        .collect();
+    for l in &rules {
+        s.model.by_language.remove(l);
+        changed = true;
+    }
     if changed {
         s.save(config_file)?;
     }
-    Ok(m)
+    Ok(Removed { model: m, rules })
 }

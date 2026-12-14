@@ -144,18 +144,18 @@ also inside an interactive session.
 
 ### Tests (write first)
 
-- [ ] T045 [P] [US4] Resolution tests in `crates/core/tests/model_registry.rs`: translate order `--model` > source-language rule > target-language rule > `translate.model` > `model.active` (zh→ru and ru→zh with one zh rule both pick it; two rules → source wins); explain uses the word-language rule only if it names a general model; a missing/broken rule model is skipped with `note: model for zh '<id>' is <status>; using '<next>'`; `reason` = `explicit` / `lang:zh` / `translate` / `active` (data-model.md §3 config model.by_language; FR-017, FR-018, FR-019)
-- [ ] T046 [P] [US4] Registry test in `crates/core/tests/model_registry.rs`: removing a model removes the rules that name it and reports them (data-model.md §3 config model.by_language)
-- [ ] T047 [P] [US4] CLI tests in `crates/cli/tests/model.rs`: `model use <id> --lang zh` → `Model for zh: …`; translation-only with `--lang` adds the explanations note; `--lang zh --clear`; `--lang` with `--for` → exit 2; `model list` ROLE shows `zh`, JSON `roles` has `lang:zh`; `model remove` says which rule went (contracts/cli.md `model use`, `model list`)
-- [ ] T048 [P] [US4] CLI tests in `crates/cli/tests/translate.rs` and `crates/cli/tests/explain.rs` with two scripted general models and a zh rule: 10 mixed requests (zh→en, en→zh, ru→zh, ru→en, en→ru, explain 图书馆, explain книгами, …) each name the expected model in the header (`… · <id> (zh)`) and `--json` `model_reason` (SC-008)
-- [ ] T049 [P] [US4] Interactive test in `crates/cli/tests/translate.rs`: `translate -i` with lines needing different models prints `loading <id> (<reason>)…` only on a change, holds one model at a time (scripted engine load/unload counter), and keeps `:to`/`:from`/`:unload` working (FR-019; contracts/cli.md `translate`)
+- [X] T045 [P] [US4] Resolution tests in `crates/core/tests/model_registry.rs`: translate order `--model` > source-language rule > target-language rule > `translate.model` > `model.active` (zh→ru and ru→zh with one zh rule both pick it; two rules → source wins); explain uses the word-language rule only if it names a general model; a missing/broken rule model is skipped with `note: model for zh '<id>' is <status>; using '<next>'`; `reason` = `explicit` / `lang:zh` / `translate` / `active` (data-model.md §3 config model.by_language; FR-017, FR-018, FR-019)
+- [X] T046 [P] [US4] Registry test in `crates/core/tests/model_registry.rs`: removing a model removes the rules that name it and reports them (data-model.md §3 config model.by_language)
+- [X] T047 [P] [US4] CLI tests in `crates/cli/tests/model.rs`: `model use <id> --lang zh` → `Model for zh: …`; translation-only with `--lang` adds the explanations note; `--lang zh --clear`; `--lang` with `--for` → exit 2; `model list` ROLE shows `zh`, JSON `roles` has `lang:zh`; `model remove` says which rule went (contracts/cli.md `model use`, `model list`)
+- [X] T048 [P] [US4] CLI tests in `crates/cli/tests/translate.rs` and `crates/cli/tests/explain.rs` with two scripted general models and a zh rule: 10 mixed requests (zh→en, en→zh, ru→zh, ru→en, en→ru, explain 图书馆, explain книгами, …) each name the expected model in the header (`… · <id> (zh)`) and `--json` `model_reason` (SC-008)
+- [X] T049 [P] [US4] Interactive test in `crates/cli/tests/translate.rs`: `translate -i` with lines needing different models prints `loading <id> (<reason>)…` only on a change, holds one model at a time (scripted engine load/unload counter), and keeps `:to`/`:from`/`:unload` working (FR-019; contracts/cli.md `translate`)
 
 ### Implementation
 
-- [ ] T050 [US4] Language-rule resolution and rule cleanup on remove in `crates/core/src/llm/registry.rs` (data-model.md §3 config model.by_language)
-- [ ] T051 [US4] `model use --lang <lang> [--clear]`, ROLE/`roles` for rules, remove reporting in `crates/cli/src/cmd/model.rs` (contracts/cli.md `model use`, `model list`)
-- [ ] T052 [US4] Per-request model resolution in `translate` (incl. interactive session switching: unload, then load, with the `loading` line) and `explain` in `crates/cli/src/cmd/translate.rs`, `crates/cli/src/cmd/explain.rs` and `crates/cli/src/engine.rs`; header shows the reason; `--json` gains `model_reason` (contracts/cli.md `translate`, `explain`)
-- [ ] T053 [US4] Manual check quickstart.md §3b with Qwen3.5 4B for zh and Gemma 4 E2B active
+- [X] T050 [US4] Language-rule resolution and rule cleanup on remove in `crates/core/src/llm/registry.rs` (data-model.md §3 config model.by_language)
+- [X] T051 [US4] `model use --lang <lang> [--clear]`, ROLE/`roles` for rules, remove reporting in `crates/cli/src/cmd/model.rs` (contracts/cli.md `model use`, `model list`)
+- [X] T052 [US4] Per-request model resolution in `translate` (incl. interactive session switching: unload, then load, with the `loading` line) and `explain` in `crates/cli/src/cmd/translate.rs`, `crates/cli/src/cmd/explain.rs` and `crates/cli/src/engine.rs`; header shows the reason; `--json` gains `model_reason` (contracts/cli.md `translate`, `explain`)
+- [X] T053 [US4] Manual check quickstart.md §3b with Qwen3.5 4B for zh and Gemma 4 E2B active
 
 **Checkpoint**: Stories 1, 2 and 4 work independently.
 

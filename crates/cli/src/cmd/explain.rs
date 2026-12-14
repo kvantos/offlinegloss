@@ -59,7 +59,7 @@ pub fn run(ctx: &Ctx, args: &ExplainArgs) -> CliResult {
         },
     )?;
     let hits = explain::dictionary_hits(&found.hits);
-    explain::word_lang(&word, args.from, &hits)?;
+    let word_lang = explain::word_lang(&word, args.from, &hits)?;
     if !ctx.out.json {
         if hits.is_empty() {
             crate::outln!("Not in installed dictionaries.");
@@ -71,12 +71,17 @@ pub fn run(ctx: &Ctx, args: &ExplainArgs) -> CliResult {
 
     // 2. The model's explanation.
     let interrupt = Interrupt::install(true);
-    let model = engine::choose_explain(ctx, &args.engine)?.model;
-    let engine = engine::load(ctx, &args.engine, &model, &interrupt.cancel)?;
+    let choice = engine::choose_explain(ctx, &args.engine, Some(word_lang))?;
+    let model = &choice.model;
+    let engine = engine::load(ctx, &args.engine, model, &interrupt.cancel)?;
     if !ctx.out.json {
         crate::outln!(
             "{}",
-            ctx.out.dim(&format!("── AI explanation ({}) ──", model.id))
+            ctx.out.dim(&format!(
+                "── AI explanation ({}{}) ──",
+                model.id,
+                engine::reason_suffix(&choice)
+            ))
         );
     }
     let spinner = Spinner::start(ctx);
@@ -99,7 +104,9 @@ pub fn run(ctx: &Ctx, args: &ExplainArgs) -> CliResult {
                 },
             );
             if ctx.out.json {
-                ctx.out.print_json(&x);
+                let mut v = serde_json::to_value(&x).expect("explanation serializes");
+                v["model_reason"] = choice.reason.as_str().into();
+                ctx.out.print_json(&v);
             } else {
                 print_explanation(ctx, &x);
             }

@@ -57,10 +57,28 @@ pub fn choose_translate(
 }
 
 /// The general model for an explanation (data-model.md §3).
-pub fn choose_explain(ctx: &Ctx, args: &EngineArgs) -> CliResult<ModelChoice> {
-    let c = registry::choose_explain(&ctx.db()?, &ctx.paths, &ctx.settings, args.model.as_deref())?;
+pub fn choose_explain(
+    ctx: &Ctx,
+    args: &EngineArgs,
+    word_lang: Option<Lang>,
+) -> CliResult<ModelChoice> {
+    let c = registry::choose_explain(
+        &ctx.db()?,
+        &ctx.paths,
+        &ctx.settings,
+        args.model.as_deref(),
+        word_lang,
+    )?;
     print_notes(&c);
     Ok(c)
+}
+
+/// ` (zh)` after a model id chosen by a language rule, else nothing.
+pub fn reason_suffix(c: &ModelChoice) -> String {
+    match c.reason {
+        registry::ChoiceReason::Lang(l) => format!(" ({l})"),
+        _ => String::new(),
+    }
 }
 
 /// Fallback notes of a choice, on stderr.

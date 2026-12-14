@@ -96,6 +96,20 @@ offlinegloss explain книгами                      # explained by model.ac
 | `offlinegloss model remove qwen3.5-4b-q4km` | says the zh rule was removed; zh requests use the usual model |
 | `offlinegloss model use --lang zh --clear` | rule removed |
 
+**Outcome (T053, 2026-12-14, 16 GB CPU laptop; Qwen3.5 4B and Gemma 4 E2B imported from
+local files):**
+- `model use qwen4b --lang zh` printed "Model for zh: qwen4b". `model list` showed ROLE `zh`
+  for Qwen and `explain+translate` for Gemma.
+- `translate --to zh "Я читаю книгу."` gave `ru → zh · qwen4b (zh)` and 我正在读书。.
+  `--to en` gave `ru → en · gemma-e2b`. `explain 图书馆` used `qwen4b (zh)`;
+  `explain книгами` used `gemma-e2b`.
+- In `translate -i` with 我每天早上七点起床。, then `:to zh` and Я читаю книгу., then
+  `:to en` and Я читаю книгу.: Qwen loaded once for the first two lines. Then
+  `loading gemma-e2b (active)…` appeared once, and each header named the right model (SC-008).
+- `model remove qwen4b` printed "Rule for zh removed.", and Chinese requests went to Gemma
+  after that. The translation-only rule note (`--lang ru` with MADLAD) is covered by the CLI
+  tests.
+
 ## 4. Story 3: evaluation and comparison
 
 ```sh
