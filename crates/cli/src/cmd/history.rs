@@ -108,6 +108,7 @@ pub fn ai_json(item: &AiItem) -> Value {
         "target_lang": item.target_lang,
         "result": result_line(item),
         "model": item.model_id,
+        "server": item.server,
         "favorite": item.favorite,
     })
 }
@@ -120,13 +121,18 @@ fn one_line(s: &str, max: usize) -> String {
     }
 }
 
-/// `input → result` for tables.
+/// `input → result` for tables, with `via host:port` for items made on a server
+/// (specs/003-home-server contracts/cli.md `history`).
 pub fn ai_summary(item: &AiItem) -> String {
-    format!(
+    let mut s = format!(
         "{} → {}",
         one_line(&item.input, 30),
         one_line(&result_line(item), 40)
-    )
+    );
+    if let Some(server) = &item.server {
+        s.push_str(&format!("  via {server}"));
+    }
+    s
 }
 
 pub fn run(ctx: &Ctx, args: &HistoryArgs) -> CliResult {
@@ -260,12 +266,15 @@ fn show(ctx: &Ctx, item: &AiItem) {
     crate::outln!(
         "{}",
         out.dim(&format!(
-            "#{} {} · {} → {} · {} · {}",
+            "#{} {} · {} → {} · {}{} · {}",
             item.id,
             item.kind.as_str(),
             item.source_lang,
             item.target_lang,
             item.model_id,
+            item.server
+                .as_deref()
+                .map_or_else(String::new, |s| format!(" via {s}")),
             short_time(&item.created_at)
         ))
     );

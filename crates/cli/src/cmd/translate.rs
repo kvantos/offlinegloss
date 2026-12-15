@@ -5,7 +5,6 @@ use std::time::Duration;
 
 use clap::Args;
 use offlinegloss_core::api::{LoadState, StreamEvent, TranslateApiRequest, TranslateResult};
-use offlinegloss_core::backend::{Backend, LocalBackend};
 use offlinegloss_core::lang::Lang;
 use offlinegloss_core::llm::LlmError;
 use offlinegloss_core::llm::prompt::PROMPT_VERSION;
@@ -13,7 +12,7 @@ use offlinegloss_core::llm::translate::{self, TranslateRequest};
 use offlinegloss_core::userdata::ai_history::{AiKind, NewAiItem};
 
 use super::Ctx;
-use crate::engine::{self, EngineArgs, Interrupt};
+use crate::engine::{self, EngineArgs, Interrupt, RemoteArgs, Selected};
 use crate::output::{CliError, CliResult, exit};
 
 fn parse_lang(s: &str) -> Result<Lang, String> {
@@ -35,6 +34,8 @@ pub struct TranslateArgs {
     pub interactive: bool,
     #[command(flatten)]
     pub engine: EngineArgs,
+    #[command(flatten)]
+    pub remote: RemoteArgs,
 }
 
 pub fn run(ctx: &Ctx, args: &TranslateArgs) -> CliResult {
@@ -100,12 +101,12 @@ impl RunError {
 
 fn one_shot(ctx: &Ctx, args: &TranslateArgs, text: &str) -> CliResult {
     let req = plan(ctx, text, args.from, args.to)?;
+    let backend = engine::select(ctx, &args.engine, &args.remote)?;
     let interrupt = Interrupt::install(true);
-    let backend = engine::backend(ctx, &args.engine);
     match run_one(ctx, &backend, args, &req, &interrupt).map_err(RunError::into_inner)? {
         Outcome::Done(t) => {
-            record(ctx, &req, &t);
-            finish(ctx, &t)
+            record(ctx, &req, &t, backend.server());
+            finish(ctx, &t, backend.server())
         }
         Outcome::Cancelled => cancelled(ctx),
     }
@@ -115,7 +116,7 @@ fn one_shot(ctx: &Ctx, args: &TranslateArgs, text: &str) -> CliResult {
 /// notes, the header and load progress around the backend's events.
 fn run_one(
     ctx: &Ctx,
-    backend: &LocalBackend,
+    backend: &Selected,
     args: &TranslateArgs,
     req: &TranslateRequest,
     interrupt: &Interrupt,
@@ -128,6 +129,8 @@ fn run_one(
     // `None` until `meta`; then whether the chosen model must be loaded first.
     let mut needs_load: Option<bool> = None;
     let mut loaded = false;
+    let mut got_delta = false;
+    let at = backend.at();
     let mut header: Option<String> = None;
     let show_header = |header: &mut Option<String>| {
         if let Some(h) = header.take() {
@@ -141,46 +144,50 @@ fn run_one(
         model: args.engine.model.clone(),
         stream: true,
     };
-    let result = backend.translate(&api_req, &interrupt.cancel, &mut |ev| {
-        view.on_event(&ev);
-        match ev {
-            StreamEvent::Meta(m) => {
-                let load = current.as_deref() != Some(m.model.as_str());
-                if load {
-                    if current.is_some() {
-                        // One model at a time: the previous one is freed first (FR-019).
-                        eprintln!("loading {} ({})…", m.model, m.model_reason);
+    let result = backend
+        .backend()
+        .translate(&api_req, &interrupt.cancel, &mut |ev| {
+            view.on_event(&ev);
+            match ev {
+                StreamEvent::Meta(m) => {
+                    let load = current.as_deref() != Some(m.model.as_str());
+                    if load {
+                        if current.is_some() {
+                            // One model at a time: the previous one is freed first (FR-019).
+                            eprintln!("loading {} ({})…", m.model, m.model_reason);
+                        }
+                        engine::print_notes(&m.notes);
                     }
-                    engine::print_notes(&m.notes);
+                    needs_load = Some(load);
+                    if !json {
+                        header = Some(format!(
+                            "{source} → {} · {}{}{at}",
+                            req.to,
+                            m.model,
+                            engine::reason_suffix(&m.model_reason)
+                        ));
+                    }
+                    if !load {
+                        show_header(&mut header);
+                    }
                 }
-                needs_load = Some(load);
-                if !json {
-                    header = Some(format!(
-                        "{source} → {} · {}{}",
-                        req.to,
-                        m.model,
-                        engine::reason_suffix(&m.model_reason)
-                    ));
-                }
-                if !load {
+                StreamEvent::Status(s) if s.state == LoadState::Loaded => {
+                    loaded = true;
                     show_header(&mut header);
                 }
-            }
-            StreamEvent::Status(s) if s.state == LoadState::Loaded => {
-                loaded = true;
-                show_header(&mut header);
-            }
-            StreamEvent::Delta(d) => {
-                show_header(&mut header);
-                if !json {
-                    crate::out!("{}", d.text);
+                StreamEvent::Delta(d) => {
+                    got_delta = true;
+                    show_header(&mut header);
+                    if !json {
+                        crate::out!("{}", d.text);
+                    }
                 }
+                _ => {}
             }
-            _ => {}
-        }
-    });
+        });
     view.finish();
-    let generating = needs_load == Some(false) || loaded;
+    // A server that already has the model sends no `status` before the text.
+    let generating = needs_load == Some(false) || loaded || got_delta;
     if generating {
         show_header(&mut header);
     }
@@ -205,8 +212,9 @@ fn run_one(
     }
 }
 
-/// Saves a completed translation in the history (FR-025).
-fn record(ctx: &Ctx, req: &TranslateRequest, t: &TranslateResult) {
+/// Saves a completed translation in the history (FR-025), with the server that made it
+/// (003 FR-027).
+fn record(ctx: &Ctx, req: &TranslateRequest, t: &TranslateResult, server: Option<&str>) {
     super::history::record_ai(
         ctx,
         &NewAiItem {
@@ -218,14 +226,14 @@ fn record(ctx: &Ctx, req: &TranslateRequest, t: &TranslateResult) {
             result: &t.text,
             model_id: &t.model,
             prompt_version: PROMPT_VERSION,
-            server: None,
+            server,
         },
     );
 }
 
-fn finish(ctx: &Ctx, t: &TranslateResult) -> CliResult {
+fn finish(ctx: &Ctx, t: &TranslateResult, server: Option<&str>) -> CliResult {
     if ctx.out.json {
-        ctx.out.print_json(t);
+        ctx.out.print_json(&super::with_server(t, server));
     }
     Ok(exit::OK)
 }
@@ -240,18 +248,25 @@ fn cancelled(ctx: &Ctx) -> CliResult {
 
 /// `translate -i`: one request per line; `:to`, `:from`, `:unload`, `:quit`.
 fn interactive(ctx: &Ctx, args: &TranslateArgs) -> CliResult {
+    let backend = engine::select(ctx, &args.engine, &args.remote)?;
     let interrupt = Interrupt::install(false);
-    let backend = engine::backend(ctx, &args.engine);
     // The usual model, for the greeting; each request resolves its own (data-model.md §3).
-    let usual = backend.choose_translate(args.engine.model.as_deref(), args.from, args.to)?;
+    // A server is not asked: the session keeps it and each request says which model ran.
+    let with = match &backend {
+        Selected::Local(b) => b
+            .choose_translate(args.engine.model.as_deref(), args.from, args.to)?
+            .model
+            .id
+            .clone(),
+        Selected::Remote(b) => format!("the server {}", b.host_port()),
+    };
     let mut to = args.to;
     let mut from = args.from;
     let tty = std::io::stdin().is_terminal();
     if tty {
         eprintln!(
-            "Interactive translation with {}. One text per line; :to <lang>, :from <lang>|auto, \
-             :unload, :quit.",
-            usual.model.id
+            "Interactive translation with {with}. One text per line; :to <lang>, \
+             :from <lang>|auto, :unload, :quit."
         );
     }
     // Lines come from a reader thread so the model can be unloaded while idle (FR-010).
@@ -274,11 +289,11 @@ fn interactive(ctx: &Ctx, args: &TranslateArgs) -> CliResult {
             let _ = std::io::stderr().flush();
         }
         prompt = true;
-        let next = match (idle, backend.loaded_model().is_some()) {
-            (Some(limit), true) => match rx.recv_timeout(limit) {
+        let next = match (idle, backend.local().filter(|b| b.loaded_model().is_some())) {
+            (Some(limit), Some(local)) => match rx.recv_timeout(limit) {
                 Ok(l) => Some(l),
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                    backend.unload();
+                    local.unload();
                     eprintln!(
                         "{}Model unloaded after {} s without a request.",
                         if tty { "\n" } else { "" },
@@ -307,11 +322,17 @@ fn interactive(ctx: &Ctx, args: &TranslateArgs) -> CliResult {
                 .map_or((cmd, ""), |(a, b)| (a, b.trim()));
             match name {
                 "quit" | "q" => break,
-                "unload" => {
-                    if backend.unload() {
-                        eprintln!("Model unloaded.");
+                "unload" => match backend.local() {
+                    Some(local) => {
+                        if local.unload() {
+                            eprintln!("Model unloaded.");
+                        }
                     }
-                }
+                    None => eprintln!(
+                        ":unload works only with this machine's models; the server releases \
+                         its model by itself when idle"
+                    ),
+                },
                 "to" => match arg.parse::<Lang>() {
                     Ok(l) => to = Some(l),
                     Err(e) => eprintln!("error: {e}"),
@@ -337,8 +358,8 @@ fn interactive(ctx: &Ctx, args: &TranslateArgs) -> CliResult {
         interrupt.set_busy(false);
         match result {
             Ok(Outcome::Done(t)) => {
-                record(ctx, &req, &t);
-                finish(ctx, &t)?;
+                record(ctx, &req, &t, backend.server());
+                finish(ctx, &t, backend.server())?;
             }
             Ok(Outcome::Cancelled) => {
                 cancelled(ctx)?;

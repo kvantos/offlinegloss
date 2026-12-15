@@ -31,6 +31,8 @@ pub enum CliError {
     Usage(String),
     /// Bad or missing data files, with a message of its own (exit 4).
     Data(String),
+    /// A server or site could not be reached, with a message of its own (exit 3).
+    Network(String),
 }
 
 impl From<LlmError> for CliError {
@@ -65,6 +67,7 @@ impl CliError {
             CliError::Llm(e) => e.code(),
             CliError::Usage(_) => "usage",
             CliError::Data(_) => "data",
+            CliError::Network(_) => "network",
         }
     }
 
@@ -87,7 +90,7 @@ impl CliError {
             CliError::Core(e) => e.to_string(),
             CliError::Remote(e) => e.to_string(),
             CliError::Llm(e) => e.to_string(),
-            CliError::Usage(m) | CliError::Data(m) => m.clone(),
+            CliError::Usage(m) | CliError::Data(m) | CliError::Network(m) => m.clone(),
         }
     }
 }

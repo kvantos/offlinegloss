@@ -3,9 +3,12 @@
 //! internet (constitution V).
 #![allow(dead_code)]
 
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
 use std::path::PathBuf;
 use std::process::{Child, Stdio};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 use assert_cmd::Command;
 use offlinegloss_core::test_util::TestData;
@@ -210,4 +213,159 @@ pub fn write_stdin(child: &mut Child, s: &str) {
     let stdin = child.stdin.as_mut().unwrap();
     stdin.write_all(s.as_bytes()).unwrap();
     stdin.flush().unwrap();
+}
+
+pub fn free_port() -> u16 {
+    TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+}
+
+/// stderr lines of a running child, read on a thread.
+pub struct Lines {
+    rx: mpsc::Receiver<String>,
+    seen: Vec<String>,
+}
+
+impl Lines {
+    pub fn of(child: &mut Child) -> Self {
+        let err = child.stderr.take().unwrap();
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            for line in BufReader::new(err).lines() {
+                if tx.send(line.unwrap()).is_err() {
+                    break;
+                }
+            }
+        });
+        Self {
+            rx,
+            seen: Vec::new(),
+        }
+    }
+
+    /// Waits up to 10 s for a line containing `needle`.
+    pub fn wait_for(&mut self, needle: &str) -> String {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            if let Some(l) = self.seen.iter().find(|l| l.contains(needle)) {
+                return l.clone();
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            match self.rx.recv_timeout(left) {
+                Ok(l) => self.seen.push(l),
+                Err(_) => panic!("no line with {needle:?} in {:#?}", self.seen),
+            }
+        }
+    }
+
+    pub fn all(&mut self) -> String {
+        while let Ok(l) = self.rx.recv_timeout(Duration::from_secs(5)) {
+            self.seen.push(l);
+        }
+        self.seen.join("\n")
+    }
+}
+
+pub fn term(child: &Child) {
+    let ok = std::process::Command::new("kill")
+        .args(["-TERM", &child.id().to_string()])
+        .status()
+        .unwrap()
+        .success();
+    assert!(ok);
+}
+
+pub fn wait_exit(child: &mut Child, within: Duration) -> i32 {
+    let deadline = Instant::now() + within;
+    loop {
+        if let Some(s) = child.try_wait().unwrap() {
+            return s.code().unwrap_or(-1);
+        }
+        assert!(Instant::now() < deadline, "did not exit within {within:?}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// `offlinegloss serve` on 127.0.0.1:<free port> over its own data dir (fixture
+/// dictionaries, model `gen`).
+pub struct Served {
+    pub env: Env,
+    child: Option<Child>,
+    pub lines: Lines,
+    pub port: u16,
+    pub token: String,
+}
+
+impl Served {
+    pub fn start(script: &Script, extra: &[&str]) -> Self {
+        let env = Env::with_dicts();
+        env.model("gen");
+        env.set_script(script);
+        Self::start_in(env, extra)
+    }
+
+    pub fn start_in(env: Env, extra: &[&str]) -> Self {
+        let (code, token, err) = env.run(&["server", "token"]);
+        assert_eq!(code, 0, "{err}");
+        let port = free_port();
+        let listen = format!("127.0.0.1:{port}");
+        let mut args = vec!["serve", "--listen", &listen];
+        args.extend_from_slice(extra);
+        let mut child = env.spawn(&args);
+        let mut lines = Lines::of(&mut child);
+        lines.wait_for("Listening on");
+        Self {
+            env,
+            child: Some(child),
+            lines,
+            port,
+            token: token.trim().to_owned(),
+        }
+    }
+
+    pub fn url(&self) -> String {
+        format!("http://127.0.0.1:{}", self.port)
+    }
+
+    pub fn host(&self) -> String {
+        format!("127.0.0.1:{}", self.port)
+    }
+
+    /// Stops the server (SIGTERM) and waits for it.
+    pub fn stop(&mut self) {
+        if let Some(mut c) = self.child.take() {
+            term(&c);
+            wait_exit(&mut c, Duration::from_secs(10));
+        }
+    }
+}
+
+impl Drop for Served {
+    fn drop(&mut self) {
+        if let Some(mut c) = self.child.take() {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+    }
+}
+
+/// A client machine: fixture dictionaries, no model; `remote.*` set to `server` when given.
+pub fn client(server: Option<&Served>) -> Env {
+    let c = Env::with_dicts();
+    if let Some(s) = server {
+        configure(&c, &s.url(), Some(&s.token));
+    }
+    c
+}
+
+pub fn configure(c: &Env, url: &str, token: Option<&str>) {
+    let (code, _, err) = c.run(&["config", "set", "remote.url", url]);
+    assert_eq!(code, 0, "{err}");
+    if let Some(t) = token {
+        let (code, _, err) = c.run(&["config", "set", "--", "remote.token", t]);
+        assert_eq!(code, 0, "{err}");
+    }
 }

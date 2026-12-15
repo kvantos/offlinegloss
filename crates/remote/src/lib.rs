@@ -1,6 +1,7 @@
 //! Network I/O for OfflineGloss. `offlinegloss-core` never touches the network;
 //! everything that does lives here (constitution principle II).
 
+pub mod backend;
 pub mod catalog_fetch;
 pub mod download;
 
@@ -8,6 +9,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use offlinegloss_core::CoreError;
+
+pub use backend::RemoteBackend;
 
 /// The HTTP client type used by this crate.
 pub use reqwest::Client as HttpClient;

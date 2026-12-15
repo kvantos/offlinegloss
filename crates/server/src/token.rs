@@ -62,11 +62,17 @@ pub fn create_new(paths: &Paths) -> Result<String, TokenError> {
     Ok(token)
 }
 
-/// A new random token.
+/// A new random token. It never starts with `-`, so it can follow a command-line option
+/// (`--token <T>`, `config set remote.token <T>`) without being read as one.
 pub fn generate() -> Result<String, TokenError> {
-    let mut bytes = [0u8; 32];
-    getrandom::fill(&mut bytes).map_err(|e| TokenError::Random(e.to_string()))?;
-    Ok(base64url(&bytes))
+    loop {
+        let mut bytes = [0u8; 32];
+        getrandom::fill(&mut bytes).map_err(|e| TokenError::Random(e.to_string()))?;
+        let t = base64url(&bytes);
+        if !t.starts_with('-') {
+            return Ok(t);
+        }
+    }
 }
 
 fn is_valid(t: &str) -> bool {
@@ -225,5 +231,12 @@ mod tests {
         assert!(e.contains("0.0.0.0:7737"), "{e}");
         assert!(check_no_auth(&[a("192.168.1.20:7737")]).is_err());
         assert!(check_no_auth(&[a("[::]:7737")]).is_err());
+    }
+
+    #[test]
+    fn tokens_never_start_with_a_hyphen() {
+        for _ in 0..500 {
+            assert!(!generate().unwrap().starts_with('-'));
+        }
     }
 }

@@ -6,7 +6,7 @@ use std::time::Duration;
 use clap::Args;
 use indicatif::{ProgressBar, ProgressStyle};
 use offlinegloss_core::api::{ExplainApiRequest, LoadState, StreamEvent};
-use offlinegloss_core::backend::Backend;
+use offlinegloss_core::dict::{EntryHit, LookupQuery};
 use offlinegloss_core::lang::Lang;
 use offlinegloss_core::llm::LlmError;
 use offlinegloss_core::llm::explain::{self, Explanation, ExplanationBody};
@@ -15,7 +15,7 @@ use offlinegloss_core::userdata::ai_history::{AiKind, NewAiItem};
 
 use super::Ctx;
 use super::lookup::print_hits;
-use crate::engine::{self, EngineArgs, Interrupt};
+use crate::engine::{self, EngineArgs, Interrupt, RemoteArgs};
 use crate::output::{CliError, CliResult, exit};
 
 fn parse_lang(s: &str) -> Result<Lang, String> {
@@ -37,6 +37,8 @@ pub struct ExplainArgs {
     pub from: Option<Lang>,
     #[command(flatten)]
     pub engine: EngineArgs,
+    #[command(flatten)]
+    pub remote: RemoteArgs,
 }
 
 pub fn run(ctx: &Ctx, args: &ExplainArgs) -> CliResult {
@@ -49,41 +51,52 @@ pub fn run(ctx: &Ctx, args: &ExplainArgs) -> CliResult {
         model: args.engine.model.clone(),
         stream: true,
     };
+    let backend = engine::select(ctx, &args.engine, &args.remote)?;
     let interrupt = Interrupt::install(true);
-    let backend = engine::backend(ctx, &args.engine);
     let json = ctx.out.json;
+    let at = backend.at();
+    let remote = backend.server().is_some();
     let mut view = engine::LoadView::new(ctx);
     let mut header: Option<String> = None;
     let mut spinner: Option<Spinner> = None;
     // Dictionary entries come first, before any model is loaded (FR-018).
-    let result = backend.explain(&req, &interrupt.cancel, &mut |ev| {
-        view.on_event(&ev);
-        match ev {
-            StreamEvent::Dictionary(d) if !json => {
-                if d.entries.is_empty() {
-                    crate::outln!("Not in installed dictionaries.");
-                } else {
-                    print_hits(ctx, &d.entries);
+    let result = backend
+        .backend()
+        .explain(&req, &interrupt.cancel, &mut |ev| {
+            view.on_event(&ev);
+            match ev {
+                StreamEvent::Dictionary(d) if !json => print_entries(ctx, &d.entries),
+                StreamEvent::Meta(m) => {
+                    engine::print_notes(&m.notes);
+                    let h = format!(
+                        "── AI explanation ({}{}{at}) ──",
+                        m.model,
+                        engine::reason_suffix(&m.model_reason)
+                    );
+                    if remote {
+                        // A server that has the model loaded sends no `status` events.
+                        if !json {
+                            crate::outln!("{}", ctx.out.dim(&h));
+                        }
+                        spinner = Some(Spinner::start(ctx));
+                    } else {
+                        header = Some(h);
+                    }
                 }
-                let _ = std::io::stdout().flush();
-            }
-            StreamEvent::Meta(m) => {
-                engine::print_notes(&m.notes);
-                header = Some(format!(
-                    "── AI explanation ({}{}) ──",
-                    m.model,
-                    engine::reason_suffix(&m.model_reason)
-                ));
-            }
-            StreamEvent::Status(s) if s.state == LoadState::Loaded => {
-                if let Some(h) = header.take().filter(|_| !json) {
-                    crate::outln!("{}", ctx.out.dim(&h));
+                StreamEvent::Status(s) if s.state == LoadState::Loading => {
+                    if let Some(s) = spinner.take() {
+                        s.stop();
+                    }
                 }
-                spinner = Some(Spinner::start(ctx));
+                StreamEvent::Status(s) if s.state == LoadState::Loaded => {
+                    if let Some(h) = header.take().filter(|_| !json) {
+                        crate::outln!("{}", ctx.out.dim(&h));
+                    }
+                    spinner = Some(Spinner::start(ctx));
+                }
+                _ => {}
             }
-            _ => {}
-        }
-    });
+        });
     view.finish();
     if let Some(s) = &spinner {
         s.stop();
@@ -103,11 +116,12 @@ pub fn run(ctx: &Ctx, args: &ExplainArgs) -> CliResult {
                     result: &result,
                     model_id: &x.model_id,
                     prompt_version: PROMPT_VERSION,
-                    server: None,
+                    server: backend.server(),
                 },
             );
             if json {
-                ctx.out.print_json(&r);
+                ctx.out
+                    .print_json(&super::with_server(&r, backend.server()));
             } else {
                 print_explanation(ctx, x);
             }
@@ -117,8 +131,41 @@ pub fn run(ctx: &Ctx, args: &ExplainArgs) -> CliResult {
             eprintln!("[cancelled]");
             Ok(exit::CANCELLED)
         }
+        Err(e) if backend.unreachable(&e) => {
+            // Without the server, still show what this machine's dictionaries have (FR-024).
+            if !json {
+                print_entries(ctx, &local_entries(ctx, &req));
+            }
+            Err(CliError::from(e))
+        }
         Err(e) => Err(CliError::from(e)),
     }
+}
+
+fn print_entries(ctx: &Ctx, entries: &[EntryHit]) {
+    if entries.is_empty() {
+        crate::outln!("Not in installed dictionaries.");
+    } else {
+        print_hits(ctx, entries);
+    }
+    let _ = std::io::stdout().flush();
+}
+
+/// The entries this machine's dictionaries have for the word, as a local `explain` would
+/// show them; nothing when they cannot be read (the server error matters more).
+fn local_entries(ctx: &Ctx, req: &ExplainApiRequest) -> Vec<EntryHit> {
+    let found = ctx.db().ok().and_then(|db| {
+        let dicts = offlinegloss_core::dict::registry::open_enabled(&db, &ctx.paths, &[]).ok()?;
+        offlinegloss_core::dict::lookup::lookup(
+            &dicts,
+            &LookupQuery {
+                lang: req.from,
+                ..LookupQuery::new(req.word.clone())
+            },
+        )
+        .ok()
+    });
+    found.map_or_else(Vec::new, |f| explain::dictionary_hits(&f.hits))
 }
 
 pub(crate) fn print_explanation(ctx: &Ctx, x: &Explanation) {

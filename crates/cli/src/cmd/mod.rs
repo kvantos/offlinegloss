@@ -36,6 +36,16 @@ impl Ctx {
     }
 }
 
+/// A result as JSON with `"server"` added: the `host:port` that made it, null for local
+/// results (specs/003-home-server contracts/cli.md).
+pub fn with_server(result: &impl serde::Serialize, server: Option<&str>) -> serde_json::Value {
+    let mut v = serde_json::to_value(result).expect("results serialize");
+    if let serde_json::Value::Object(m) = &mut v {
+        m.insert("server".into(), server.into());
+    }
+    v
+}
+
 /// Asks a yes/no question on stderr; `false` unless the answer is yes.
 pub fn confirm(question: &str) -> bool {
     eprint!("{question} [y/N] ");

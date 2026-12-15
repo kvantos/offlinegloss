@@ -10,12 +10,13 @@ use clap::Args;
 use indicatif::{ProgressBar, ProgressStyle};
 use offlinegloss_core::api::{LoadState, StreamEvent};
 use offlinegloss_core::backend::{
-    DefaultLoader, EngineLoader, LocalBackend, LocalOptions, MemoryNotice,
+    Backend, DefaultLoader, EngineLoader, LocalBackend, LocalOptions, MemoryNotice,
 };
 use offlinegloss_core::cancel::CancelFlag;
 use offlinegloss_core::llm::registry::{self, InstalledModel, ModelStatus};
 use offlinegloss_core::llm::{LlmError, fmt_bytes};
 use offlinegloss_core::{CoreError, paths};
+use offlinegloss_remote::RemoteBackend;
 
 use crate::cmd::Ctx;
 use crate::output::{CliError, CliResult};
@@ -35,6 +36,121 @@ pub struct EngineArgs {
 }
 
 pub use offlinegloss_core::llm::registry::INSTALL_HINT;
+
+/// Where `translate` and `explain` run (specs/003-home-server contracts/cli.md
+/// "translate / explain with a server").
+#[derive(Debug, Clone, Args)]
+pub struct RemoteArgs {
+    /// Run on this OfflineGloss server (default: remote.url)
+    #[arg(long, value_name = "URL", conflicts_with = "local")]
+    pub server: Option<String>,
+    /// The server's access token (default: remote.token)
+    #[arg(
+        long,
+        value_name = "TOKEN",
+        conflicts_with = "local",
+        allow_hyphen_values = true
+    )]
+    pub token: Option<String>,
+    /// Use this machine's models even when a server is set
+    #[arg(long)]
+    pub local: bool,
+}
+
+/// The backend a command uses: this machine's models or a server.
+pub enum Selected {
+    Local(Box<LocalBackend>),
+    Remote(RemoteBackend),
+}
+
+impl Selected {
+    pub fn backend(&self) -> &dyn Backend {
+        match self {
+            Selected::Local(b) => b.as_ref(),
+            Selected::Remote(b) => b,
+        }
+    }
+
+    pub fn local(&self) -> Option<&LocalBackend> {
+        match self {
+            Selected::Local(b) => Some(b),
+            Selected::Remote(_) => None,
+        }
+    }
+
+    /// `host:port` of the server; `None` for local requests.
+    pub fn server(&self) -> Option<&str> {
+        match self {
+            Selected::Local(_) => None,
+            Selected::Remote(b) => Some(b.host_port()),
+        }
+    }
+
+    /// ` @ host:port` after a model id in headers, or nothing.
+    pub fn at(&self) -> String {
+        self.server()
+            .map_or_else(String::new, |s| format!(" @ {s}"))
+    }
+
+    /// The model this process has loaded (local only).
+    pub fn loaded_model(&self) -> Option<String> {
+        self.local().and_then(|b| b.loaded_model())
+    }
+
+    /// Whether `e` means the server could not be reached.
+    pub fn unreachable(&self, e: &LlmError) -> bool {
+        matches!(self, Selected::Remote(_)) && offlinegloss_remote::backend::is_unreachable(e)
+    }
+}
+
+/// Chooses the backend (data-model.md §1 remote.url, remote.token): `--local` > `--server`
+/// / `--token` > `remote.*` > this machine. The configured token goes only to the
+/// configured server. Local-only flags are refused with a server; plain `http://` to
+/// another machine prints one warning.
+pub fn select(ctx: &Ctx, engine: &EngineArgs, remote: &RemoteArgs) -> CliResult<Selected> {
+    if remote.local {
+        return Ok(Selected::Local(Box::new(backend(ctx, engine))));
+    }
+    let configured = ctx.settings.remote.url.as_deref().filter(|u| !u.is_empty());
+    let Some(url) = remote.server.as_deref().or(configured) else {
+        if remote.token.is_some() {
+            return Err(CliError::Usage(
+                "--token needs a server: give --server <URL> or set remote.url".into(),
+            ));
+        }
+        return Ok(Selected::Local(Box::new(backend(ctx, engine))));
+    };
+    let same = |a: &str, b: &str| a.trim_end_matches('/') == b.trim_end_matches('/');
+    let token = remote.token.clone().or_else(|| {
+        configured
+            .is_some_and(|c| same(c, url))
+            .then(|| ctx.settings.remote.token.clone())
+            .flatten()
+    });
+    for (set, flag) in [
+        (engine.force_load, "--force-load"),
+        (engine.threads.is_some(), "--threads"),
+    ] {
+        if set {
+            return Err(CliError::Usage(format!(
+                "{flag} applies to this machine's models only; it cannot be used with a server \
+                 (add --local to run here)"
+            )));
+        }
+    }
+    let b =
+        RemoteBackend::new(url, token.as_deref()).map_err(|e| CliError::Usage(e.to_string()))?;
+    if b.unencrypted() {
+        eprintln!(
+            "warning: the connection to {} is not encrypted; the token and your text can be \
+             read on the network (see docs/server.md)",
+            b.host_port()
+                .rsplit_once(':')
+                .map_or(b.host_port(), |(h, _)| h)
+        );
+    }
+    Ok(Selected::Remote(b))
+}
 
 /// The machine's own models as a backend (specs/003-home-server research R2), with the
 /// CLI's memory prompts: a tight fit asks on terminals unless `--force-load` or `--json`.

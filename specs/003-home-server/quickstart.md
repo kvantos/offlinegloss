@@ -45,6 +45,39 @@ offlinegloss explain книгами --context "Он пришёл домой с �
 | first-word time on C vs. on S | at most 0.5 s more (SC-003) |
 | `lookup` through `curl` during a translation | answers in under 0.5 s (SC-004) |
 
+**Outcome (T040, 2026-12-15, 16 GB CPU laptop, release build, one machine):** S was
+`serve --listen 127.0.0.1:7739` on the T030 data dir; C was a second data dir and config on
+the same laptop (a copy of the dictionaries, its own history). Gemma 4 E2B, S's active model,
+does not fit in memory here (T030), so C passed `--model qwen3.5-2b-q4km` (sent along to S).
+A second physical machine was not used: the network part (connect timeout, plain-http warning)
+is covered by `crates/cli/tests/server_client.rs`.
+- `config set remote.token …` saved C's `config.toml` with mode 0600; `config get remote.token`
+  printed `(set)`.
+- `server check`: reachable, `Token: accepted`, `Engine: local`, `Models: gemma-4-e2b-q4km
+  (explain, translate)`, both dictionaries, all four operations. Only models with a role are
+  listed; the installed Qwen is not.
+- `translate --to zh "Я читаю книгу."` streamed 我正在看书。 with the header `ru → zh ·
+  qwen3.5-2b-q4km @ 127.0.0.1:7739`; the first run showed `Loading qwen3.5-2b-q4km…` from S's
+  `status` events.
+- `explain книгами --context …` printed S's dictionary entries (книгами → книга, Wiktionary),
+  then `── AI explanation (qwen3.5-2b-q4km @ 127.0.0.1:7739) ──` and a structured
+  explanation (24.7 s on S).
+- SC-003, model loaded: first word 1.08–1.15 s on C against 1.06 s for the first `delta`
+  with curl straight at S, so the client adds under 0.1 s over loopback.
+- Ctrl-C during a long translation: C exited 130 with `[cancelled]` at once; S logged
+  `translate 499` immediately (SC-005).
+- Wrong token: exit 2 with the `server token` / `config set remote.token` hint; S logged
+  `translate 401`.
+- `history list` on C: the four items made on S end with `via 127.0.0.1:7739`; S still had
+  its 2 earlier items and nothing new (FR-027).
+- S stopped (SIGTERM, "Server stopped."): `translate` exit 6 with `server … is unreachable;
+  translating needs the server or a local model (use --local)` in 0.01 s; `explain книгами`
+  showed C's local entries and exit 6; `lookup` still answered from C's dictionaries;
+  `server check` exit 3 `… is unreachable: Connection refused (os error 111)` (SC-006).
+- Found while testing: a token starting with `-` was read as an option (`--token -x…`,
+  `config set remote.token -x…`). New tokens never start with `-`, and `--token` accepts
+  values that start with a hyphen.
+
 ## 3. Story 2: the HTTP API
 
 Run every example in `docs/api.md` with curl against S (SC-002), including `"stream": true`

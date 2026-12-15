@@ -521,3 +521,59 @@ fn config_server_and_remote_keys() {
     assert_eq!(run(&t, &["config", "set", "remote.token", ""]).0, 0);
     assert_eq!(get("remote.token"), Value::Null);
 }
+
+/// 003 T034: items made through a server name it (`via host:port`, JSON `server`); the
+/// server keeps no history (data-model.md §2 ai_history.server; FR-027).
+#[test]
+fn items_made_on_a_server_show_via() {
+    use offlinegloss_core::test_util::llm::{Script, ScriptedRule, ScriptedTurn};
+    let explanation = r#"{"lemma":"книга","pos":"noun","pronunciation":null,"meaning_in_context":null,"senses":["book"],"examples":[],"notes":null}"#;
+    let script = Script {
+        rules: vec![ScriptedRule {
+            contains: "книгами".into(),
+            seq2seq: false,
+            turn: ScriptedTurn::text(&[explanation]),
+        }],
+        fallback: Some(ScriptedTurn::text(&["我在", "读书。"])),
+        ..Script::default()
+    };
+    let s = common::Served::start(&script, &[]);
+    let c = common::client(Some(&s));
+    let host = s.host();
+
+    let (code, _, err) = c.run(&["translate", "--to", "zh", "Я читаю книгу."]);
+    assert_eq!(code, 0, "{err}");
+    let (code, _, err) = c.run(&["explain", "книгами", "--lang", "en"]);
+    assert_eq!(code, 0, "{err}");
+    // And one made locally on the server machine, for contrast.
+    let (code, _, err) = s.env.run(&["translate", "--local", "--to", "zh", "Hello"]);
+    assert_eq!(code, 0, "{err}");
+
+    let (code, out, _) = c.run(&["history", "list"]);
+    assert_eq!(code, 0);
+    let via = format!("via {host}");
+    assert_eq!(out.matches(&via).count(), 2, "{out}");
+
+    let (_, v) = c.json(&["history", "list"]);
+    let items = v["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2, "{v}");
+    for i in items {
+        assert_eq!(i["server"], host, "{i}");
+    }
+    let id = items[0]["id"].as_i64().unwrap().to_string();
+    let (code, out, _) = c.run(&["history", "show", &id]);
+    assert_eq!(code, 0);
+    assert!(out.lines().next().unwrap().contains(&via), "{out}");
+    let (_, v) = c.json(&["history", "show", &id]);
+    assert_eq!(v["server"], host);
+
+    // The server's own history has only its local item, with no server.
+    let (_, v) = s.env.json(&["history", "list"]);
+    let items = v["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1, "{v}");
+    assert_eq!(items[0]["query"], "Hello");
+    assert_eq!(items[0]["server"], Value::Null);
+    let (code, out, _) = s.env.run(&["history", "list"]);
+    assert_eq!(code, 0);
+    assert!(!out.contains("via"), "{out}");
+}
