@@ -49,6 +49,10 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          # v1: drops cached llama.cpp builds whose CMake configure chose OpenSSL
+          # (cmake-rs never configures a cached build again; see .cargo/config.toml).
+          prefix-key: v1-rust
       - run: cmake --version  # llama.cpp build (offlinegloss-llama)
       - run: cargo clippy --workspace --all-targets -- -D warnings
 
@@ -73,6 +77,10 @@ jobs:
           git checkout -q --detach FETCH_HEAD
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          # v1: drops cached llama.cpp builds whose CMake configure chose OpenSSL
+          # (cmake-rs never configures a cached build again; see .cargo/config.toml).
+          prefix-key: v1-rust
       - run: cmake --version  # llama.cpp build (offlinegloss-llama)
       - run: cargo test --workspace
 
@@ -95,6 +103,10 @@ jobs:
           git checkout -q --detach FETCH_HEAD
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          # v1: drops cached llama.cpp builds whose CMake configure chose OpenSSL
+          # (cmake-rs never configures a cached build again; see .cargo/config.toml).
+          prefix-key: v1-rust
       - run: cargo build -p offlinegloss-cli --no-default-features
       - run: cargo test -p offlinegloss-cli --no-default-features --test mcp --test server_client
 
@@ -122,6 +134,10 @@ jobs:
         with:
           ndk-version: r27c
       - uses: Swatinem/rust-cache@v2
+        with:
+          # v1: drops cached llama.cpp builds whose CMake configure chose OpenSSL
+          # (cmake-rs never configures a cached build again; see .cargo/config.toml).
+          prefix-key: v1-rust
       - run: cargo install cargo-ndk --locked
       - run: cargo ndk --platform 26 -t arm64-v8a check -p offlinegloss-core
         env:
@@ -152,6 +168,10 @@ jobs:
         with:
           ndk-version: r27c
       - uses: Swatinem/rust-cache@v2
+        with:
+          # v1: drops cached llama.cpp builds whose CMake configure chose OpenSSL
+          # (cmake-rs never configures a cached build again; see .cargo/config.toml).
+          prefix-key: v1-rust
       - run: cargo install cargo-ndk --locked
       - run: cargo ndk --platform 26 -t arm64-v8a build -p offlinegloss-llama
         env:

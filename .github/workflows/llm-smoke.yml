@@ -49,6 +49,10 @@ jobs:
           git checkout -q --detach FETCH_HEAD
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          # v1: drops cached llama.cpp builds whose CMake configure chose OpenSSL
+          # (cmake-rs never configures a cached build again; see .cargo/config.toml).
+          prefix-key: v1-rust
       - run: cmake --version
       - name: Build CLI (local inference)
         run: cargo build --release --locked -p offlinegloss-cli
