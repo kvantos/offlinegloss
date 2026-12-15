@@ -6,6 +6,7 @@
 
 pub mod log;
 pub mod mcp;
+pub mod ollama;
 pub mod ops;
 pub mod routes;
 pub mod sse;
@@ -23,7 +24,7 @@ use offlinegloss_core::backend::{
 use offlinegloss_core::llm::catalog::ModelCatalog;
 use offlinegloss_core::llm::fmt_bytes;
 use offlinegloss_core::paths::Paths;
-use offlinegloss_core::settings::Settings;
+use offlinegloss_core::settings::{ServerEngine, Settings};
 use tokio::net::TcpListener;
 
 pub use log::RequestLog;
@@ -161,6 +162,27 @@ pub async fn stop_signal() {
     }
     #[cfg(not(unix))]
     ctrl_c.await;
+}
+
+/// The engine `serve` runs on (data-model.md §1 `server.engine`) and warnings to show at
+/// startup (Ollama not running, a model missing). An error means the settings cannot work
+/// (Ollama without a model): a usage error.
+pub fn backend(
+    paths: Paths,
+    settings: Settings,
+    catalog: ModelCatalog,
+) -> Result<(Arc<dyn Backend>, Vec<String>), String> {
+    match settings.server.engine {
+        ServerEngine::Local => Ok((
+            Arc::new(local_backend(paths, settings, catalog)),
+            Vec::new(),
+        )),
+        ServerEngine::Ollama => {
+            let b = ollama::OllamaBackend::new(paths, settings)?;
+            let warnings = b.check();
+            Ok((Arc::new(b), warnings))
+        }
+    }
 }
 
 /// The machine's own models for the server: like the CLI's, but a tight memory fit is

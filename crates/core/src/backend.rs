@@ -9,12 +9,17 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
+use crate::api::DictInfo;
 use crate::api::{
     BackendInfo, ExplainApiRequest, ExplainResult, StreamEvent, TranslateApiRequest,
     TranslateResult,
 };
 use crate::cancel::CancelFlag;
-use crate::llm::{LlmEngine, LlmError, PromptFormat};
+use crate::dict::{self, EntryHit, LookupQuery};
+use crate::lang::Lang;
+use crate::llm::{LlmEngine, LlmError, PromptFormat, explain};
+use crate::paths::Paths;
+use crate::userdata::db::UserDb;
 
 pub mod local;
 
@@ -46,6 +51,50 @@ pub trait Backend: Send + Sync {
     /// Releases the model when it has not been used for `model.idle_unload_secs`. The core
     /// has no timer: the owner's loop calls this (the server's worker, `translate -i`).
     fn unload_if_idle(&self, _now: Instant) {}
+}
+
+/// The enabled dictionaries, for [`Backend::info`].
+pub fn dictionary_infos(paths: &Paths) -> Result<Vec<DictInfo>, LlmError> {
+    let db = UserDb::open(&paths.user_db())?;
+    Ok(dict::registry::list(&db, paths)?
+        .dictionaries
+        .into_iter()
+        .filter(|d| d.enabled)
+        .map(|d| {
+            let mut langs = d.meta.source_langs.clone();
+            for l in &d.meta.target_langs {
+                if !langs.contains(l) {
+                    langs.push(l.clone());
+                }
+            }
+            DictInfo {
+                id: d.id,
+                name: d.meta.name,
+                langs,
+                license: d.meta.license,
+                entries: d.meta.entry_count,
+            }
+        })
+        .collect())
+}
+
+/// The dictionary entries an explanation of `word` starts from (002 FR-018): the top hits
+/// of the enabled dictionaries, sent as the `dictionary` event and given to the model.
+pub fn explain_dictionary(
+    paths: &Paths,
+    word: &str,
+    from: Option<Lang>,
+) -> Result<Vec<EntryHit>, LlmError> {
+    let db = UserDb::open(&paths.user_db())?;
+    let dicts = dict::registry::open_enabled(&db, paths, &[])?;
+    let found = dict::lookup::lookup(
+        &dicts,
+        &LookupQuery {
+            lang: from,
+            ..LookupQuery::new(word.to_owned())
+        },
+    )?;
+    Ok(explain::dictionary_hits(&found.hits))
 }
 
 /// What to load: a model file and how to run it.

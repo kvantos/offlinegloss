@@ -274,6 +274,10 @@ pub enum LlmError {
     /// The generation engine (Ollama) cannot be reached or lacks the model (003).
     #[error("{0}")]
     EngineUnavailable(String),
+    /// The generation engine (Ollama) has not enough memory for the model (003). Ollama
+    /// gives no sizes, so this is its message, not [`LlmError::InsufficientMemory`].
+    #[error("{0}")]
+    EngineMemory(String),
     /// An error reported by an OfflineGloss server (003), with its stable code.
     #[error("{0}")]
     Api(crate::api::ApiError),
@@ -285,7 +289,7 @@ impl LlmError {
     pub fn code(&self) -> &'static str {
         match self {
             LlmError::ModelNeeded(_) => "model_needed",
-            LlmError::InsufficientMemory { .. } => "memory",
+            LlmError::InsufficientMemory { .. } | LlmError::EngineMemory(_) => "memory",
             LlmError::ModelLoad(_) | LlmError::InvalidOutput { .. } | LlmError::Engine(_) => "data",
             LlmError::Cancelled => "cancelled",
             LlmError::EngineUnavailable(_) => "engine_unavailable",

@@ -147,14 +147,14 @@ explain; token; streaming; busy; cancellation; tested `docs/api.md`.
 
 ### Tests (write first)
 
-- [ ] T047 [P] [US4] Fake Ollama in `crates/server/tests/common/fake_ollama.rs` (axum app streaming scripted `/api/chat` NDJSON, recording requests) and the contract suite of T031 run a second time against a server using `OllamaBackend` with it (SC-009)
-- [ ] T048 [P] [US4] Ollama engine tests in `crates/server/tests/ollama.rs`: request has `stream`, `think: false`, options, `format` = the explanation JSON schema for explain, `keep_alive`; Ollama down → `engine_unavailable`, unknown model → `engine_unavailable` naming it, out-of-memory message → `memory`; cancel closes the request; translate uses `ollama_translate_model` (else `ollama_model`), explain `ollama_model`; a request `model` naming neither → `not_found`; `model_reason` is `ollama`; info shows `ollama` and the model(s) with roles (data-model.md §1 server.ollama_url, server.ollama_model, server.ollama_translate_model)
+- [X] T047 [P] [US4] Fake Ollama in `crates/server/tests/common/fake_ollama.rs` (axum app streaming scripted `/api/chat` NDJSON, recording requests) and the contract suite of T031 run a second time against a server using `OllamaBackend` with it (SC-009)
+- [X] T048 [P] [US4] Ollama engine tests in `crates/server/tests/ollama.rs`: request has `stream`, `think: false`, options, `format` = the explanation JSON schema for explain, `keep_alive`; Ollama down → `engine_unavailable`, unknown model → `engine_unavailable` naming it, out-of-memory message → `memory`; cancel closes the request; translate uses `ollama_translate_model` (else `ollama_model`), explain `ollama_model`; a request `model` naming neither → `not_found`; `model_reason` is `ollama`; info shows `ollama` and the model(s) with roles (data-model.md §1 server.ollama_url, server.ollama_model, server.ollama_translate_model)
 
 ### Implementation
 
-- [ ] T049 [US4] `OllamaBackend` (implements `Backend`: model per operation, notes, info) and `OllamaEngine` (implements `LlmEngine`, `/api/chat`) in `crates/server/src/ollama.rs` (research R9; data-model.md §1 `server.ollama_url`, `server.ollama_model`, `server.ollama_translate_model`)
-- [ ] T050 [US4] Engine selection in `crates/server/src/lib.rs` and `serve` flags `--engine`, `--ollama-url`, `--ollama-model`, `--ollama-translate-model` in `crates/cli/src/cmd/serve.rs`; `--engine ollama` without a model → exit 2 (data-model.md §1 server.engine)
-- [ ] T051 [US4] Manual check quickstart.md §5 with a real Ollama; note results
+- [X] T049 [US4] `OllamaBackend` (implements `Backend`: model per operation, notes, info) and `OllamaEngine` (implements `LlmEngine`, `/api/chat`) in `crates/server/src/ollama.rs` (research R9; data-model.md §1 `server.ollama_url`, `server.ollama_model`, `server.ollama_translate_model`)
+- [X] T050 [US4] Engine selection in `crates/server/src/lib.rs` and `serve` flags `--engine`, `--ollama-url`, `--ollama-model`, `--ollama-translate-model` in `crates/cli/src/cmd/serve.rs`; `--engine ollama` without a model → exit 2 (data-model.md §1 server.engine)
+- [X] T051 [US4] Manual check quickstart.md §5 with a real Ollama; note results
 
 ---
 

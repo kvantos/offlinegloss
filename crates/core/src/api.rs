@@ -363,7 +363,7 @@ pub struct ErrorBody {
 pub fn api_error(e: &LlmError) -> ApiError {
     let code = match e {
         LlmError::ModelNeeded(_) => ErrorCode::ModelNeeded,
-        LlmError::InsufficientMemory { .. } => ErrorCode::Memory,
+        LlmError::InsufficientMemory { .. } | LlmError::EngineMemory(_) => ErrorCode::Memory,
         LlmError::EngineUnavailable(_) => ErrorCode::EngineUnavailable,
         LlmError::Cancelled => ErrorCode::Cancelled,
         LlmError::Api(a) => return a.clone(),

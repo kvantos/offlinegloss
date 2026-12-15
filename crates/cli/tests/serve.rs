@@ -2,6 +2,8 @@
 //! (contracts/cli.md `serve`, `server token`; research R6, R7, R14; FR-009).
 
 mod common;
+#[path = "../../server/tests/common/fake_ollama.rs"]
+mod fake_ollama;
 
 use std::net::TcpListener;
 use std::time::Duration;
@@ -132,5 +134,113 @@ fn no_auth_on_a_network_address_is_refused() {
     assert_eq!(code, 2, "{err}");
     assert!(err.contains("'nonsense'"), "{err}");
     let (code, _, err) = e.run(&["serve", "--queue-wait", "301"]);
+    assert_eq!(code, 2, "{err}");
+}
+
+/// 003 T050: Ollama as the engine, flags over `server.*` settings.
+#[test]
+fn serve_with_ollama() {
+    let ollama = fake_ollama::FakeOllama::start(
+        &["gen", "tr"],
+        vec![],
+        fake_ollama::Reply::text(&["我在", "读书。"]),
+    );
+    let mut s = common::Served::start_in(
+        Env::with_dicts(),
+        &[
+            "--engine",
+            "ollama",
+            "--ollama-url",
+            &ollama.url,
+            "--ollama-model",
+            "gen",
+            "--ollama-translate-model",
+            "tr",
+        ],
+    );
+    s.lines.wait_for(&format!(
+        "Engine: ollama ({}) · translation: tr · explanations: gen",
+        ollama.url
+    ));
+    let (code, out, err) = s.env.run(&[
+        "translate",
+        "--server",
+        &s.url(),
+        "--token",
+        &s.token,
+        "--to",
+        "zh",
+        "Я читаю книгу.",
+    ]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(out.trim(), "我在读书。");
+    assert_eq!(ollama.requests()[0]["model"], "tr");
+    let (code, out, err) = s
+        .env
+        .run(&["server", "check", &s.url(), "--token", &s.token]);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        out.contains(&format!("Engine:       ollama ({})", ollama.url)),
+        "{out}"
+    );
+    s.stop();
+}
+
+#[test]
+fn serve_with_ollama_not_running_warns_and_answers_engine_unavailable() {
+    let url = fake_ollama::down_url();
+    let e = Env::with_dicts();
+    e.run(&["config", "set", "server.engine", "ollama"]);
+    e.run(&["config", "set", "server.ollama_url", &url]);
+    e.run(&["config", "set", "server.ollama_model", "qwen3:8b"]);
+    let mut s = common::Served::start_in(e, &[]);
+    s.lines
+        .wait_for(&format!("warning: Ollama at {url} is not reachable"));
+    let (code, _, err) = s.env.run(&[
+        "translate",
+        "--server",
+        &s.url(),
+        "--token",
+        &s.token,
+        "--to",
+        "zh",
+        "Я читаю книгу.",
+    ]);
+    assert_eq!(code, 6, "{err}");
+    assert!(err.contains("not reachable"), "{err}");
+    // Dictionaries do not need Ollama.
+    let (status, body) = http(
+        s.port,
+        "GET",
+        "/v1/dict/lookup?q=%D0%BA%D0%BD%D0%B8%D0%B3%D0%B0%D0%BC%D0%B8",
+        Some(&s.token),
+        None,
+    );
+    assert_eq!(status, 200, "{body}");
+    assert!(body.contains("книга"), "{body}");
+    s.stop();
+}
+
+#[test]
+fn ollama_flags_are_checked() {
+    let e = Env::with_dicts();
+    let (code, _, err) = e.run(&["serve", "--engine", "ollama"]);
+    assert_eq!(code, 2, "{err}");
+    assert!(err.contains("--ollama-model"), "{err}");
+    let (code, _, err) = e.run(&["serve", "--ollama-model", "gen"]);
+    assert_eq!(code, 2, "{err}");
+    assert!(err.contains("need --engine ollama"), "{err}");
+    let (code, _, err) = e.run(&[
+        "serve",
+        "--engine",
+        "ollama",
+        "--ollama-model",
+        "gen",
+        "--ollama-url",
+        "localhost:11434",
+    ]);
+    assert_eq!(code, 2, "{err}");
+    assert!(err.contains("--ollama-url"), "{err}");
+    let (code, _, err) = e.run(&["serve", "--engine", "llamafile"]);
     assert_eq!(code, 2, "{err}");
 }

@@ -18,6 +18,8 @@ use offlinegloss_core::test_util::TestData;
 use offlinegloss_core::test_util::llm::{
     Script, ScriptedLoader, ScriptedRule, ScriptedTurn, install_test_model, model_catalog_json,
 };
+pub mod fake_ollama;
+
 use offlinegloss_server::{
     AppState, Auth, RequestLog, Server, ServerConfig, Worker, WorkerConfig, router,
 };

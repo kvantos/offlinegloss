@@ -178,6 +178,38 @@ offlinegloss serve --engine ollama --ollama-model <model>
 Repeat §2 checks; `server check` shows `Engine: ollama`. Stop Ollama: translate → exit 6 with
 "engine unavailable"; `lookup` still works (SC-009 manual part).
 
+**Outcome** (2026-12-15, Ollama 0.40.17 as a system service, 15 GB machine with
+about 3 GB free, release build):
+
+- `serve --engine ollama --ollama-model dolphin3:8b`: banner `Engine: ollama
+  (http://127.0.0.1:11434) · translation: dolphin3:8b · explanations: dolphin3:8b`, no warning
+  (the model is there); `server check` shows `Engine: ollama (…)` and `Models: dolphin3:8b
+  (explain, translate)`.
+- The first translate made Ollama load the 4.9 GB model; the kernel OOM-killed Ollama while it
+  loaded (journal: `Failed with result 'oom-kill'`), systemd restarted it. The client got 503
+  `engine_unavailable` after 17 s; while Ollama restarted, the next requests got it at once.
+  Ollama gives no message in that case, so `memory` cannot be reported.
+- Found: that 503 said "Ollama … is not reachable; start it", wrong for a running Ollama that
+  dropped the connection. Fixed: only a failed connect is "not reachable"; a dropped connection
+  says "the connection to Ollama at … broke off; Ollama may have run out of memory or stopped
+  (see its log)" (`crates/server/tests/ollama.rs` covers it).
+- Then with `qwen3:1.7b` (1.4 GB, pulled for this check), `serve --engine ollama
+  --ollama-model qwen3:1.7b`, `translate`/`explain --server`:
+  - ru → en "I am reading a book in the library." (3.7 s, first request, loads the model);
+    zh → en 1.3 s; en → zh 我正在图书馆里读一本书。 1.3 s; zh → ru 1.7 s. qwen3 is a thinking
+    model: no `<think>` text came through (`think: false`).
+  - explain книгами in context: structured, dictionary-backed, 27–33 s (one Ollama request,
+    no retry; the model's own speed); explain 图书馆: structured, 7 s.
+  - Ctrl-C during a long translation: client exit 130, server log `translate 499`, Ollama's
+    log `srv stop: cancel task` in the same second.
+  - `--ollama-translate-model qwen3:4b` (not pulled): banner `warning: Ollama has no model
+    'qwen3:4b'; run `ollama pull qwen3:4b` on the server`; translate → exit 6 with the same
+    message.
+  - Ollama's `expires_at` was 30 s after the last request (`model.idle_unload_secs = 30`).
+- Ollama stopped: not done with `systemctl stop` (needs sudo); seen while systemd restarted
+  the OOM-killed Ollama above: requests got "Ollama … is not reachable" at once; the test with
+  a closed port covers it, and dictionary lookups work without Ollama (CLI test).
+
 ## 6. Privacy
 
 After §2–§5, search S's data directory and the server log for the texts used: no matches

@@ -20,6 +20,20 @@ pub struct ServeArgs {
     /// Address and port to listen on, repeatable (default: server.listen, 127.0.0.1:7737)
     #[arg(long, value_name = "ADDR:PORT")]
     pub listen: Vec<String>,
+    /// What generates: this machine's models or Ollama (default: server.engine, local)
+    #[arg(long, value_name = "local|ollama")]
+    pub engine: Option<ServerEngine>,
+    /// Ollama's address (default: server.ollama_url, http://127.0.0.1:11434)
+    #[arg(long, value_name = "URL")]
+    pub ollama_url: Option<String>,
+    /// Ollama model for explanations, and translations unless --ollama-translate-model
+    /// (default: server.ollama_model)
+    #[arg(long, value_name = "NAME")]
+    pub ollama_model: Option<String>,
+    /// Ollama model for translations (default: server.ollama_translate_model, else
+    /// --ollama-model)
+    #[arg(long, value_name = "NAME")]
+    pub ollama_translate_model: Option<String>,
     /// Seconds a translation or explanation waits for the model before "busy"
     /// (default: server.queue_wait_secs)
     #[arg(long, value_name = "SECS")]
@@ -32,8 +46,38 @@ pub struct ServeArgs {
     pub quiet: bool,
 }
 
+/// The settings with the engine flags applied (they override `server.*`).
+fn engine_settings(ctx: &Ctx, args: &ServeArgs) -> Result<settings::Settings, CliError> {
+    let mut all = ctx.settings.clone();
+    let s = &mut all.server;
+    if let Some(e) = args.engine {
+        s.engine = e;
+    }
+    let ollama_flags = args.ollama_url.is_some()
+        || args.ollama_model.is_some()
+        || args.ollama_translate_model.is_some();
+    if ollama_flags && s.engine != ServerEngine::Ollama {
+        return Err(CliError::Usage(
+            "--ollama-url, --ollama-model and --ollama-translate-model need --engine ollama".into(),
+        ));
+    }
+    if let Some(u) = &args.ollama_url {
+        settings::check_http_url("--ollama-url", u)
+            .map_err(|e| CliError::Usage(e.to_string().replace("invalid configuration: ", "")))?;
+        s.ollama_url = u.clone();
+    }
+    if let Some(m) = &args.ollama_model {
+        s.ollama_model = Some(m.clone());
+    }
+    if let Some(m) = &args.ollama_translate_model {
+        s.ollama_translate_model = Some(m.clone());
+    }
+    Ok(all)
+}
+
 pub fn run(ctx: &Ctx, args: &ServeArgs) -> CliResult {
-    let s = &ctx.settings.server;
+    let all = engine_settings(ctx, args)?;
+    let s = &all.server;
     let listen = settings::parse_listen(if args.listen.is_empty() {
         &s.listen
     } else {
@@ -42,13 +86,6 @@ pub fn run(ctx: &Ctx, args: &ServeArgs) -> CliResult {
     .map_err(|e| CliError::Usage(e.to_string().replace("invalid configuration: ", "")))?;
     let queue_wait = args.queue_wait.unwrap_or(s.queue_wait_secs);
     settings::check_queue_wait(queue_wait).map_err(|e| CliError::Usage(e.to_string()))?;
-    if s.engine == ServerEngine::Ollama {
-        return Err(CliError::Usage(
-            "server.engine = \"ollama\" is not supported by this version yet; set it to \
-             \"local\" (`offlinegloss config set server.engine local`)"
-                .into(),
-        ));
-    }
     let auth = if args.no_auth {
         token::check_no_auth(&listen).map_err(CliError::Usage)?;
         Auth::None
@@ -58,11 +95,9 @@ pub fn run(ctx: &Ctx, args: &ServeArgs) -> CliResult {
     };
 
     let catalog = offlinegloss_remote::catalog_fetch::local_model_catalog(&ctx.paths).catalog;
-    let backend: Arc<dyn Backend> = Arc::new(offlinegloss_server::local_backend(
-        ctx.paths.clone(),
-        ctx.settings.clone(),
-        catalog,
-    ));
+    let (backend, warnings): (Arc<dyn Backend>, _) =
+        offlinegloss_server::backend(ctx.paths.clone(), all.clone(), catalog)
+            .map_err(CliError::Usage)?;
     let info = backend.info()?;
     let config = ServerConfig {
         listen,
@@ -89,7 +124,7 @@ pub fn run(ctx: &Ctx, args: &ServeArgs) -> CliResult {
                 ServerError::NoAuth(m) => CliError::Usage(m),
                 ServerError::Bind { .. } => CliError::Data(e.to_string()),
             })?;
-        print_banner(&server.local_addrs(), &info, &auth);
+        print_banner(&server.local_addrs(), &info, &warnings, &auth);
         server.run(offlinegloss_server::stop_signal()).await;
         eprintln!("Server stopped.");
         Ok(exit::OK)
@@ -97,7 +132,7 @@ pub fn run(ctx: &Ctx, args: &ServeArgs) -> CliResult {
 }
 
 /// The startup lines (contracts/cli.md `serve`), on stderr.
-fn print_banner(addrs: &[SocketAddr], info: &BackendInfo, auth: &Auth) {
+fn print_banner(addrs: &[SocketAddr], info: &BackendInfo, warnings: &[String], auth: &Auth) {
     eprintln!(
         "OfflineGloss server {}, API v{}",
         env!("CARGO_PKG_VERSION"),
@@ -117,6 +152,9 @@ fn print_banner(addrs: &[SocketAddr], info: &BackendInfo, auth: &Auth) {
         eprintln!("Listening on http://{a}{hint}");
     }
     eprintln!("{}", engine_line(info));
+    for w in warnings {
+        eprintln!("warning: {w}");
+    }
     if info.models.is_empty() {
         eprintln!("note: no model installed; translate and explain will answer \"model_needed\"");
     }
@@ -135,9 +173,12 @@ fn print_banner(addrs: &[SocketAddr], info: &BackendInfo, auth: &Auth) {
     }
 }
 
-/// `Engine: local · translation: … · explanations: … · zh: …`.
+/// `Engine: local · translation: … · explanations: … · zh: …`; Ollama with its URL.
 fn engine_line(info: &BackendInfo) -> String {
-    let mut parts = vec![format!("Engine: {}", info.engine.kind)];
+    let mut parts = vec![match &info.engine.url {
+        Some(u) => format!("Engine: {} ({u})", info.engine.kind),
+        None => format!("Engine: {}", info.engine.kind),
+    }];
     let with_role = |role: &str| {
         info.models
             .iter()

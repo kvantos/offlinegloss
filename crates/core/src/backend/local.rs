@@ -9,12 +9,11 @@ use std::time::{Duration, Instant};
 
 use super::{Backend, EngineLoader, LoadSpec};
 use crate::api::{
-    BackendInfo, DictInfo, DictionaryEvent, EngineInfo, ExplainApiRequest, ExplainResult,
-    LoadState, MetaEvent, ModelRole, Operation, StatusEvent, StreamEvent, TranslateApiRequest,
+    BackendInfo, DictionaryEvent, EngineInfo, ExplainApiRequest, ExplainResult, LoadState,
+    MetaEvent, ModelRole, Operation, StatusEvent, StreamEvent, TranslateApiRequest,
     TranslateResult,
 };
 use crate::cancel::CancelFlag;
-use crate::dict::{self, LookupQuery};
 use crate::lang::Lang;
 use crate::llm::catalog::ModelCatalog;
 use crate::llm::explain::{self, ExplainRequest};
@@ -316,26 +315,7 @@ impl Backend for LocalBackend {
                 })
             })
             .collect();
-        let dictionaries = dict::registry::list(&db, &self.paths)?
-            .dictionaries
-            .into_iter()
-            .filter(|d| d.enabled)
-            .map(|d| {
-                let mut langs = d.meta.source_langs.clone();
-                for l in &d.meta.target_langs {
-                    if !langs.contains(l) {
-                        langs.push(l.clone());
-                    }
-                }
-                DictInfo {
-                    id: d.id,
-                    name: d.meta.name,
-                    langs,
-                    license: d.meta.license,
-                    entries: d.meta.entry_count,
-                }
-            })
-            .collect();
+        let dictionaries = super::dictionary_infos(&self.paths)?;
         Ok(BackendInfo {
             engine: EngineInfo {
                 kind: "local".into(),
@@ -405,17 +385,7 @@ impl Backend for LocalBackend {
         on_event: &mut dyn FnMut(StreamEvent),
     ) -> std::result::Result<ExplainResult, LlmError> {
         let (word, context) = explain::validate(&req.word, req.context.as_deref())?;
-        let db = self.db()?;
-        let dicts = dict::registry::open_enabled(&db, &self.paths, &[])?;
-        let found = dict::lookup::lookup(
-            &dicts,
-            &LookupQuery {
-                lang: req.from,
-                ..LookupQuery::new(word.clone())
-            },
-        )?;
-        drop(dicts);
-        let hits = explain::dictionary_hits(&found.hits);
+        let hits = super::explain_dictionary(&self.paths, &word, req.from)?;
         on_event(StreamEvent::Dictionary(DictionaryEvent {
             entries: hits.clone(),
         }));

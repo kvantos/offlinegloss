@@ -1,5 +1,10 @@
 //! 003 T031: `RemoteBackend` against the real server on 127.0.0.1:0 behaves like
 //! `LocalBackend` with the same scripted engine (FR-029; constitution V; research R10).
+//! T047: the same suite with Ollama as the engine (a fake Ollama), where the server's
+//! answers must equal `OllamaBackend`'s own (SC-009).
+
+#[path = "../../server/tests/common/fake_ollama.rs"]
+mod fake_ollama;
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -19,7 +24,10 @@ use offlinegloss_core::test_util::llm::{
 };
 use offlinegloss_remote::RemoteBackend;
 use offlinegloss_remote::backend::is_unreachable;
+use offlinegloss_server::ollama::OllamaBackend;
 use offlinegloss_server::{Auth, RequestLog, Server, ServerConfig, WorkerConfig};
+
+use fake_ollama::{FakeOllama, Reply};
 
 const TOKEN: &str = "contract-token-0123456789-abcdefghijklmnop";
 
@@ -37,30 +45,90 @@ fn script() -> Script {
     }
 }
 
-/// Fixture dictionaries, optionally the model `gen`, and a backend over them.
+/// What generates: the scripted local engine or a fake Ollama with the same answers.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Engine {
+    Scripted,
+    Ollama,
+}
+
+/// Translations come as 我在 + 读书。, or slowly as 200 × 字 (20 ms apart).
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Pace {
+    Quick,
+    Slow,
+}
+
+/// Fixture dictionaries, a model (or none) and a backend over them.
 struct Data {
     data: TestData,
+    engine: Engine,
     script: Script,
+    /// Ollama: the fake, absent when there is to be no model (Ollama not running).
+    ollama: Option<FakeOllama>,
 }
 
 impl Data {
-    fn new(script: Script, model: bool) -> Self {
+    fn new(engine: Engine, pace: Pace, model: bool) -> Self {
         let data = TestData::with_fixtures();
-        if model {
-            install_test_model(&data.paths, &data.dir.path().join("config.toml"), "gen");
+        let config = data.dir.path().join("config.toml");
+        let slow: Vec<&str> = std::iter::repeat_n("字", 200).collect();
+        let mut script = script();
+        if pace == Pace::Slow {
+            script.fallback = Some(ScriptedTurn::slow(&slow, 20));
         }
-        Self { data, script }
+        let mut ollama = None;
+        match engine {
+            Engine::Scripted => {
+                if model {
+                    install_test_model(&data.paths, &config, "gen");
+                }
+            }
+            Engine::Ollama => {
+                let fallback = match pace {
+                    Pace::Quick => Reply::text(&["我在", "读书。"]),
+                    Pace::Slow => Reply::slow(&slow, 20),
+                };
+                let fake = model.then(|| {
+                    FakeOllama::start(
+                        &["gen"],
+                        vec![("книгами", Reply::text(&[EXPLANATION]))],
+                        fallback,
+                    )
+                });
+                let url = fake
+                    .as_ref()
+                    .map_or_else(fake_ollama::down_url, |f| f.url.clone());
+                let mut s = Settings::load(&config).unwrap();
+                s.server.engine = offlinegloss_core::settings::ServerEngine::Ollama;
+                s.server.ollama_url = url;
+                s.server.ollama_model = Some("gen".into());
+                s.save(&config).unwrap();
+                ollama = fake;
+            }
+        }
+        Self {
+            data,
+            engine,
+            script,
+            ollama,
+        }
     }
 
     fn backend(&self) -> Arc<dyn Backend> {
         let settings = Settings::load(&self.data.dir.path().join("config.toml")).unwrap();
-        Arc::new(LocalBackend::new(
-            self.data.paths.clone(),
-            settings,
-            ModelCatalog::parse(&model_catalog_json(&[])).unwrap(),
-            Box::new(ScriptedLoader::new(self.script.clone())),
-            LocalOptions::default(),
-        ))
+        match self.engine {
+            Engine::Scripted => Arc::new(LocalBackend::new(
+                self.data.paths.clone(),
+                settings,
+                ModelCatalog::parse(&model_catalog_json(&[])).unwrap(),
+                Box::new(ScriptedLoader::new(self.script.clone())),
+                LocalOptions::default(),
+            )),
+            Engine::Ollama => {
+                Arc::new(OllamaBackend::new(self.data.paths.clone(), settings).unwrap())
+            }
+        }
     }
 }
 
@@ -183,14 +251,23 @@ fn api_code(e: &LlmError) -> ErrorCode {
 
 #[test]
 fn same_results_and_events_as_local() {
-    let local = Data::new(script(), true);
-    let served = Data::new(script(), true);
+    same_results_and_events(Engine::Scripted);
+}
+
+#[test]
+fn ollama_same_results_and_events_as_local() {
+    same_results_and_events(Engine::Ollama);
+}
+
+fn same_results_and_events(engine: Engine) {
+    let local = Data::new(engine, Pace::Quick, true);
+    let served = Data::new(engine, Pace::Quick, true);
     let server = Running::start(&served);
     let remote = server.client();
     let local = local.backend();
 
     for _ in 0..2 {
-        // Twice: the first request loads the model (status events), the second does not.
+        // Twice: the first request loads a local model (status events), the second does not.
         let (l, le) = translate(local.as_ref(), &translate_req("Я читаю книгу."));
         let (r, re) = translate(&remote, &translate_req("Я читаю книгу."));
         let (mut l, mut r) = (l.unwrap(), r.unwrap());
@@ -208,8 +285,18 @@ fn same_results_and_events_as_local() {
     assert!(matches!(re[0], StreamEvent::Dictionary(_)));
     assert!(r.explanation.backed_by_dictionary);
 
-    let info = remote.info().unwrap();
-    assert_eq!(info, local.info().unwrap());
+    let mut info = remote.info().unwrap();
+    let mut want = local.info().unwrap();
+    if engine == Engine::Ollama {
+        // Each side has its own fake Ollama.
+        assert_eq!(info.engine.kind, "ollama");
+        assert_eq!(
+            info.engine.url,
+            served.ollama.as_ref().map(|o| o.url.clone())
+        );
+        (info.engine.url, want.engine.url) = (None, None);
+    }
+    assert_eq!(info, want);
     assert_eq!(info.operations, Operation::ALL);
     assert_eq!(
         remote.host_port(),
@@ -219,14 +306,31 @@ fn same_results_and_events_as_local() {
 
 #[test]
 fn errors_map_back() {
-    let served = Data::new(script(), false);
+    errors_map_back_with(Engine::Scripted);
+}
+
+#[test]
+fn ollama_errors_map_back() {
+    errors_map_back_with(Engine::Ollama);
+}
+
+fn errors_map_back_with(engine: Engine) {
+    // No model: none installed, or Ollama not running.
+    let served = Data::new(engine, Pace::Quick, false);
     let server = Running::start(&served);
     let remote = server.client();
 
     let (r, _) = translate(&remote, &translate_req("Я читаю книгу."));
     let e = r.unwrap_err();
-    assert_eq!(api_code(&e), ErrorCode::ModelNeeded);
-    assert_eq!(e.code(), "model_needed");
+    let (direct, _) = translate(served.backend().as_ref(), &translate_req("Я читаю книгу."));
+    let direct = direct.unwrap_err();
+    let want = match engine {
+        Engine::Scripted => ErrorCode::ModelNeeded,
+        Engine::Ollama => ErrorCode::EngineUnavailable,
+    };
+    assert_eq!(api_code(&e), want);
+    assert_eq!(e.code(), direct.code());
+    assert_eq!(e.to_string(), direct.to_string());
 
     let (r, _) = translate(&remote, &translate_req("   "));
     assert_eq!(api_code(&r.unwrap_err()), ErrorCode::InvalidInput);
@@ -281,12 +385,16 @@ fn unreachable_within_three_seconds() {
 
 #[test]
 fn cancel_closes_the_stream_and_the_server_stops() {
-    let parts: Vec<&str> = std::iter::repeat_n("字", 200).collect();
-    let slow = Script {
-        fallback: Some(ScriptedTurn::slow(&parts, 20)),
-        ..script()
-    };
-    let served = Data::new(slow, true);
+    cancel_closes_the_stream(Engine::Scripted);
+}
+
+#[test]
+fn ollama_cancel_closes_the_stream_and_the_server_stops() {
+    cancel_closes_the_stream(Engine::Ollama);
+}
+
+fn cancel_closes_the_stream(engine: Engine) {
+    let served = Data::new(engine, Pace::Slow, true);
     let server = Running::start(&served);
     let remote = server.client();
     let cancel = CancelFlag::new();
@@ -331,6 +439,10 @@ fn cancel_closes_the_stream_and_the_server_stops() {
         &mut |_| {},
     );
     assert!(quick.is_ok(), "{quick:?}");
+    if let Some(o) = &served.ollama {
+        // The server closed its request to Ollama too.
+        assert!(o.closed_early() >= 1);
+    }
 }
 
 /// An older server: offers lookup and suggest only (research R10).
