@@ -10,7 +10,7 @@ Background: [architecture.md](architecture.md). Rules: [constitution](../.specif
 |---|---|---|---|---|
 | 001 | `001-dictionary-lookup` — workspace + core, curated dictionary install, StarDict import, normalized lookup (pinyin, inflected forms), history/favorites, CLI, CI | M1 (dictionary part) | — | Done (PR #1, 2026-12-07; dictionaries `dicts-20261207`) |
 | 002 | `002-local-llm` — model catalog/download, local translate (streaming) + word explain (structured), cancel, RAM checks, eval command. research.md contains the llama.cpp spike (desktop + Android) and model choice | M0(a,c) + M1 (LLM part) | 001 | Implemented (PR #3, 2026-12-10; catalog `models-latest`); bilingual rating of the eval (T080) pending |
-| 003 | `003-home-server` — `offlinegloss serve`, API v1 + docs, token auth, SSE, Ollama engine, remote client in CLI, fallback to dictionary-only | M2 | 001, 002 | Not started |
+| 003 | `003-home-server` — `offlinegloss serve`, API v1 + docs, token auth, SSE, Ollama engine, remote client in CLI, fallback to dictionary-only; MCP tools for AI assistants (stdio and HTTP) | M2 | 001, 002 | Implemented (branch `003-home-server`, 2026-12-15); PR pending. GitHub Copilot as MCP host not checked yet (Claude Code was) |
 | 004 | `004-desktop-gui` — Slint app on Linux/macOS: Translate, Dictionary, History, Settings, status indicator, model & dictionary manager; Writing tab (008) and Phrases tab (009) on the same core | M3 | 001–003 | Not started |
 | 005 | `005-android-app` — Android build, share target, copy, lifecycle/memory handling. research.md contains the Slint-on-Android spike | M0(b) + M4 | 004 | Not started |
 | 006 | `006-distribution` — release CI, AUR, Flatpak, .dmg, APK/F-Droid | M3–M5 packaging | 004, 005 | Not started |

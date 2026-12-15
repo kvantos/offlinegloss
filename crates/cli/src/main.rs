@@ -68,9 +68,9 @@ enum Command {
     Fav(cmd::fav::FavArgs),
     /// Read or change settings
     Config(cmd::config::ConfigArgs),
-    /// Translate text with the local language model
+    /// Translate text with the language model (local or on the home server)
     Translate(cmd::translate::TranslateArgs),
-    /// Explain a word with the dictionary and the local language model
+    /// Explain a word with the dictionary and the language model (local or on the home server)
     Explain(cmd::explain::ExplainArgs),
     /// Run the built-in evaluation set and write a report
     Eval(cmd::eval::EvalArgs),

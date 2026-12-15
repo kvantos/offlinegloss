@@ -2,7 +2,8 @@ name: LLM smoke
 
 # Non-blocking checks with a real model (constitution V; specs/002-local-llm research R13):
 # build the CLI with local inference, import Qwen3.5 0.8B from its pinned URL, run a short
-# `eval` and check the report's structure only (never its quality). Not part of CI's
+# `eval` and check the report's structure only (never its quality); on Linux also run
+# `serve` with the model and one `translate --server` through it (003). Not part of CI's
 # required checks; runs weekly and on demand.
 on:
   workflow_dispatch:
@@ -107,6 +108,32 @@ jobs:
                  and ([.directions[].items] | add) + ([.words[].items] | add // 0) == ($ENV.EXPECTED | tonumber)' \
             "${summaries[0]}" > /dev/null || { echo "summary does not match the run"; cat "${summaries[0]}"; exit 1; }
           echo "OK: $count items"
+      - name: Serve and translate through the server
+        # Linux only: the hosted macOS VM is too slow for a second generation (see above).
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin=target/release/offlinegloss
+          $bin model use qwen3.5-0.8b
+          token=$($bin server token)
+          $bin serve --listen 127.0.0.1:7737 2> smoke/serve.log &
+          pid=$!
+          trap 'kill $pid 2>/dev/null || true' EXIT
+          for _ in $(seq 50); do
+            $bin server check http://127.0.0.1:7737 --token "$token" > /dev/null 2>&1 && break
+            sleep 0.2
+          done
+          $bin --json translate --server http://127.0.0.1:7737 --token "$token" --to en \
+            "我在图书馆看书。" | tee smoke/server-translate.json
+          jq -e '.text != "" and .server == "127.0.0.1:7737" and .model == "qwen3.5-0.8b"' \
+            smoke/server-translate.json > /dev/null
+          kill -TERM $pid
+          wait $pid
+          cat smoke/serve.log
+          grep -q " translate 200 " smoke/serve.log
+          if grep -q "图书馆" smoke/serve.log; then echo "request text in the log"; exit 1; fi
+          echo "OK: translated through the server"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

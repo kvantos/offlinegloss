@@ -160,10 +160,10 @@ explain; token; streaming; busy; cancellation; tested `docs/api.md`.
 
 ## Phase 7: Polish & Cross-Cutting Concerns
 
-- [ ] T052 [P] `docs/server.md`: running the server, home network, Caddy and Tailscale for remote access, a systemd user unit, MCP host setup (Claude Code, Copilot), token handling (FR-013)
-- [ ] T053 [P] `docs/cli.md`: `serve`, `server check|token`, `mcp`, `--server/--token/--local`, history `via`, new config keys; README: home server and MCP section
-- [ ] T054 [P] CI: add `crates/server` to the existing jobs; the `--no-default-features` job also runs the MCP stdio `lookup` test (FR-030); LLM smoke workflow (`.github/workflows/llm-smoke.yml`) gains a step that runs `serve` with the imported model and one `translate` through `--server`
-- [ ] T055 Run all of quickstart.md end to end and note results; `docs/roadmap.md`: mark 003 implemented
+- [X] T052 [P] `docs/server.md`: running the server, home network, Caddy and Tailscale for remote access, a systemd user unit, MCP host setup (Claude Code, Copilot), token handling (FR-013)
+- [X] T053 [P] `docs/cli.md`: `serve`, `server check|token`, `mcp`, `--server/--token/--local`, history `via`, new config keys; README: home server and MCP section
+- [X] T054 [P] CI: add `crates/server` to the existing jobs; the `--no-default-features` job also runs the MCP stdio `lookup` test (FR-030); LLM smoke workflow (`.github/workflows/llm-smoke.yml`) gains a step that runs `serve` with the imported model and one `translate` through `--server`
+- [X] T055 Run all of quickstart.md end to end and note results; `docs/roadmap.md`: mark 003 implemented
 
 ---
 

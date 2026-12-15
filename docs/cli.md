@@ -4,7 +4,9 @@ User guide for the command-line tool. The authoritative contracts (exact JSON sh
 stability rules) are [specs/001-dictionary-lookup/contracts/cli.md](../specs/001-dictionary-lookup/contracts/cli.md)
 (dictionaries, history, settings) and
 [specs/002-local-llm/contracts/cli.md](../specs/002-local-llm/contracts/cli.md) (models,
-translation, explanations, evaluation); this page must stay consistent with them.
+translation, explanations, evaluation) and
+[specs/003-home-server/contracts/cli.md](../specs/003-home-server/contracts/cli.md) (server,
+MCP, client options); this page must stay consistent with them.
 
 ## Global options
 
@@ -24,11 +26,11 @@ and errors to stderr.
 |---|---|---|
 | 0 | success | — |
 | 1 | not found (lookup without hits, unknown id, word not in history/favorites) | `not_found` |
-| 2 | usage error (bad arguments, empty query, unknown setting, missing `--yes` in a script) | `usage` |
-| 3 | network unavailable or download failed | `network` |
+| 2 | usage error (bad arguments, empty query, unknown setting, missing `--yes` in a script); a token the server refuses | `usage`, `unauthorized` |
+| 3 | network unavailable, download failed, or `server check` cannot reach the server | `network` |
 | 4 | data error (corrupt or incomplete file, checksum mismatch, unsupported model file, directory not writable) | `data`, `integrity` |
 | 5 | refused (dictionary or model id already exists, non-interactive) | `conflict` |
-| 6 | no usable language model (none installed or active, or a build without local AI) | `model_needed` |
+| 6 | no usable language model (none installed or active, or a build without local AI); a server that cannot be reached, is busy or whose engine is unavailable | `model_needed`, `engine_unavailable`, `busy` |
 | 7 | not enough memory to load the model (override with `--force-load`) | `memory` |
 | 130 | cancelled with Ctrl-C | `cancelled` |
 
@@ -225,6 +227,77 @@ name without extension) next to one. Runs of different eval set versions cannot 
 
 `translate`, `explain` and `eval` share `--model <ID>`, `--force-load` and `--threads <N>`.
 
+## Home server
+
+One machine runs `offlinegloss serve`; other devices use its model for `translate` and
+`explain`, AI assistants use it through MCP, and programs through the
+[HTTP API](api.md). Setup, remote access, the token and running it as a service:
+[server.md](server.md).
+
+### On the server
+
+```sh
+offlinegloss serve [--listen <ADDR:PORT>]... [--queue-wait <SECS>] [--no-auth] [--quiet]
+                   [--engine local|ollama] [--ollama-url <URL>] [--ollama-model <NAME>]
+                   [--ollama-translate-model <NAME>]
+offlinegloss server token [--new]
+```
+
+- `serve` listens on `127.0.0.1:7737` (this machine only); `--listen 0.0.0.0:7737` for the
+  home network. It prints its addresses, engine, models, dictionaries and the MCP address,
+  then one log line per request (time, operation, status, duration, model; never the text).
+  Ctrl-C stops it.
+- A translation or explanation waits up to `--queue-wait` seconds (default 10) while another
+  one runs, then gets `busy`.
+- `--engine ollama --ollama-model <NAME>` lets [Ollama](https://ollama.com) generate;
+  `--ollama-translate-model` uses another model for translations. Without a model: exit 2.
+  The `--ollama-*` options need `--engine ollama` (or `server.engine = "ollama"`).
+- `server token` prints the access token (created on the first `serve`); `--new` replaces it
+  (restart running servers). `--no-auth` is only allowed while listening on `127.0.0.1` or
+  `[::1]`.
+- Errors: port in use → exit 4; `--no-auth` on a network address → exit 2.
+
+### On a client
+
+```sh
+offlinegloss config set remote.url http://192.168.1.20:7737
+offlinegloss config set remote.token <TOKEN>
+offlinegloss server check [<URL>] [--token <T>]
+offlinegloss translate "Я читаю книгу." --to zh          # runs on the server
+offlinegloss translate --local "Я читаю книгу." --to zh  # this machine's model
+```
+
+- With `remote.url` set, `translate` and `explain` run on the server; the header shows it
+  (`ru → zh · gemma-4-e2b-q4km @ 192.168.1.20:7737`) and `--json` output has `"server"`.
+  `--server <URL>` and `--token <T>` use another server for one command, `--local` this
+  machine's models. `--force-load` and `--threads` apply to local models only (exit 2 with a
+  server).
+- `lookup`, `suggest` and the dictionary part of `explain` always use the local
+  dictionaries.
+- Server unreachable: `server http://… is unreachable; translating needs the server or a
+  local model (use --local)`, nothing translated, exit 6;
+  `explain` still prints the local dictionary entries. A refused token: exit 2 with how to
+  set the right one. A plain `http://` address on another machine prints a warning once per
+  command (use https, see [server.md](server.md)).
+- Ctrl-C stops the output at once and cancels the request on the server (exit 130).
+- `server check` shows reachability, token, versions, engine, models, dictionaries and
+  operations; unreachable → exit 3.
+- Translations and explanations made on a server are recorded in this machine's history;
+  `history list` and `history show` add `via <host:port>`.
+
+### AI assistants (MCP)
+
+```sh
+offlinegloss mcp [--server <URL>] [--token <T>] [--local]
+```
+
+Runs an MCP server over stdin/stdout for an AI assistant (Claude Code, GitHub Copilot, …) to
+start: tools `lookup`, `suggest`, `translate`, `explain` and `info`. It uses this machine's
+dictionaries, and translates and explains like `translate` does (on `remote.url` when set).
+stdout carries only the protocol; messages go to stderr. A running `serve` offers the same
+tools at `http://<server>:7737/mcp`, behind the token. Setup for each assistant:
+[server.md](server.md#ai-assistants-mcp).
+
 ## History and favorites
 
 ```sh
@@ -249,7 +322,7 @@ favorite stays and is marked "dictionary not installed".
 
 ```sh
 offlinegloss config get <KEY>
-offlinegloss config set <KEY> <VALUE>      # empty value resets catalog_url / data_dir / model.*
+offlinegloss config set <KEY> <VALUE>      # empty value resets catalog_url / data_dir / model.* / server.* / remote.*
 ```
 
 | Key | Values | Default |
@@ -267,6 +340,14 @@ offlinegloss config set <KEY> <VALUE>      # empty value resets catalog_url / da
 | `model.context` | context length in tokens, 0 = default for the device | `0` |
 | `translate.target` | `zh` / `en` / `ru` | `en` |
 | `explain.lang` | language of explanations: `zh` / `en` / `ru` | `en` |
+| `server.listen` | `serve` addresses, comma-separated (`0.0.0.0:7737`) | `127.0.0.1:7737` |
+| `server.queue_wait_secs` | seconds a request waits for the model before `busy` (0–300) | `10` |
+| `server.engine` | `local` / `ollama` | `local` |
+| `server.ollama_url` | Ollama's address | `http://127.0.0.1:11434` |
+| `server.ollama_model` | Ollama model (needed with `ollama`) | none |
+| `server.ollama_translate_model` | Ollama model for translations | `server.ollama_model` |
+| `remote.url` | server for `translate`, `explain` and `mcp` (`http(s)://host:port`) | none |
+| `remote.token` | that server's token; `config get` shows `(set)`, `--reveal` the token | none |
 
 ## Scripting examples
 

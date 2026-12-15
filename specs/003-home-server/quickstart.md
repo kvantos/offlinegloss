@@ -214,3 +214,36 @@ about 3 GB free, release build):
 
 After §2–§5, search S's data directory and the server log for the texts used: no matches
 (SC-007; also automated).
+
+## End-to-end run (T055)
+
+**Outcome** (2026-12-15, after all stories, release build, one 15 GB laptop: S = `serve` on
+127.0.0.1:7739 with the T030 data dir and Qwen 3.5 2B active; C = its own data dir and config
+with a copy of the dictionaries):
+
+- §1: `cargo fmt --check`, clippy, `cargo test --workspace` (503 passed, 0 failed), the build
+  without default features, and its MCP and client tests (8 + 13 passed; the new CI job
+  `no-local`).
+- §2: `config set remote.token` saved C's config with mode 600; `server check` correct;
+  translate 我正在看书。 (2.2 s with the load) and explain книгами ran on S with `@
+  127.0.0.1:7739` in the headers; wrong token → exit 2 with the hint. SC-003: first words on
+  C after 1.07–1.09 s, straight from S's stream 1.06–1.09 s (C adds about 0.01 s). SC-004:
+  lookups through S during a long translation 4–5 ms. SC-005: Ctrl-C → exit 130 in 0.05 s,
+  S logged `translate 499`. S stopped (SC-006): translate → "server … is unreachable" in
+  30 ms, exit 6; explain printed C's own entries, exit 6; `server check` exit 3. `history
+  list` on C: the items `via 127.0.0.1:7739`.
+- §3: the `docs/api.md` examples run in `api_doc.rs` (part of §1). `Origin` → 403 with and
+  without the token. Two long translations at once: the second got 503 `busy` after 10.0 s
+  with `Retry-After: 5`; the first finished (53 s).
+- §4: `offlinegloss mcp` on C (server set): stderr `translations and explanations run on
+  127.0.0.1:7739`; lookups at once, translate 1.3 s, explain 24.6 s, info, exit 0. `/mcp` on
+  S: no token → 401; with the token `initialize` and translate (Я читаю книгу в библиотеке.).
+- §5: S with `--engine ollama --ollama-model qwen3:1.7b`: `server check` `Engine: ollama
+  (http://127.0.0.1:11434)`; translate from C 4.1 s; explain structured, 11.9 s.
+- §6 (SC-007): the texts used are in none of S's files outside `dictionaries/`, `models/` and
+  `eval/` (the eval reports of 2026-12-09/10 contain the eval set's own sentences), nor in
+  either server log.
+- Seen, not a 003 issue: `offlinegloss explain … 2>&1 | head -4` once exited 101: `head`
+  had closed the pipe, and writing the error to stderr panicked (`eprintln!`). stdout is
+  already safe against a closed pipe; stderr is not, in any command.
+
