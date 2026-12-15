@@ -1,0 +1,356 @@
+//! 003 T032/T033: `translate`/`explain` on a server and `server check`, against a spawned
+//! `offlinegloss serve` with the scripted engine (contracts/cli.md "translate / explain with
+//! a server", `server check`; FR-024, FR-025, FR-028; SC-006).
+
+mod common;
+
+use std::time::{Duration, Instant};
+
+use common::{Env, Served, client, configure, finish, free_port, interrupt, read_until};
+use offlinegloss_core::settings::Settings;
+use offlinegloss_core::test_util::llm::{Script, ScriptedRule, ScriptedTurn};
+
+const EXPLANATION: &str = r#"{"lemma":"книга","pos":"noun","pronunciation":null,"meaning_in_context":null,"senses":["book"],"examples":[],"notes":null}"#;
+
+fn script() -> Script {
+    Script {
+        rules: vec![ScriptedRule {
+            contains: "книгами".into(),
+            seq2seq: false,
+            turn: ScriptedTurn::text(&[EXPLANATION]),
+        }],
+        fallback: Some(ScriptedTurn::text(&["我在", "读书。"])),
+        ..Script::default()
+    }
+}
+
+fn slow_script() -> Script {
+    let parts: Vec<&str> = std::iter::repeat_n("字", 300).collect();
+    Script {
+        fallback: Some(ScriptedTurn::slow(&parts, 20)),
+        ..script()
+    }
+}
+
+/// An address nothing listens on.
+fn dead_url() -> String {
+    format!("http://127.0.0.1:{}", free_port())
+}
+
+#[test]
+fn translate_and_explain_on_the_configured_server() {
+    let s = Served::start(&script(), &[]);
+    let c = client(Some(&s));
+
+    let (code, out, err) = c.run(&["translate", "--to", "zh", "Я читаю книгу."]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(out, "我在读书。\n");
+    assert!(
+        err.contains(&format!("ru → zh · gen @ {}", s.host())),
+        "{err}"
+    );
+    assert!(
+        !err.contains("warning"),
+        "loopback is not warned about: {err}"
+    );
+
+    let (code, out, err) = c.run(&[
+        "explain",
+        "книгами",
+        "--context",
+        "Он пришёл домой с книгами.",
+        "--lang",
+        "en",
+    ]);
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains("книга"), "dictionary entries first: {out}");
+    assert!(
+        out.contains(&format!("── AI explanation (gen @ {}) ──", s.host())),
+        "{out}"
+    );
+    assert!(out.contains("1. book"), "{out}");
+}
+
+#[test]
+fn server_and_token_flags_and_json() {
+    let s = Served::start(&script(), &[]);
+    let c = client(None);
+    let url = s.url();
+    let flags = ["--server", url.as_str(), "--token", s.token.as_str()];
+
+    let mut args = vec!["translate", "--to", "zh", "Я читаю книгу."];
+    args.extend_from_slice(&flags);
+    let (code, v) = c.json(&args);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["text"], "我在读书。");
+    assert_eq!(v["server"], s.host());
+    assert_eq!(v["model"], "gen");
+    assert!(v["notes"].is_array(), "{v}");
+
+    let mut args = vec!["explain", "книгами", "--lang", "en"];
+    args.extend_from_slice(&flags);
+    let (code, v) = c.json(&args);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["server"], s.host());
+    assert_eq!(v["model"], "gen");
+    assert!(v["notes"].is_array(), "{v}");
+
+    // Locally `server` is null.
+    let (code, v) = s
+        .env
+        .json(&["translate", "--local", "--to", "zh", "Я читаю книгу."]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["server"], serde_json::Value::Null);
+}
+
+#[test]
+fn notes_from_the_server() {
+    let env = Env::with_dicts();
+    env.model("gen");
+    env.set_script(&script());
+    let mut settings = Settings::load(&env.config).unwrap();
+    settings
+        .model
+        .by_language
+        .insert("ru".parse().unwrap(), "missing".into());
+    settings.save(&env.config).unwrap();
+    let s = Served::start_in(env, &[]);
+    let c = client(Some(&s));
+
+    let (code, _, err) = c.run(&["explain", "книгами", "--lang", "en"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(err.contains("note: model for ru 'missing' is"), "{err}");
+    let (code, v) = c.json(&["explain", "книгами", "--lang", "en"]);
+    assert_eq!(code, 0);
+    assert!(
+        v["notes"][0]
+            .as_str()
+            .unwrap()
+            .contains("model for ru 'missing'"),
+        "{v}"
+    );
+}
+
+#[test]
+fn local_flag_ignores_the_server() {
+    let c = client(None);
+    configure(&c, &dead_url(), Some("t"));
+    let (code, _, err) = c.run(&["translate", "--local", "--to", "zh", "Я читаю книгу."]);
+    assert_eq!(code, 6, "{err}");
+    assert!(!err.contains("unreachable"), "{err}");
+    assert!(err.contains("needs a language model"), "{err}");
+    let (code, _, err) = c.run(&["translate", "--local", "--server", "http://x:1", "hi"]);
+    assert_eq!(code, 2, "{err}");
+}
+
+#[test]
+fn wrong_token_is_exit_2_with_the_hint() {
+    let s = Served::start(&script(), &[]);
+    let c = client(None);
+    configure(&c, &s.url(), Some("wrong"));
+    let (code, _, err) = c.run(&["translate", "--to", "zh", "Я читаю книгу."]);
+    assert_eq!(code, 2, "{err}");
+    assert!(
+        err.contains(
+            "the server refused the token: run `offlinegloss server token` on the server and \
+             set it with `offlinegloss config set remote.token <TOKEN>`"
+        ),
+        "{err}"
+    );
+}
+
+#[test]
+fn stopped_server_is_exit_6_within_5_seconds_with_local_entries() {
+    let mut s = Served::start(&script(), &[]);
+    let c = client(Some(&s));
+    s.stop();
+
+    let started = Instant::now();
+    let (code, out, err) = c.run(&["translate", "--to", "zh", "Я читаю книгу."]);
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert_eq!(code, 6, "{err}");
+    assert_eq!(out, "");
+    assert!(
+        err.contains(&format!(
+            "error: server {} is unreachable; translating needs the server or a local model \
+             (use --local)",
+            s.url()
+        )),
+        "{err}"
+    );
+
+    let started = Instant::now();
+    let (code, out, err) = c.run(&["explain", "книгами"]);
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert_eq!(code, 6, "{err}");
+    assert!(out.contains("книга"), "local dictionary entries: {out}");
+    assert!(err.contains("is unreachable; explaining needs"), "{err}");
+
+    let (code, v) = c.json(&["translate", "--to", "zh", "Я читаю книгу."]);
+    assert_eq!(code, 6);
+    assert_eq!(v["error"]["code"], "engine_unavailable");
+
+    // Lookup and suggest stay local (FR-025).
+    let (code, out, err) = c.run(&["lookup", "книгами"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains("книга"), "{out}");
+    let (code, v) = c.json(&["suggest", "кни"]);
+    assert_eq!(code, 0, "{v}");
+    assert!(!v["suggestions"].as_array().unwrap().is_empty(), "{v}");
+}
+
+#[test]
+fn busy_is_exit_6() {
+    let s = Served::start(&slow_script(), &["--queue-wait", "0"]);
+    let c = client(Some(&s));
+    let mut first = c.spawn(&["translate", "--to", "zh", "Я читаю книгу."]);
+    read_until(&mut first, "字");
+    let (code, _, err) = c.run(&["translate", "--to", "zh", "Я читаю книгу."]);
+    assert_eq!(code, 6, "{err}");
+    assert!(
+        err.contains("error: the server is busy; try again in 5 seconds"),
+        "{err}"
+    );
+    let _ = first.kill();
+    let _ = first.wait();
+}
+
+#[test]
+fn local_only_flags_are_refused_with_a_server() {
+    let c = client(None);
+    let url = dead_url();
+    for flag in [&["--force-load"][..], &["--threads", "2"][..]] {
+        let mut args = vec!["translate", "--server", url.as_str(), "--to", "zh", "hi"];
+        args.extend_from_slice(flag);
+        let (code, _, err) = c.run(&args);
+        assert_eq!(code, 2, "{flag:?}: {err}");
+        assert!(err.contains("--local"), "{err}");
+    }
+    // Also with the server from the settings.
+    configure(&c, &url, None);
+    let (code, _, err) = c.run(&["explain", "книга", "--force-load"]);
+    assert_eq!(code, 2, "{err}");
+    let (code, _, err) = c.run(&["translate", "--token", "x", "--local", "hi"]);
+    assert_eq!(code, 2, "{err}");
+}
+
+#[test]
+fn plain_http_to_another_machine_is_warned_about_once() {
+    let c = client(None);
+    // TEST-NET-1: never routed, so this also shows the 3 s connect limit.
+    let started = Instant::now();
+    let (code, _, err) = c.run(&[
+        "translate",
+        "--server",
+        "http://192.0.2.1:7737",
+        "--to",
+        "zh",
+        "Я читаю книгу.",
+    ]);
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert_eq!(code, 6, "{err}");
+    let warning = "warning: the connection to 192.0.2.1 is not encrypted; the token and your \
+                   text can be read on the network (see docs/server.md)";
+    assert_eq!(err.matches(warning).count(), 1, "{err}");
+}
+
+#[cfg(unix)]
+#[test]
+fn ctrl_c_is_exit_130_and_the_server_stops() {
+    let mut s = Served::start(&slow_script(), &[]);
+    let c = client(Some(&s));
+    let mut child = c.spawn(&["translate", "--to", "zh", "Я читаю книгу."]);
+    read_until(&mut child, "字");
+    interrupt(&child);
+    let started = Instant::now();
+    let (code, out, err) = finish(child);
+    assert_eq!(code, 130, "{err}");
+    assert!(started.elapsed() < Duration::from_secs(2));
+    assert!(err.contains("[cancelled]"), "{err}");
+    assert!(out.chars().filter(|&c| c == '字').count() < 300);
+    s.lines.wait_for("translate 499");
+    s.stop();
+}
+
+#[test]
+fn interactive_session_uses_the_server() {
+    let s = Served::start(&script(), &[]);
+    let c = client(Some(&s));
+    let (code, out, err) = c.run_with_stdin(
+        &["translate", "-i", "--to", "zh"],
+        "Я читаю книгу.\n:unload\n",
+    );
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(out, "我在读书。\n");
+    assert!(err.contains(&format!("@ {}", s.host())), "{err}");
+    assert!(
+        err.contains(":unload works only with this machine's models"),
+        "{err}"
+    );
+}
+
+// ---- T033: server check
+
+#[test]
+fn server_check_reachable_and_accepted() {
+    let s = Served::start(&script(), &[]);
+    let c = client(Some(&s));
+    let (code, out, err) = c.run(&["server", "check"]);
+    assert_eq!(code, 0, "{err}");
+    let version = env!("CARGO_PKG_VERSION");
+    assert!(
+        out.contains(&format!(
+            "Server:       {} (OfflineGloss {version}, API v1)",
+            s.url()
+        )),
+        "{out}"
+    );
+    assert!(out.contains("Token:        accepted"), "{out}");
+    assert!(out.contains("Engine:       local"), "{out}");
+    assert!(
+        out.contains("Models:       gen (explain, translate)"),
+        "{out}"
+    );
+    assert!(out.contains("Dictionaries: test-"), "{out}");
+    assert!(
+        out.contains("Operations:   lookup, suggest, translate, explain"),
+        "{out}"
+    );
+
+    // URL and token as arguments.
+    let other = client(None);
+    let url = s.url();
+    let (code, v) = other.json(&["server", "check", &url, "--token", &s.token]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["url"], url);
+    assert_eq!(v["reachable"], true);
+    assert_eq!(v["token_accepted"], true);
+    assert_eq!(v["api_version"], 1);
+    assert_eq!(v["server_version"], version);
+    assert_eq!(v["engine"]["kind"], "local");
+    assert!(v["models"].is_array() && v["dictionaries"].is_array());
+    assert_eq!(v["operations"][2], "translate");
+}
+
+#[test]
+fn server_check_unreachable_and_wrong_token() {
+    let s = Served::start(&script(), &[]);
+    let c = client(None);
+    let url = dead_url();
+    let (code, _, err) = c.run(&["server", "check", &url]);
+    assert_eq!(code, 3, "{err}");
+    assert!(
+        err.contains(&format!("error: server {url} is unreachable: ")),
+        "{err}"
+    );
+    let (code, v) = c.json(&["server", "check", &url]);
+    assert_eq!(code, 3);
+    assert_eq!(v["error"]["code"], "network");
+
+    let (code, _, err) = c.run(&["server", "check", &s.url(), "--token", "wrong"]);
+    assert_eq!(code, 2, "{err}");
+    assert!(err.contains("the server refused the token"), "{err}");
+
+    let (code, _, err) = c.run(&["server", "check"]);
+    assert_eq!(code, 2, "no server configured: {err}");
+}

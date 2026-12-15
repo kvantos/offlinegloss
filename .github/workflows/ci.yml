@@ -49,6 +49,10 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          # v1: drops cached llama.cpp builds whose CMake configure chose OpenSSL
+          # (cmake-rs never configures a cached build again; see .cargo/config.toml).
+          prefix-key: v1-rust
       - run: cmake --version  # llama.cpp build (offlinegloss-llama)
       - run: cargo clippy --workspace --all-targets -- -D warnings
 
@@ -73,8 +77,38 @@ jobs:
           git checkout -q --detach FETCH_HEAD
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          # v1: drops cached llama.cpp builds whose CMake configure chose OpenSSL
+          # (cmake-rs never configures a cached build again; see .cargo/config.toml).
+          prefix-key: v1-rust
       - run: cmake --version  # llama.cpp build (offlinegloss-llama)
       - run: cargo test --workspace
+
+  # A build without local inference is still a client and an MCP server with dictionaries
+  # only or with a remote server (specs/003-home-server FR-030). No CMake needed.
+  no-local:
+    runs-on: ubuntu-latest
+    steps:
+      # actions/checkout cannot fetch from a SHA-256 repository (it always
+      # creates a SHA-1 one), so check out the commit by hand.
+      - name: Checkout (SHA-256 repository)
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git -c http.extraheader="AUTHORIZATION: basic $auth" fetch -q --depth=1 origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          # v1: drops cached llama.cpp builds whose CMake configure chose OpenSSL
+          # (cmake-rs never configures a cached build again; see .cargo/config.toml).
+          prefix-key: v1-rust
+      - run: cargo build -p offlinegloss-cli --no-default-features
+      - run: cargo test -p offlinegloss-cli --no-default-features --test mcp --test server_client
 
   # Keeps offlinegloss-core buildable for Android (feature 005) from day one.
   android-check:
@@ -100,6 +134,10 @@ jobs:
         with:
           ndk-version: r27c
       - uses: Swatinem/rust-cache@v2
+        with:
+          # v1: drops cached llama.cpp builds whose CMake configure chose OpenSSL
+          # (cmake-rs never configures a cached build again; see .cargo/config.toml).
+          prefix-key: v1-rust
       - run: cargo install cargo-ndk --locked
       - run: cargo ndk --platform 26 -t arm64-v8a check -p offlinegloss-core
         env:
@@ -130,6 +168,10 @@ jobs:
         with:
           ndk-version: r27c
       - uses: Swatinem/rust-cache@v2
+        with:
+          # v1: drops cached llama.cpp builds whose CMake configure chose OpenSSL
+          # (cmake-rs never configures a cached build again; see .cargo/config.toml).
+          prefix-key: v1-rust
       - run: cargo install cargo-ndk --locked
       - run: cargo ndk --platform 26 -t arm64-v8a build -p offlinegloss-llama
         env:

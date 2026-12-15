@@ -6,7 +6,7 @@ use offlinegloss_core::userdata::db::UserDb;
 fn fresh_db_has_schema() {
     let dir = tempfile::tempdir().unwrap();
     let db = UserDb::open(&dir.path().join("user.db")).unwrap();
-    assert_eq!(db.schema_version().unwrap(), 2);
+    assert_eq!(db.schema_version().unwrap(), 3);
     for table in [
         "dictionaries",
         "history",
@@ -32,7 +32,7 @@ fn reopen_is_idempotent() {
     let path = dir.path().join("user.db");
     drop(UserDb::open(&path).unwrap());
     let db = UserDb::open(&path).unwrap();
-    assert_eq!(db.schema_version().unwrap(), 2);
+    assert_eq!(db.schema_version().unwrap(), 3);
 }
 
 #[test]
@@ -100,7 +100,7 @@ fn migration_2_upgrades_a_001_database() {
         .unwrap();
     }
     let db = UserDb::open(&path).unwrap();
-    assert_eq!(db.schema_version().unwrap(), 2);
+    assert_eq!(db.schema_version().unwrap(), 3);
     let count: i64 = db
         .conn()
         .query_row(

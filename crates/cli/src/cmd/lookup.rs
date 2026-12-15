@@ -50,7 +50,7 @@ pub fn run_lookup(ctx: &Ctx, args: &LookupArgs) -> CliResult {
     let db = ctx.db()?;
     let dicts = registry::open_enabled(&db, &ctx.paths, &args.dicts)?;
     if dicts.is_empty() && !ctx.out.json {
-        eprintln!("No dictionaries are installed or enabled. See `offlinegloss dict --help`.");
+        crate::errln!("No dictionaries are installed or enabled. See `offlinegloss dict --help`.");
     }
     let query = LookupQuery {
         text: args.query.clone(),
@@ -72,7 +72,7 @@ pub fn run_lookup(ctx: &Ctx, args: &LookupArgs) -> CliResult {
             .map_or("und", |l| l.as_str());
         // History is a convenience: a failure to record must not fail the lookup.
         if let Err(e) = history::record(&db, &args.query, lang) {
-            eprintln!("warning: could not record history: {e}");
+            crate::errln!("warning: could not record history: {e}");
         }
     }
     if ctx.out.json {

@@ -1,0 +1,421 @@
+# OfflineGloss HTTP API v1
+
+`offlinegloss serve` offers dictionary lookup, translation and word explanations to other
+programs on this machine or your home network: the OfflineGloss CLI on another computer,
+apps, scripts. This page describes every endpoint with examples. The examples are run by
+the test suite against a real server (`crates/server/tests/api_doc.rs`), so they show what
+the server actually answers. Model names, dictionary contents, timings and versions in your
+answers will differ.
+
+The authoritative contract is
+[specs/003-home-server/contracts/http-api.md](../specs/003-home-server/contracts/http-api.md).
+For AI agents (Claude, GitHub Copilot, other MCP hosts), use the MCP tools instead of this API
+(`offlinegloss mcp`).
+
+## Getting started
+
+```sh
+offlinegloss serve                       # http://127.0.0.1:7737, this machine only
+offlinegloss serve --listen 0.0.0.0:7737 # also reachable from the home network
+export TOKEN=$(offlinegloss server token)
+curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:7737/v1/info
+```
+
+The examples below use `http://127.0.0.1:7737` and `$TOKEN`. From another device, use
+the server's network address instead.
+
+## Rules for every request
+
+- **Token.** Every path except `GET /v1/health` needs `Authorization: Bearer <token>`. The
+  token is in `<data dir>/server/token` on the server; `offlinegloss server token` prints it
+  and `offlinegloss server token --new` replaces it (restart the server afterwards). Without a
+  valid token the answer is `401 unauthorized`, whatever the request contains.
+- **No web pages.** Requests with an `Origin` header (that is, from a web page in a browser) get
+  `403 forbidden`. The server sends no CORS headers. With `serve --no-auth`, which is allowed
+  only on 127.0.0.1 or [::1], every request whose `Host` is not `127.0.0.1`, `localhost` or
+  `[::1]` also gets `403 forbidden`.
+- **JSON.** Bodies are JSON in UTF-8. POST requests must send
+  `Content-Type: application/json`, otherwise the answer is `400 invalid_input`.
+- **Limits.** A request body may be at most 256 KiB (`413 payload_too_large`). Text limits:
+  `text` up to 10,000 characters, `word` up to 100, `context` up to 1,000, `q` up to 200.
+- **One generation at a time.** The server runs one translation or explanation at a time.
+  Other generation requests wait up to `server.queue_wait_secs` (default 10 seconds), then get
+  `503 busy` with `Retry-After: 5`. Dictionary requests never wait.
+- **Cancelling.** Closing the connection stops the generation within a second.
+- **Privacy.** The server keeps and logs no request text. Its log has one line per request
+  with the time, operation, status, duration and model.
+
+## `GET /v1/health`
+
+Is the server up? This is the only path that needs no token.
+
+<!-- example: health -->
+```sh
+curl -s http://127.0.0.1:7737/v1/health
+```
+
+```json
+{ "status": "ok", "server_version": "0.1.0", "api_version": 1 }
+```
+
+## `GET /v1/info`
+
+The engine, the models with their roles, the languages, the dictionaries and the operations
+of this server. A role is `translate`, `explain`, or `lang:<code>` for a model that a
+language rule picks (`model.by_language`). `operations` lists what the server can do beyond
+`health` and `info`; newer servers may list more.
+
+<!-- example: info -->
+```sh
+curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:7737/v1/info
+```
+
+```json
+{
+  "server_version": "0.1.0",
+  "api_version": 1,
+  "engine": { "kind": "local" },
+  "models": [
+    { "id": "gemma-4-e2b-q4km", "name": "Gemma 4 E2B (4-bit)", "kind": "general",
+      "roles": ["explain", "translate"] }
+  ],
+  "languages": ["zh", "en", "ru"],
+  "dictionaries": [
+    { "id": "cc-cedict", "name": "CC-CEDICT Chinese–English", "langs": ["zh", "en"],
+      "license": "CC BY-SA 4.0", "entries": 125552 }
+  ],
+  "operations": ["lookup", "suggest", "translate", "explain"]
+}
+```
+
+## `GET /v1/dict/lookup`
+
+Looks a word up in the server's enabled dictionaries, as `offlinegloss lookup --json` does.
+
+| Parameter | Meaning |
+|---|---|
+| `q` | the word or short phrase, 1–200 characters (required) |
+| `lang` | `zh`, `en` or `ru`: treat `q` as this language and search only its dictionaries |
+| `limit` | at most this many entries, 1–50, default 10 |
+
+The answer lists the hits, grouped by dictionary in the server's dictionary order. `matched`
+says how the entry was found: `exact`, `normalized`, `variant`, `form` (an inflected form,
+with `form` and `tags`), `pinyin` or `prefix`. When nothing matches, `hits` is empty and
+`suggestions` lists similar headwords.
+
+<!-- example: lookup -->
+```sh
+curl -s -G -H "Authorization: Bearer $TOKEN" \
+  --data-urlencode q=книгами http://127.0.0.1:7737/v1/dict/lookup
+```
+
+```json
+{
+  "query": "книгами",
+  "detected_lang": "ru",
+  "hits": [
+    {
+      "dict_id": "wikt-en-ru",
+      "dict_name": "Russian–English (Wiktionary)",
+      "matched": { "kind": "form", "form": "книгами", "tags": "instrumental plural" },
+      "entry": {
+        "headword": "книга",
+        "pron": "кни́га",
+        "pos": "noun",
+        "variants": [],
+        "body": {
+          "format": "structured",
+          "senses": [
+            {
+              "gloss": "book",
+              "tags": [],
+              "examples": [{ "text": "Я читаю книгу.", "translation": "I am reading a book." }]
+            }
+          ],
+          "notes": null
+        }
+      }
+    }
+  ],
+  "suggestions": []
+}
+```
+
+## `GET /v1/dict/suggest`
+
+Headwords that start with a prefix, for type-ahead. Same parameters as lookup.
+
+<!-- example: suggest -->
+```sh
+curl -s -G -H "Authorization: Bearer $TOKEN" \
+  --data-urlencode q=кни http://127.0.0.1:7737/v1/dict/suggest
+```
+
+```json
+{ "prefix": "кни", "suggestions": ["книга"] }
+```
+
+## `POST /v1/translate`
+
+Translates text with the server's model.
+
+| Field | Meaning |
+|---|---|
+| `text` | the text, 1–10,000 characters (required) |
+| `to` | target language `zh`, `en` or `ru`; default the server's `translate.target` |
+| `from` | source language; detected when left out |
+| `model` | a model installed on the server, like `--model`; otherwise the server chooses by its model roles and language rules |
+| `stream` | `true` for an event stream (see below) |
+
+The answer is the same as `offlinegloss translate --json`: the translation, the languages,
+whether the source language was detected, the model and why it was chosen (`model_reason`:
+`active`, `translate`, `explicit`, `lang:<code>`, …), `notes` when the server had to fall back
+to another model, the number of parts a long text was split into, and the time in
+milliseconds.
+
+<!-- example: translate -->
+```sh
+curl -s -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"text": "Я читаю книгу.", "to": "zh"}' http://127.0.0.1:7737/v1/translate
+```
+
+```json
+{
+  "text": "我在读书。", "from": "ru", "to": "zh", "detected": true,
+  "model": "qwen3.5-4b-q4km", "model_reason": "active", "notes": [], "parts": 1, "ms": 1840
+}
+```
+
+### Streaming
+
+With `"stream": true` (or the header `Accept: text/event-stream`) the answer is a stream of
+[Server-Sent Events](https://html.spec.whatwg.org/multipage/server-sent-events.html):
+
+| Event | Data | When |
+|---|---|---|
+| `meta` | `{"model", "model_reason", "notes", "detected_from"}` | once, when the model is chosen |
+| `status` | `{"state": "loading", "model", "progress"}`, then `{"state": "loaded", "model"}` | only when the model must be loaded first |
+| `delta` | `{"text"}` | each new piece of the translation |
+| `done` | the full answer, as without streaming | last event on success |
+| `error` | `{"code", "message"}` | last event on failure |
+
+Lines starting with `:` are keep-alive comments; ignore them, and ignore events you do not
+know.
+
+<!-- example: translate-stream -->
+```sh
+curl -s -N -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"text": "Я читаю книгу.", "to": "zh", "stream": true}' \
+  http://127.0.0.1:7737/v1/translate
+```
+
+```text
+event: meta
+data: {"model":"qwen3.5-4b-q4km","model_reason":"active","notes":[],"detected_from":"ru"}
+
+event: status
+data: {"state":"loading","model":"qwen3.5-4b-q4km","progress":0.0}
+
+event: status
+data: {"state":"loaded","model":"qwen3.5-4b-q4km"}
+
+event: delta
+data: {"text":"我在"}
+
+event: delta
+data: {"text":"读书。"}
+
+event: done
+data: {"text":"我在读书。","from":"ru","to":"zh","detected":true,"model":"qwen3.5-4b-q4km","model_reason":"active","notes":[],"parts":1,"ms":1840}
+```
+
+The same with the `Accept` header:
+
+<!-- example: translate-accept -->
+```sh
+curl -s -N -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -H "Accept: text/event-stream" \
+  -d '{"text": "Я читаю книгу.", "to": "zh", "from": "ru"}' \
+  http://127.0.0.1:7737/v1/translate
+```
+
+```text
+event: meta
+data: {"model":"qwen3.5-4b-q4km","model_reason":"active","notes":[],"detected_from":null}
+
+event: status
+data: {"state":"loading","model":"qwen3.5-4b-q4km","progress":0.0}
+
+event: status
+data: {"state":"loaded","model":"qwen3.5-4b-q4km"}
+
+event: delta
+data: {"text":"我在"}
+
+event: delta
+data: {"text":"读书。"}
+
+event: done
+data: {"text":"我在读书。","from":"ru","to":"zh","detected":false,"model":"qwen3.5-4b-q4km","model_reason":"active","notes":[],"parts":1,"ms":1840}
+```
+
+## `POST /v1/explain`
+
+Explains a word in its context, based on the server's dictionaries.
+
+| Field | Meaning |
+|---|---|
+| `word` | the word, 1–100 characters (required) |
+| `context` | the sentence it appears in, up to 1,000 characters |
+| `lang` | language of the explanation; default the server's `explain.lang` |
+| `from` | language of the word; detected when left out |
+| `model` | a general model installed on the server |
+| `stream` | `true` for an event stream |
+
+The answer is the same as `offlinegloss explain --json`: the dictionary entries the
+explanation is based on (`dictionary`, `backed_by_dictionary`), and the explanation. The
+explanation is either structured, as below (`"structured": true`), or
+`{"text": "…", "structured": false}` when the model's output could not be read as structured.
+
+<!-- example: explain -->
+```sh
+curl -s -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"word": "книгами", "context": "Он пришёл домой с книгами.", "lang": "en"}' \
+  http://127.0.0.1:7737/v1/explain
+```
+
+```json
+{
+  "word": "книгами",
+  "context": "Он пришёл домой с книгами.",
+  "lang": "en",
+  "from": "ru",
+  "model": "gemma-4-e2b-q4km",
+  "model_reason": "active",
+  "notes": [],
+  "dictionary": [
+    {
+      "dict_id": "wikt-en-ru",
+      "dict_name": "Russian–English (Wiktionary)",
+      "matched": { "kind": "form", "form": "книгами", "tags": "instrumental plural" },
+      "entry": { "headword": "книга", "…": "…" }
+    }
+  ],
+  "backed_by_dictionary": true,
+  "explanation": {
+    "lemma": "книга",
+    "pos": "noun",
+    "pronunciation": "кни́гами",
+    "meaning_in_context": "books (instrumental: 'with books')",
+    "senses": ["book"],
+    "examples": [{ "source": "Я читаю книгу.", "translation": "I am reading a book." }],
+    "notes": "Instrumental plural of книга.",
+    "structured": true
+  }
+}
+```
+
+A streamed explanation sends `dictionary` (the entries, before any model is chosen), `meta`,
+`status` while the model loads, then `done`. Explanations are not streamed word by word.
+
+<!-- example: explain-stream -->
+```sh
+curl -s -N -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"word": "книгами", "lang": "en", "stream": true}' \
+  http://127.0.0.1:7737/v1/explain
+```
+
+```text
+event: dictionary
+data: {"entries":[{"dict_id":"wikt-en-ru","dict_name":"Russian–English (Wiktionary)","matched":{"kind":"form","form":"книгами","tags":"instrumental plural"},"entry":{"headword":"книга","…":"…"}}]}
+
+event: meta
+data: {"model":"gemma-4-e2b-q4km","model_reason":"active","notes":[],"detected_from":"ru"}
+
+event: status
+data: {"state":"loading","model":"gemma-4-e2b-q4km","progress":0.0}
+
+event: status
+data: {"state":"loaded","model":"gemma-4-e2b-q4km"}
+
+event: done
+data: {"word":"книгами","context":null,"lang":"en","from":"ru","model":"gemma-4-e2b-q4km","model_reason":"active","notes":[],"dictionary":[{"…":"…"}],"backed_by_dictionary":true,"explanation":{"lemma":"книга","…":"…"}}
+```
+
+## Errors
+
+Every error has the same body, and in a stream the last event is `error` with the inner
+object:
+
+```json
+{ "error": { "code": "busy", "message": "the model is busy with another request; try again in 5 seconds", "retry_after": 5 } }
+```
+
+The `code` is stable; the `message` is for people and may change. `busy` errors also carry
+`retry_after` in seconds, the same as the `Retry-After` header.
+
+| Code | HTTP | Meaning |
+|---|---|---|
+| `invalid_input` | 400 | bad language, text too long, empty word, bad JSON, POST without `Content-Type: application/json` |
+| `unauthorized` | 401 | missing or wrong token |
+| `forbidden` | 403 | a request from a web page (`Origin` header), or a non-local `Host` with `--no-auth` |
+| `not_found` | 404 | unknown path, or a `model` the server does not have |
+| `payload_too_large` | 413 | body over 256 KiB |
+| `model_needed` | 503 | the server has no usable model (lookups still work) |
+| `engine_unavailable` | 503 | the engine is not reachable (Ollama down, its model missing) or the server is shutting down |
+| `memory` | 503 | the model does not fit in the server's available memory now |
+| `busy` | 503 | another generation is running and the wait ran out; see `Retry-After` |
+| `internal` | 500 | anything else |
+
+Treat a code you do not know like `internal`.
+
+<!-- example: error-unauthorized status=401 -->
+```sh
+curl -s -H "Authorization: Bearer wrong" http://127.0.0.1:7737/v1/info
+```
+
+```json
+{ "error": { "code": "unauthorized", "message": "missing or wrong access token: send `Authorization: Bearer <token>`; `offlinegloss server token` on the server shows it" } }
+```
+
+<!-- example: error-invalid-input status=400 -->
+```sh
+curl -s -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"text": "Я читаю книгу.", "to": "de"}' http://127.0.0.1:7737/v1/translate
+```
+
+```json
+{ "error": { "code": "invalid_input", "message": "invalid JSON body: unknown variant `de`, expected one of `zh`, `en`, `ru` at line 1 column 37" } }
+```
+
+<!-- example: error-unknown-model status=404 -->
+```sh
+curl -s -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"text": "Я читаю книгу.", "to": "zh", "model": "no-such-model"}' \
+  http://127.0.0.1:7737/v1/translate
+```
+
+```json
+{ "error": { "code": "not_found", "message": "not found: model 'no-such-model' is not installed (see `offlinegloss model list`)" } }
+```
+
+<!-- example: error-web-page status=403 -->
+```sh
+curl -s -H "Origin: http://example.com" http://127.0.0.1:7737/v1/health
+```
+
+```json
+{ "error": { "code": "forbidden", "message": "requests from web pages are not accepted (the request has an Origin header)" } }
+```
+
+## Compatibility
+
+Within v1 the API changes only by adding things:
+
+- New operations appear in `info.operations` and as new paths.
+- New request fields are optional; new response fields and new event names may appear.
+  Ignore what you do not know.
+- No field, error code or event is removed or renamed within v1.
+
+A server that is older than your client answers `404 not_found` for an operation it does not
+have; `GET /v1/health` tells you its version.

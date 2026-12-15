@@ -5,17 +5,17 @@ use std::time::Duration;
 
 use clap::Args;
 use indicatif::{ProgressBar, ProgressStyle};
-use offlinegloss_core::dict::registry;
-use offlinegloss_core::dict::{LookupQuery, lookup};
+use offlinegloss_core::api::{ExplainApiRequest, LoadState, StreamEvent};
+use offlinegloss_core::dict::{EntryHit, LookupQuery};
 use offlinegloss_core::lang::Lang;
-use offlinegloss_core::llm::explain::{self, ExplainRequest, Explanation, ExplanationBody};
+use offlinegloss_core::llm::LlmError;
+use offlinegloss_core::llm::explain::{self, Explanation, ExplanationBody};
 use offlinegloss_core::llm::prompt::PROMPT_VERSION;
-use offlinegloss_core::llm::{LlmError, service};
 use offlinegloss_core::userdata::ai_history::{AiKind, NewAiItem};
 
 use super::Ctx;
 use super::lookup::print_hits;
-use crate::engine::{self, EngineArgs, Interrupt};
+use crate::engine::{self, EngineArgs, Interrupt, RemoteArgs};
 use crate::output::{CliError, CliResult, exit};
 
 fn parse_lang(s: &str) -> Result<Lang, String> {
@@ -37,59 +37,74 @@ pub struct ExplainArgs {
     pub from: Option<Lang>,
     #[command(flatten)]
     pub engine: EngineArgs,
+    #[command(flatten)]
+    pub remote: RemoteArgs,
 }
 
 pub fn run(ctx: &Ctx, args: &ExplainArgs) -> CliResult {
     let (word, context) = explain::validate(&args.word, args.context.as_deref())?;
-    let req = ExplainRequest {
-        word: word.clone(),
+    let req = ExplainApiRequest {
+        word,
         context,
-        lang: args.lang.unwrap_or(ctx.settings.explain.lang),
+        lang: Some(args.lang.unwrap_or(ctx.settings.explain.lang)),
         from: args.from,
+        model: args.engine.model.clone(),
+        stream: true,
     };
-
-    // 1. Dictionary entries first, before any model is loaded (FR-018).
-    let db = ctx.db()?;
-    let dicts = registry::open_enabled(&db, &ctx.paths, &[])?;
-    let found = lookup::lookup(
-        &dicts,
-        &LookupQuery {
-            lang: args.from,
-            ..LookupQuery::new(word.clone())
-        },
-    )?;
-    let hits = explain::dictionary_hits(&found.hits);
-    let word_lang = explain::word_lang(&word, args.from, &hits)?;
-    if !ctx.out.json {
-        if hits.is_empty() {
-            crate::outln!("Not in installed dictionaries.");
-        } else {
-            print_hits(ctx, &hits);
-        }
-        let _ = std::io::stdout().flush();
-    }
-
-    // 2. The model's explanation.
+    let backend = engine::select(ctx, &args.engine, &args.remote)?;
     let interrupt = Interrupt::install(true);
-    let choice = engine::choose_explain(ctx, &args.engine, Some(word_lang))?;
-    let model = &choice.model;
-    let engine = engine::load(ctx, &args.engine, model, &interrupt.cancel)?;
-    if !ctx.out.json {
-        crate::outln!(
-            "{}",
-            ctx.out.dim(&format!(
-                "── AI explanation ({}{}) ──",
-                model.id,
-                engine::reason_suffix(&choice)
-            ))
-        );
+    let json = ctx.out.json;
+    let at = backend.at();
+    let remote = backend.server().is_some();
+    let mut view = engine::LoadView::new(ctx);
+    let mut header: Option<String> = None;
+    let mut spinner: Option<Spinner> = None;
+    // Dictionary entries come first, before any model is loaded (FR-018).
+    let result = backend
+        .backend()
+        .explain(&req, &interrupt.cancel, &mut |ev| {
+            view.on_event(&ev);
+            match ev {
+                StreamEvent::Dictionary(d) if !json => print_entries(ctx, &d.entries),
+                StreamEvent::Meta(m) => {
+                    engine::print_notes(&m.notes);
+                    let h = format!(
+                        "── AI explanation ({}{}{at}) ──",
+                        m.model,
+                        engine::reason_suffix(&m.model_reason)
+                    );
+                    if remote {
+                        // A server that has the model loaded sends no `status` events.
+                        if !json {
+                            crate::outln!("{}", ctx.out.dim(&h));
+                        }
+                        spinner = Some(Spinner::start(ctx));
+                    } else {
+                        header = Some(h);
+                    }
+                }
+                StreamEvent::Status(s) if s.state == LoadState::Loading => {
+                    if let Some(s) = spinner.take() {
+                        s.stop();
+                    }
+                }
+                StreamEvent::Status(s) if s.state == LoadState::Loaded => {
+                    if let Some(h) = header.take().filter(|_| !json) {
+                        crate::outln!("{}", ctx.out.dim(&h));
+                    }
+                    spinner = Some(Spinner::start(ctx));
+                }
+                _ => {}
+            }
+        });
+    view.finish();
+    if let Some(s) = &spinner {
+        s.stop();
     }
-    let spinner = Spinner::start(ctx);
-    let result = service::explain(engine.as_ref(), &req, &hits, &interrupt.cancel);
-    spinner.stop();
     match result {
-        Ok(x) => {
-            let result = serde_json::to_string(&x).expect("explanation serializes");
+        Ok(r) => {
+            let x = &r.explanation;
+            let result = serde_json::to_string(x).expect("explanation serializes");
             super::history::record_ai(
                 ctx,
                 &NewAiItem {
@@ -101,23 +116,56 @@ pub fn run(ctx: &Ctx, args: &ExplainArgs) -> CliResult {
                     result: &result,
                     model_id: &x.model_id,
                     prompt_version: PROMPT_VERSION,
+                    server: backend.server(),
                 },
             );
-            if ctx.out.json {
-                let mut v = serde_json::to_value(&x).expect("explanation serializes");
-                v["model_reason"] = choice.reason.as_str().into();
-                ctx.out.print_json(&v);
+            if json {
+                ctx.out
+                    .print_json(&super::with_server(&r, backend.server()));
             } else {
-                print_explanation(ctx, &x);
+                print_explanation(ctx, x);
             }
             Ok(exit::OK)
         }
-        Err(LlmError::Cancelled) if !ctx.out.json => {
-            eprintln!("[cancelled]");
+        Err(LlmError::Cancelled) if !json => {
+            crate::errln!("[cancelled]");
             Ok(exit::CANCELLED)
+        }
+        Err(e) if backend.unreachable(&e) => {
+            // Without the server, still show what this machine's dictionaries have (FR-024).
+            if !json {
+                print_entries(ctx, &local_entries(ctx, &req));
+            }
+            Err(CliError::from(e))
         }
         Err(e) => Err(CliError::from(e)),
     }
+}
+
+fn print_entries(ctx: &Ctx, entries: &[EntryHit]) {
+    if entries.is_empty() {
+        crate::outln!("Not in installed dictionaries.");
+    } else {
+        print_hits(ctx, entries);
+    }
+    let _ = std::io::stdout().flush();
+}
+
+/// The entries this machine's dictionaries have for the word, as a local `explain` would
+/// show them; nothing when they cannot be read (the server error matters more).
+fn local_entries(ctx: &Ctx, req: &ExplainApiRequest) -> Vec<EntryHit> {
+    let found = ctx.db().ok().and_then(|db| {
+        let dicts = offlinegloss_core::dict::registry::open_enabled(&db, &ctx.paths, &[]).ok()?;
+        offlinegloss_core::dict::lookup::lookup(
+            &dicts,
+            &LookupQuery {
+                lang: req.from,
+                ..LookupQuery::new(req.word.clone())
+            },
+        )
+        .ok()
+    });
+    found.map_or_else(Vec::new, |f| explain::dictionary_hits(&f.hits))
 }
 
 pub(crate) fn print_explanation(ctx: &Ctx, x: &Explanation) {

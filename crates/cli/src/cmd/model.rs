@@ -313,20 +313,20 @@ async fn show_catalog(ctx: &Ctx, refresh: bool) -> CliResult {
         &table,
     );
     if fetched.offline {
-        eprintln!("Offline: showing the {} model catalog.", fetched.source);
+        crate::errln!("Offline: showing the {} model catalog.", fetched.source);
     }
-    if star.is_none() {
-        if let Some(m) = catalog.smallest_general(class) {
-            eprintln!(
-                "note: no catalog model fits this machine's memory well; the smallest is {}",
-                m.id
-            );
-        }
+    if star.is_none()
+        && let Some(m) = catalog.smallest_general(class)
+    {
+        crate::errln!(
+            "note: no catalog model fits this machine's memory well; the smallest is {}",
+            m.id
+        );
     }
-    if !rows.iter().any(|r| r.status == CatalogStatus::Installed) {
-        if let Some(id) = star {
-            eprintln!("Install the recommended model with: offlinegloss model install {id}");
-        }
+    if !rows.iter().any(|r| r.status == CatalogStatus::Installed)
+        && let Some(id) = star
+    {
+        crate::errln!("Install the recommended model with: offlinegloss model install {id}");
     }
     Ok(exit::OK)
 }
@@ -334,22 +334,22 @@ async fn show_catalog(ctx: &Ctx, refresh: bool) -> CliResult {
 /// FR-006, FR-020: the slow-note and the catalog note before a download; `false` when the
 /// user declines on a terminal.
 fn before_download(ctx: &Ctx, item: &CatalogModel, yes: bool) -> bool {
-    if let Some(s) = item.speed_here(sysmem::machine_class()) {
-        if s.class == SpeedClass::Slow {
-            eprintln!(
-                "note: {} is slow on this machine (about {:.1} words per second; {} download).",
-                item.id,
-                s.words_per_s,
-                human_bytes(item.file_size)
-            );
-            let tty = std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
-            if tty && !yes && !ctx.out.json && !confirm("Continue?") {
-                return false;
-            }
+    if let Some(s) = item.speed_here(sysmem::machine_class())
+        && s.class == SpeedClass::Slow
+    {
+        crate::errln!(
+            "note: {} is slow on this machine (about {:.1} words per second; {} download).",
+            item.id,
+            s.words_per_s,
+            human_bytes(item.file_size)
+        );
+        let tty = std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
+        if tty && !yes && !ctx.out.json && !confirm("Continue?") {
+            return false;
         }
     }
     if let Some(note) = &item.note {
-        eprintln!("note: {note}");
+        crate::errln!("note: {note}");
     }
     true
 }
@@ -384,13 +384,13 @@ async fn install(ctx: &Ctx, ids: &[String], yes: bool) -> CliResult {
         let installed = registry::list(&db)?;
         if catalog::status(item, &installed, &ctx.paths) == CatalogStatus::Installed {
             if !ctx.out.json {
-                eprintln!("{id} {} is already installed.", item.version);
+                crate::errln!("{id} {} is already installed.", item.version);
             }
             up_to_date.push(json!({"id": id, "version": item.version}));
             continue;
         }
         if !before_download(ctx, item, yes) {
-            eprintln!("{id} was not downloaded.");
+            crate::errln!("{id} was not downloaded.");
             return Ok(exit::CANCELLED);
         }
         let part = item.part_path(&ctx.paths);
@@ -400,7 +400,7 @@ async fn install(ctx: &Ctx, ids: &[String], yes: bool) -> CliResult {
         let result = match result {
             Ok(_) => {
                 if !ctx.out.json {
-                    eprintln!("Verifying {id}…");
+                    crate::errln!("Verifying {id}…");
                 }
                 install_from_part(&db, &ctx.paths, &config, item, &part, &cancel)
                     .map_err(CliError::from)
@@ -410,12 +410,12 @@ async fn install(ctx: &Ctx, ids: &[String], yes: bool) -> CliResult {
         match result {
             Ok(out) => {
                 if !ctx.out.json {
-                    eprintln!("Installed {id} {}.", item.version);
+                    crate::errln!("Installed {id} {}.", item.version);
                     if out.became_active {
-                        eprintln!("{id} is now the active model.");
+                        crate::errln!("{id} is now the active model.");
                     }
                     if out.became_translation {
-                        eprintln!("{id} is now the translation model.");
+                        crate::errln!("{id} is now the translation model.");
                     }
                 }
                 done.push(json!({"id": id, "version": item.version, "active": out.became_active}));
@@ -441,7 +441,9 @@ async fn install(ctx: &Ctx, ids: &[String], yes: bool) -> CliResult {
     } else {
         for (id, e) in &failed {
             if e.code() == "cancelled" {
-                eprintln!("Cancelled. Run the same command again to resume the download of {id}.");
+                crate::errln!(
+                    "Cancelled. Run the same command again to resume the download of {id}."
+                );
             } else {
                 ctx.out
                     .error(&CliError::Usage(format!("{id}: {}", e.message())));
@@ -489,7 +491,7 @@ fn list(ctx: &Ctx) -> CliResult {
         return Ok(exit::OK);
     }
     if rows.is_empty() {
-        eprintln!(
+        crate::errln!(
             "No models are installed. {}.",
             capitalize(engine::INSTALL_HINT)
         );
@@ -522,11 +524,11 @@ fn list(ctx: &Ctx) -> CliResult {
         &table,
     );
     if active.is_none() && rows.iter().any(|(m, ..)| m.meta.kind.is_general()) {
-        eprintln!("No model is active: choose one with `offlinegloss model use <ID>`.");
+        crate::errln!("No model is active: choose one with `offlinegloss model use <ID>`.");
     }
     for (m, st, _, _) in &rows {
         if let ModelStatus::Broken(reason) = st {
-            eprintln!("{}: {reason}", m.id);
+            crate::errln!("{}: {reason}", m.id);
         }
     }
     Ok(exit::OK)
@@ -578,7 +580,7 @@ fn use_model(ctx: &Ctx, id: &str, role: Option<UseFor>) -> CliResult {
         }
     }
     if let Some(n) = note {
-        eprintln!("note: {n}");
+        crate::errln!("note: {n}");
     }
     Ok(exit::OK)
 }
@@ -604,7 +606,7 @@ fn use_for_lang(ctx: &Ctx, lang: Lang, id: Option<&str>) -> CliResult {
             if !m.meta.kind.is_general() {
                 let s = offlinegloss_core::settings::Settings::load(&config)?;
                 if let Some(active) = registry::active(&db, &s)? {
-                    eprintln!(
+                    crate::errln!(
                         "note: explanations of {lang} words keep using '{}'",
                         active.id
                     );
@@ -617,25 +619,7 @@ fn use_for_lang(ctx: &Ctx, lang: Lang, id: Option<&str>) -> CliResult {
 
 /// A model's roles (contracts/cli.md `model list`): `explain`, `translate`, `lang:<l>`.
 fn roles(m: &InstalledModel, settings: &offlinegloss_core::settings::Settings) -> Vec<String> {
-    let mut r = Vec::new();
-    if settings.model.active.as_deref() == Some(m.id.as_str()) {
-        r.push("explain");
-    }
-    // With no translation model, the general model also translates (data-model.md §3).
-    let translates = match settings.translate.model.as_deref() {
-        Some(t) => t == m.id,
-        None => settings.model.active.as_deref() == Some(m.id.as_str()),
-    };
-    if translates {
-        r.push("translate");
-    }
-    let mut r: Vec<String> = r.into_iter().map(String::from).collect();
-    for (l, id) in &settings.model.by_language {
-        if *id == m.id {
-            r.push(format!("lang:{l}"));
-        }
-    }
-    r
+    registry::roles(m, settings)
 }
 
 /// ROLE column text: `explain+translate`, `zh`, …
@@ -702,7 +686,7 @@ fn remove(ctx: &Ctx, id: &str, yes: bool) -> CliResult {
             registry::ModelOrigin::File => "(the file itself is kept)".to_owned(),
         };
         if !confirm(&format!("Remove model '{id}' {what}?")) {
-            eprintln!("Not removed.");
+            crate::errln!("Not removed.");
             return Ok(exit::OK);
         }
     }
@@ -827,10 +811,10 @@ fn info(ctx: &Ctx, id: &str) -> CliResult {
             ),
         ),
     ]);
-    if let ModelStatus::Broken(reason) = &status {
-        if installed.is_some() {
-            rows.push(("Problem", reason.clone()));
-        }
+    if let ModelStatus::Broken(reason) = &status
+        && installed.is_some()
+    {
+        rows.push(("Problem", reason.clone()));
     }
     let width = rows.iter().map(|(k, _)| k.len()).max().unwrap_or(0);
     for (k, v) in rows {

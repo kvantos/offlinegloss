@@ -293,15 +293,15 @@ impl CatalogModel {
                 }
             }
         }
-        if let Some(t) = &self.ttft_ms {
-            if [t.cpu, t.apple].into_iter().flatten().any(|v| v < 1) {
-                return fail("ttft_ms figures must be at least 1");
-            }
+        if let Some(t) = &self.ttft_ms
+            && [t.cpu, t.apple].into_iter().flatten().any(|v| v < 1)
+        {
+            return fail("ttft_ms figures must be at least 1");
         }
-        if let Some(n) = &self.note {
-            if n.trim().is_empty() || n.chars().count() > MAX_NOTE_CHARS {
-                return fail(&format!("note must be 1–{MAX_NOTE_CHARS} characters"));
-            }
+        if let Some(n) = &self.note
+            && (n.trim().is_empty() || n.chars().count() > MAX_NOTE_CHARS)
+        {
+            return fail(&format!("note must be 1–{MAX_NOTE_CHARS} characters"));
         }
         Ok(())
     }

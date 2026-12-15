@@ -1,0 +1,41 @@
+[package]
+name = "offlinegloss-server"
+description = "OfflineGloss home server: HTTP API v1, MCP tools, Ollama engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+# The server's own local model (llama.cpp). The CLI turns this on with its `local` feature.
+local = ["dep:offlinegloss-llama"]
+# Scripted engine and fixture dictionaries for tests (OFFLINEGLOSS_TEST_ENGINE).
+test-util = ["offlinegloss-core/test-util"]
+
+[dependencies]
+offlinegloss-core.workspace = true
+offlinegloss-llama = { workspace = true, optional = true }
+axum.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+getrandom.workspace = true
+rmcp.workspace = true
+schemars.workspace = true
+futures-util.workspace = true
+tokio-util.workspace = true
+reqwest.workspace = true
+
+[dev-dependencies]
+offlinegloss-core = { workspace = true, features = ["test-util"] }
+tempfile.workspace = true
+reqwest = { workspace = true, features = ["json"] }
+serde_json.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
+
+[lints]
+workspace = true

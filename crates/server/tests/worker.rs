@@ -1,0 +1,258 @@
+//! 003 T017: the generation worker on a real socket (research R3; data-model.md §1
+//! server.queue_wait_secs, §4 Generation worker; SC-004, SC-005, FR-009).
+
+mod common;
+
+use std::time::{Duration, Instant};
+
+use common::*;
+use offlinegloss_core::test_util::llm::{Script, ScriptedRule, ScriptedTurn};
+use offlinegloss_server::WorkerConfig;
+use serde_json::json;
+
+const SLOW: &str = "Медленно читаю очень длинную книгу.";
+
+/// Texts with "Медленно" take 200 × 25 ms = 5 s; everything else is quick.
+fn slow_rule_script() -> Script {
+    let chunks: Vec<&str> = std::iter::repeat_n("字", 200).collect();
+    let mut s = script();
+    s.rules.push(ScriptedRule {
+        contains: "Медленно".into(),
+        seq2seq: false,
+        turn: ScriptedTurn::slow(&chunks, 25),
+    });
+    s
+}
+
+fn waits(queue_wait_ms: u64) -> WorkerConfig {
+    WorkerConfig {
+        queue_wait: Duration::from_millis(queue_wait_ms),
+        poll: Duration::from_millis(50),
+    }
+}
+
+fn body(text: &str, stream: bool) -> serde_json::Value {
+    json!({"text": text, "to": "zh", "from": "ru", "stream": stream})
+}
+
+/// Starts a streamed translation and returns once its first `delta` arrived.
+async fn start_stream(s: &Running, text: &str) -> reqwest::Response {
+    let mut res = Running::client()
+        .post(s.url("/v1/translate"))
+        .json(&body(text, true))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), 200);
+    let mut seen = String::new();
+    while !seen.contains("event: delta") {
+        let chunk = tokio::time::timeout(Duration::from_secs(5), res.chunk())
+            .await
+            .expect("first delta in time")
+            .unwrap()
+            .expect("stream open");
+        seen.push_str(&String::from_utf8_lossy(&chunk));
+    }
+    res
+}
+
+/// A quick non-streamed translation; its time is how long the model was busy.
+async fn quick_translate(s: &Running) -> (reqwest::StatusCode, Duration) {
+    let t = Instant::now();
+    let r = Running::client()
+        .post(s.url("/v1/translate"))
+        .json(&body("Я читаю книгу.", false))
+        .send()
+        .await
+        .unwrap();
+    (r.status(), t.elapsed())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn second_generation_waits_then_runs() {
+    let e = Env::new(script());
+    let s = e.spawn(waits(10_000)).await;
+    let first = tokio::spawn({
+        let url = s.url("/v1/translate");
+        async move {
+            Running::client()
+                .post(url)
+                .json(&body("Я читаю книгу.", false))
+                .send()
+                .await
+                .unwrap()
+                .status()
+        }
+    });
+    let (second, _) = quick_translate(&s).await;
+    assert_eq!(first.await.unwrap(), 200);
+    assert_eq!(second, 200);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn busy_with_retry_after_after_the_queue_wait() {
+    let e = Env::new(slow_rule_script());
+    let s = e.spawn(waits(1_000)).await;
+    let _running = start_stream(&s, SLOW).await;
+    let t = Instant::now();
+    let r = Running::client()
+        .post(s.url("/v1/translate"))
+        .json(&body("Я читаю книгу.", false))
+        .send()
+        .await
+        .unwrap();
+    let waited = t.elapsed();
+    assert_eq!(r.status(), 503);
+    assert_eq!(r.headers()["retry-after"], "5");
+    let v: serde_json::Value = r.json().await.unwrap();
+    assert_eq!(v["error"]["code"], "busy");
+    assert!(
+        waited >= Duration::from_millis(900) && waited < Duration::from_secs(3),
+        "{waited:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn lookups_are_answered_while_a_generation_runs() {
+    let e = Env::new(slow_rule_script());
+    let s = e.spawn(waits(10_000)).await;
+    let _running = start_stream(&s, SLOW).await;
+    for path in [
+        "/v1/dict/lookup?q=%D0%BA%D0%BD%D0%B8%D0%B3%D0%B0",
+        "/v1/dict/suggest?q=%D0%BA%D0%BD%D0%B8",
+        "/v1/info",
+        "/v1/health",
+    ] {
+        let t = Instant::now();
+        let r = Running::client().get(s.url(path)).send().await.unwrap();
+        assert_eq!(r.status(), 200, "{path}");
+        let took = t.elapsed();
+        assert!(took < Duration::from_millis(500), "{path}: {took:?}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn closing_a_stream_stops_the_generation_within_a_second() {
+    let e = Env::new(slow_rule_script());
+    let s = e.spawn(waits(10_000)).await;
+    for i in 0..20 {
+        let res = start_stream(&s, SLOW).await;
+        let t = Instant::now();
+        drop(res);
+        let (status, _) = quick_translate(&s).await;
+        let took = t.elapsed();
+        assert_eq!(status, 200, "round {i}");
+        assert!(took < Duration::from_secs(1), "round {i}: {took:?}");
+    }
+    let cancelled = e
+        .log_lines()
+        .iter()
+        .filter(|l| l.contains(" translate 499 "))
+        .count();
+    assert_eq!(cancelled, 20, "{:?}", e.log_lines());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn leaving_a_plain_request_stops_the_generation() {
+    let e = Env::new(slow_rule_script());
+    let s = e.spawn(waits(10_000)).await;
+    // Load the model first, so the slow request is generating when the client leaves.
+    quick_translate(&s).await;
+    let gone = Running::client()
+        .post(s.url("/v1/translate"))
+        .json(&body(SLOW, false))
+        .timeout(Duration::from_millis(300))
+        .send()
+        .await;
+    assert!(gone.unwrap_err().is_timeout());
+    let t = Instant::now();
+    let (status, _) = quick_translate(&s).await;
+    assert_eq!(status, 200);
+    assert!(t.elapsed() < Duration::from_secs(1), "{:?}", t.elapsed());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_queued_request_whose_client_left_never_starts() {
+    let e = Env::new(slow_rule_script());
+    let s = e.spawn(waits(10_000)).await;
+    let running = start_stream(&s, SLOW).await;
+    let queued = Running::client()
+        .post(s.url("/v1/translate"))
+        .json(&body("Никогда не начнётся.", false))
+        .timeout(Duration::from_millis(300))
+        .send()
+        .await;
+    assert!(queued.unwrap_err().is_timeout());
+    drop(running);
+    // The next request runs, the one that left does not.
+    assert_eq!(quick_translate(&s).await.0, 200);
+    let texts: Vec<String> = e
+        .loader
+        .requests()
+        .iter()
+        .map(|r| format!("{:?}", r.input))
+        .collect();
+    assert!(
+        texts.iter().any(|t| t.contains("Я читаю книгу.")),
+        "{texts:?}"
+    );
+    assert!(!texts.iter().any(|t| t.contains("Никогда")), "{texts:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn idle_model_is_unloaded_and_reloaded_with_status() {
+    let e = Env::new(script());
+    e.set(|s| s.model.idle_unload_secs = 1);
+    let s = e.spawn(waits(10_000)).await;
+    assert_eq!(quick_translate(&s).await.0, 200);
+    assert_eq!(e.loader.loads().len(), 1);
+    // Used again before the limit: stays loaded.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(quick_translate(&s).await.0, 200);
+    assert_eq!(e.loader.loads().len(), 1);
+    tokio::time::sleep(Duration::from_millis(1_400)).await;
+    let text = Running::client()
+        .post(s.url("/v1/translate"))
+        .json(&body("Я читаю книгу.", true))
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert_eq!(e.loader.loads().len(), 2);
+    assert_eq!(
+        event_names(&parse_sse(&text)),
+        ["meta", "status", "delta", "done"]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn shutdown_ends_a_stream_with_an_error_event_and_returns() {
+    let e = Env::new(slow_rule_script());
+    let mut s = e.spawn(waits(10_000)).await;
+    let mut res = start_stream(&s, SLOW).await;
+    let t = Instant::now();
+    s.stop.take().unwrap().send(()).unwrap();
+    let mut rest = String::new();
+    while let Ok(Some(chunk)) = res.chunk().await {
+        rest.push_str(&String::from_utf8_lossy(&chunk));
+    }
+    let ev = parse_sse(&rest);
+    let (name, data) = ev.last().expect("events after the stop");
+    assert_eq!(name, "error", "{rest}");
+    assert_eq!(data["code"], "engine_unavailable");
+    assert!(data["message"].as_str().unwrap().contains("shutting down"));
+    tokio::time::timeout(Duration::from_secs(4), s.task)
+        .await
+        .expect("run() returns within a few seconds")
+        .unwrap();
+    assert!(t.elapsed() < Duration::from_secs(4));
+    // Nothing listens any more.
+    let r = Running::client()
+        .get(format!("{}/v1/health", s.base))
+        .timeout(Duration::from_secs(1))
+        .send()
+        .await;
+    assert!(r.is_err());
+}

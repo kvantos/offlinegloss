@@ -1,0 +1,15 @@
+{
+  "request": {
+    "method": "POST", "path": "/v1/translate",
+    "body": { "text": "Я читаю книгу.", "to": "zh", "stream": true }
+  },
+  "status": 200,
+  "events": [
+    ["meta", { "model": "gen", "model_reason": "active", "notes": [], "detected_from": "ru" }],
+    ["status", { "state": "loading", "model": "gen", "progress": 0.0 }],
+    ["status", { "state": "loaded", "model": "gen" }],
+    ["delta", { "text": "我在" }],
+    ["done", { "text": "我在读书。", "from": "ru", "to": "zh", "detected": true, "model": "gen",
+               "model_reason": "active", "notes": [], "parts": 1, "ms": 12 }]
+  ]
+}

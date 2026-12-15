@@ -7,7 +7,7 @@ use offlinegloss_core::dict::catalog::is_allowed_url;
 use offlinegloss_core::lang::Lang;
 use offlinegloss_core::llm::catalog::is_valid_model_id;
 use offlinegloss_core::paths;
-use offlinegloss_core::settings::{ColorMode, Settings};
+use offlinegloss_core::settings::{self, ColorMode, ServerSettings, Settings};
 use serde_json::json;
 
 use super::Ctx;
@@ -15,7 +15,9 @@ use crate::output::{CliError, CliResult, exit};
 
 const KEYS: &str = "history.enabled, catalog_url, output.color, data_dir, model.active, \
 model.catalog_url, model.idle_unload_secs, model.threads, model.context, \
-model.by_language.<zh|en|ru>, translate.target, translate.model, explain.lang";
+model.by_language.<zh|en|ru>, translate.target, translate.model, explain.lang, server.listen, \
+server.engine, server.ollama_url, server.ollama_model, server.ollama_translate_model, \
+server.queue_wait_secs, remote.url, remote.token";
 
 #[derive(Debug, Args)]
 pub struct ConfigArgs {
@@ -26,10 +28,16 @@ pub struct ConfigArgs {
 #[derive(Debug, Subcommand)]
 enum ConfigCmd {
     /// Print the effective value of a setting
-    Get { key: String },
+    Get {
+        key: String,
+        /// Print remote.token itself instead of "(set)"
+        #[arg(long)]
+        reveal: bool,
+    },
     /// Change a setting (an empty value resets catalog_url, data_dir, model.active,
-    /// model.catalog_url and translate.model to the default and removes a
-    /// model.by_language rule)
+    /// model.catalog_url, translate.model and the server.* and remote.* keys to the
+    /// default and removes a model.by_language rule; server.listen takes a comma-separated
+    /// list)
     Set { key: String, value: String },
 }
 
@@ -66,7 +74,7 @@ fn color_name(c: ColorMode) -> &'static str {
 }
 
 /// Effective value: configured, overridden (data dir), or default.
-fn get(ctx: &Ctx, s: &Settings, key: &str) -> CliResult<serde_json::Value> {
+fn get(ctx: &Ctx, s: &Settings, key: &str, reveal: bool) -> CliResult<serde_json::Value> {
     if let Some(lang) = by_language_key(key) {
         return Ok(json!(s.model.by_language.get(&lang?)));
     }
@@ -83,8 +91,23 @@ fn get(ctx: &Ctx, s: &Settings, key: &str) -> CliResult<serde_json::Value> {
         "translate.target" => json!(s.translate.target),
         "translate.model" => json!(s.translate.model),
         "explain.lang" => json!(s.explain.lang),
+        "server.listen" => json!(s.server.listen.join(",")),
+        "server.engine" => json!(s.server.engine.as_str()),
+        "server.ollama_url" => json!(s.server.ollama_url),
+        "server.ollama_model" => json!(s.server.ollama_model),
+        "server.ollama_translate_model" => json!(s.server.ollama_translate_model),
+        "server.queue_wait_secs" => json!(s.server.queue_wait_secs),
+        "remote.url" => json!(s.remote.url),
+        // A secret: shown only on request (contracts/cli.md `config`).
+        "remote.token" if reveal => json!(s.remote.token),
+        "remote.token" => json!(s.remote.token.as_ref().map(|_| "(set)")),
         _ => return Err(unknown(key)),
     })
+}
+
+/// A non-empty value, or `None` for an empty one (reset).
+fn opt(value: &str) -> Option<String> {
+    (!value.is_empty()).then(|| value.to_owned())
 }
 
 fn set(s: &mut Settings, key: &str, value: &str) -> CliResult<()> {
@@ -163,6 +186,35 @@ fn set(s: &mut Settings, key: &str, value: &str) -> CliResult<()> {
         "translate.model" if value.is_empty() => s.translate.model = None,
         "translate.model" => s.translate.model = Some(model_id(key, value)?),
         "explain.lang" => s.explain.lang = value.parse().map_err(|e: String| invalid(&e))?,
+        "server.listen" if value.is_empty() => s.server.listen = ServerSettings::default().listen,
+        "server.listen" => {
+            let list: Vec<String> = value.split(',').map(|a| a.trim().to_owned()).collect();
+            settings::parse_listen(&list).map_err(|e| invalid(&e.to_string()))?;
+            s.server.listen = list;
+        }
+        "server.engine" => s.server.engine = value.parse().map_err(|e: String| invalid(&e))?,
+        "server.ollama_url" if value.is_empty() => {
+            s.server.ollama_url = settings::DEFAULT_OLLAMA_URL.to_owned()
+        }
+        "server.ollama_url" => {
+            settings::check_http_url(key, value).map_err(|e| invalid(&e.to_string()))?;
+            s.server.ollama_url = value.to_owned();
+        }
+        "server.ollama_model" => s.server.ollama_model = opt(value),
+        "server.ollama_translate_model" => s.server.ollama_translate_model = opt(value),
+        "server.queue_wait_secs" => {
+            let secs = value
+                .parse()
+                .map_err(|_| invalid("expected a number of seconds"))?;
+            settings::check_queue_wait(secs).map_err(|e| invalid(&e.to_string()))?;
+            s.server.queue_wait_secs = secs;
+        }
+        "remote.url" if value.is_empty() => s.remote.url = None,
+        "remote.url" => {
+            settings::check_http_url(key, value).map_err(|e| invalid(&e.to_string()))?;
+            s.remote.url = Some(value.trim_end_matches('/').to_owned());
+        }
+        "remote.token" => s.remote.token = opt(value),
         _ => return Err(unknown(key)),
     }
     Ok(())
@@ -170,8 +222,8 @@ fn set(s: &mut Settings, key: &str, value: &str) -> CliResult<()> {
 
 pub fn run(ctx: &Ctx, args: &ConfigArgs) -> CliResult {
     match &args.cmd {
-        ConfigCmd::Get { key } => {
-            let v = get(ctx, &ctx.settings, key)?;
+        ConfigCmd::Get { key, reveal } => {
+            let v = get(ctx, &ctx.settings, key, *reveal)?;
             if ctx.out.json {
                 ctx.out.print_json(&json!({ "key": key, "value": v }));
             } else {
@@ -191,7 +243,7 @@ pub fn run(ctx: &Ctx, args: &ConfigArgs) -> CliResult {
                 let v = if key == "data_dir" {
                     json!(s.data_dir)
                 } else {
-                    get(ctx, &s, key)?
+                    get(ctx, &s, key, false)?
                 };
                 ctx.out.print_json(&json!({ "key": key, "value": v }));
             } else {

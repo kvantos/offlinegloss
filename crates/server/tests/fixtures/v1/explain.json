@@ -1,0 +1,20 @@
+{
+  "request": {
+    "method": "POST", "path": "/v1/explain",
+    "body": { "word": "книгами", "context": "Он пришёл домой с книгами.", "lang": "en", "from": null, "model": null, "stream": false }
+  },
+  "status": 200,
+  "response": {
+    "word": "книгами", "context": "Он пришёл домой с книгами.", "lang": "en", "from": "ru",
+    "model": "gen", "model_reason": "active", "notes": [],
+    "dictionary": [
+      { "dict_id": "test-ru-en", "dict_name": "Test Russian–English",
+        "matched": { "kind": "form", "form": "книгами", "tags": "instrumental plural" },
+        "entry": { "headword": "книга", "pron": "кни́га", "pos": "noun", "variants": [],
+                   "body": { "format": "structured", "senses": [ { "gloss": "book", "tags": [], "examples": [] } ], "notes": null } } }
+    ],
+    "backed_by_dictionary": true,
+    "explanation": { "structured": true, "lemma": "книга", "pos": "noun", "pronunciation": null,
+                     "meaning_in_context": null, "senses": ["book"], "examples": [], "notes": null }
+  }
+}

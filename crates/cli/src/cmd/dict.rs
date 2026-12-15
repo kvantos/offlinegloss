@@ -122,16 +122,15 @@ where
 
 async fn get_catalog(ctx: &Ctx, prefer_cache: bool) -> CliResult<FetchedCatalog> {
     let url = ctx.settings.catalog_url();
-    if prefer_cache {
-        if let Some(c) =
+    if prefer_cache
+        && let Some(c) =
             catalog::load_cache(&ctx.paths).filter(|c| c.is_fresh(url, CATALOG_MAX_AGE))
-        {
-            return Ok(FetchedCatalog {
-                catalog: c.catalog,
-                fetched_at: c.fetched_at,
-                offline: false,
-            });
-        }
+    {
+        return Ok(FetchedCatalog {
+            catalog: c.catalog,
+            fetched_at: c.fetched_at,
+            offline: false,
+        });
     }
     let client = offlinegloss_remote::client()?;
     Ok(catalog_fetch::fetch_catalog(&client, url, &ctx.paths).await?)
@@ -187,7 +186,7 @@ async fn show_catalog(ctx: &Ctx, refresh: bool) -> CliResult {
         &table,
     );
     if fetched.offline {
-        eprintln!(
+        crate::errln!(
             "Offline: showing the catalog cached at {}.",
             fetched.fetched_at
         );
@@ -219,7 +218,7 @@ fn langs<T: std::fmt::Display>(src: &[T], tgt: &[T]) -> String {
 async fn install(ctx: &Ctx, ids: &[String], update: bool) -> CliResult {
     let fetched = get_catalog(ctx, false).await?;
     if fetched.offline && !ctx.out.json {
-        eprintln!(
+        crate::errln!(
             "Offline: using the catalog cached at {}.",
             fetched.fetched_at
         );
@@ -268,7 +267,7 @@ async fn install(ctx: &Ctx, ids: &[String], update: bool) -> CliResult {
         match catalog::status(item, &installed, &ctx.paths) {
             ItemStatus::Installed => {
                 if !ctx.out.json {
-                    eprintln!("{id} {} is already installed.", item.version);
+                    crate::errln!("{id} {} is already installed.", item.version);
                 }
                 up_to_date.push(json!({"id": id, "version": item.version}));
                 continue;
@@ -287,7 +286,7 @@ async fn install(ctx: &Ctx, ids: &[String], update: bool) -> CliResult {
         match install_one(ctx, &db, &client, item, &cancel).await {
             Ok(entries) => {
                 if !ctx.out.json {
-                    eprintln!("Installed {id} {} ({entries} entries).", item.version);
+                    crate::errln!("Installed {id} {} ({entries} entries).", item.version);
                 }
                 done.push(json!({"id": id, "version": item.version}));
             }
@@ -315,7 +314,9 @@ async fn install(ctx: &Ctx, ids: &[String], update: bool) -> CliResult {
     } else {
         for (id, e) in &failed {
             if e.code() == "cancelled" {
-                eprintln!("Cancelled. Run the same command again to resume the download of {id}.");
+                crate::errln!(
+                    "Cancelled. Run the same command again to resume the download of {id}."
+                );
             } else {
                 ctx.out
                     .error(&CliError::Usage(format!("{id}: {}", e.message())));
@@ -337,7 +338,7 @@ async fn install_one(
     download(client, &item.url, &part, |p| reporter.update(p), cancel).await?;
     reporter.finish();
     if !ctx.out.json {
-        eprintln!("Verifying and installing {}…", item.id);
+        crate::errln!("Verifying and installing {}…", item.id);
     }
     let meta = install_from_part(db, &ctx.paths, item, &part, cancel)?;
     Ok(meta.entry_count)
@@ -368,7 +369,7 @@ impl ProgressReporter {
             b
         });
         if !ctx.out.json && !tty {
-            eprintln!("Downloading {id} {version} ({})", human_bytes(size));
+            crate::errln!("Downloading {id} {version} ({})", human_bytes(size));
         }
         Self {
             bar,
@@ -385,7 +386,7 @@ impl ProgressReporter {
                 let msg = format!("{} resumed at {}", self.id, human_bytes(p.downloaded));
                 match &self.bar {
                     Some(b) => b.set_message(msg),
-                    None if self.plain => eprintln!("{msg}"),
+                    None if self.plain => crate::errln!("{msg}"),
                     None => {}
                 }
             }
@@ -418,7 +419,7 @@ fn item_json(d: &InstalledDict) -> Value {
 fn list(ctx: &Ctx) -> CliResult {
     let listing = registry::list(&ctx.db()?, &ctx.paths)?;
     for id in &listing.pruned {
-        eprintln!(
+        crate::errln!(
             "warning: dictionary '{id}' was removed from the list because its file is missing"
         );
     }
@@ -521,14 +522,14 @@ fn import(ctx: &Ctx, path: &Path, id: Option<String>, mut replace: bool) -> CliR
     let id = stardict::import_id(&ifo, &opts)?;
     if !replace && registry::exists(&ctx.db()?, &id)? && interactive() && !ctx.out.json {
         if !confirm(&format!("Replace existing dictionary '{id}'?")) {
-            eprintln!("Not imported.");
+            crate::errln!("Not imported.");
             return Ok(exit::OK);
         }
         replace = true;
     }
     opts.replace = replace;
     if !ctx.out.json {
-        eprintln!("Importing {}…", ifo.bookname);
+        crate::errln!("Importing {}…", ifo.bookname);
     }
 
     let cancel = CancelFlag::new();
@@ -585,7 +586,7 @@ fn remove(ctx: &Ctx, id: &str, yes: bool) -> CliResult {
             "Remove dictionary '{id}' ({}) and delete its data?",
             d.meta.name
         )) {
-            eprintln!("Not removed.");
+            crate::errln!("Not removed.");
             return Ok(exit::OK);
         }
     }

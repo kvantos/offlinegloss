@@ -1,0 +1,13 @@
+{
+  "request": { "method": "GET", "path": "/v1/info" },
+  "status": 200,
+  "response": {
+    "server_version": "0.1.0",
+    "api_version": 1,
+    "engine": { "kind": "local" },
+    "models": [ { "id": "gen", "name": "Test model gen", "kind": "general", "roles": ["explain", "translate"] } ],
+    "languages": ["zh", "en", "ru"],
+    "dictionaries": [ { "id": "test-zh-en", "name": "Test Chinese–English", "langs": ["zh", "en"], "license": "CC0", "entries": 7 } ],
+    "operations": ["lookup", "suggest", "translate", "explain"]
+  }
+}

@@ -68,14 +68,20 @@ enum Command {
     Fav(cmd::fav::FavArgs),
     /// Read or change settings
     Config(cmd::config::ConfigArgs),
-    /// Translate text with the local language model
+    /// Translate text with the language model (local or on the home server)
     Translate(cmd::translate::TranslateArgs),
-    /// Explain a word with the dictionary and the local language model
+    /// Explain a word with the dictionary and the language model (local or on the home server)
     Explain(cmd::explain::ExplainArgs),
     /// Run the built-in evaluation set and write a report
     Eval(cmd::eval::EvalArgs),
     /// Install and manage language models
     Model(cmd::model::ModelArgs),
+    /// Offer dictionaries, translation and explanations to other programs (HTTP API)
+    Serve(cmd::serve::ServeArgs),
+    /// Check a home server, or show this machine's server token
+    Server(cmd::server::ServerArgs),
+    /// Offer dictionaries, translation and explanations to AI hosts (MCP over stdio)
+    Mcp(cmd::mcp::McpArgs),
     #[cfg(feature = "dev-fixtures")]
     #[command(hide = true)]
     Dev(cmd::dev::DevArgs),
@@ -115,6 +121,9 @@ fn run(cli: &Cli, out: &mut Output) -> CliResult {
         Command::Explain(a) => cmd::explain::run(&ctx, a),
         Command::Eval(a) => cmd::eval::run(&ctx, a),
         Command::Model(a) => cmd::model::run(&ctx, a),
+        Command::Serve(a) => cmd::serve::run(&ctx, a),
+        Command::Server(a) => cmd::server::run(&ctx, a),
+        Command::Mcp(a) => cmd::mcp::run(&ctx, a),
         #[cfg(feature = "dev-fixtures")]
         Command::Dev(a) => cmd::dev::run(&ctx, a),
     }

@@ -4,7 +4,8 @@ Privacy-first offline dictionary and translator for **Chinese, English and Russi
 
 - **Offline**: dictionaries and language models are downloaded once and every lookup,
   translation and explanation runs on your device. Nothing you look up, translate or explain is
-  sent anywhere; the only network access is the catalogs and downloads you start yourself.
+  sent anywhere; the only network access is the catalogs and downloads you start yourself,
+  and your own home server if you set one up.
 - **Local AI translation** between the three languages, streamed as it is written, and
   **word explanations** in context (base form, senses, examples), checked against your
   installed dictionaries. Runs on the CPU (Metal on Apple Silicon) with a small open model.
@@ -13,15 +14,17 @@ Privacy-first offline dictionary and translator for **Chinese, English and Russi
   (`tushuguan`, `tu2 shu1 guan3`), prefix suggestions when nothing matches.
 - **Your own dictionaries**: import StarDict files (`.ifo` + `.idx` + `.dict`/`.dict.dz`).
 - **History and favorites** stored locally; history can be turned off.
+- **Home server**: one machine with enough memory translates for your other devices, offers an
+  [HTTP API](docs/api.md) to your scripts and apps, and gives AI assistants (Claude Code,
+  GitHub Copilot) the dictionaries and translation as MCP tools. Ollama can be its engine.
 
-Status: features 001 (dictionary lookup) and 002 (local AI translation and explanations) are
-implemented, on the command line. A home server mode, the desktop GUI and the Android app
-follow — see
-[docs/roadmap.md](docs/roadmap.md).
+Status: features 001 (dictionary lookup), 002 (local AI translation and explanations) and 003
+(home server, HTTP API and MCP) are implemented, on the command line. The desktop GUI and the
+Android app follow — see [docs/roadmap.md](docs/roadmap.md).
 
 ## Quick start
 
-Requires [Rust](https://rustup.rs) 1.85 or newer, [CMake](https://cmake.org) and a C++
+Requires [Rust](https://rustup.rs) 1.88 or newer, [CMake](https://cmake.org) and a C++
 compiler (Linux or macOS; they build llama.cpp). No system SQLite or OpenSSL.
 
 ```sh
@@ -77,6 +80,30 @@ offlinegloss config set history.enabled false
 
 Add `--json` to any command for scripting (stable output, see [docs/cli.md](docs/cli.md)).
 
+## Home server and AI assistants
+
+Run the model on one machine and use it from the others:
+
+```sh
+offlinegloss serve --listen 0.0.0.0:7737          # on the machine with the model
+offlinegloss server token                          # the token clients need
+
+offlinegloss config set remote.url http://192.168.1.20:7737   # on each client
+offlinegloss config set remote.token <TOKEN>
+offlinegloss translate "Я читаю книгу." --to zh   # runs on the server
+```
+
+Lookups stay local on each client. Let an AI assistant use OfflineGloss as MCP tools
+(`lookup`, `suggest`, `translate`, `explain`, `info`):
+
+```sh
+claude mcp add offlinegloss -- offlinegloss mcp
+```
+
+Remote access through Tailscale or Caddy, the token, a systemd service, GitHub Copilot setup
+and Ollama: [docs/server.md](docs/server.md). The HTTP API with examples:
+[docs/api.md](docs/api.md).
+
 ## Building from source
 
 ```sh
@@ -91,7 +118,8 @@ dictionary-only program with `cargo build --release --no-default-features`; then
 
 Workspace: `crates/core` (dictionaries, lookup, prompts and parsing, user data — no network,
 UI or llama.cpp code), `crates/llama` (local inference via llama.cpp),
-`crates/remote` (downloads), `crates/cli` (the `offlinegloss` command),
+`crates/remote` (downloads and the server client), `crates/server` (home server: HTTP API,
+MCP tools, Ollama engine), `crates/cli` (the `offlinegloss` command),
 `tools/dictbuild` (builds the curated dictionary catalog; see its
 [README](tools/dictbuild/README.md)). Design documents live in [specs/](specs/) and
 [docs/architecture.md](docs/architecture.md).
@@ -105,7 +133,9 @@ with your dictionary and model lists, history and favorites. Default location: `
 `config.toml` in the platform config directory (`OFFLINEGLOSS_CONFIG` to override).
 No telemetry; the download client sends no user or device information beyond a generic
 `offlinegloss/<version>` user agent. `translate`, `explain` and `eval` never open a network
-connection: the text you give them stays on your device (the test suite checks this).
+connection unless you set a home server (`remote.url`): then translations and explanations go
+to that server only, and it keeps no history and logs no text. Otherwise the text you give
+them stays on your device (the test suite checks both).
 
 Installed size of the catalog dictionaries (December 2026 sources; download in brackets):
 CC-CEDICT 37 MB (10 MB), `wikt-en-ru` 133 MB (21 MB), `wikt-en-zh` 73 MB (18 MB),

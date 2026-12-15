@@ -22,7 +22,7 @@ pub fn run(ctx: &Ctx, args: &DevArgs) -> CliResult {
     match args.cmd {
         DevCmd::InstallFixtures => {
             test_util::install_all_fixtures(&ctx.paths)?;
-            eprintln!(
+            crate::errln!(
                 "Installed test dictionaries into {}",
                 ctx.paths.data_dir().display()
             );

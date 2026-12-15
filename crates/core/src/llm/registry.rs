@@ -163,12 +163,11 @@ pub fn status(m: &InstalledModel, paths: &Paths, catalog: Option<&ModelCatalog>)
         }
         Ok(_) => {}
     }
-    if m.origin == ModelOrigin::Catalog {
-        if let Some(c) = catalog.and_then(|c| c.get(&m.id)) {
-            if c.version != m.version {
-                return ModelStatus::UpdateAvailable;
-            }
-        }
+    if m.origin == ModelOrigin::Catalog
+        && let Some(c) = catalog.and_then(|c| c.get(&m.id))
+        && c.version != m.version
+    {
+        return ModelStatus::UpdateAvailable;
     }
     ModelStatus::Ready
 }
@@ -287,6 +286,29 @@ pub fn assign_first_role(
     s.translate.model = Some(m.id.clone());
     s.save(config_file)?;
     Ok((false, true))
+}
+
+/// The roles of `m` under `settings`: `explain` (the active model), `translate` (the
+/// translation model, or the active one when none is set) and `lang:<l>` per language rule.
+pub fn roles(m: &InstalledModel, settings: &Settings) -> Vec<String> {
+    let mut r = Vec::new();
+    if settings.model.active.as_deref() == Some(m.id.as_str()) {
+        r.push("explain".to_owned());
+    }
+    // With no translation model, the general model also translates (data-model.md §3).
+    let translates = match settings.translate.model.as_deref() {
+        Some(t) => t == m.id,
+        None => settings.model.active.as_deref() == Some(m.id.as_str()),
+    };
+    if translates {
+        r.push("translate".to_owned());
+    }
+    for (l, id) in &settings.model.by_language {
+        if *id == m.id {
+            r.push(format!("lang:{l}"));
+        }
+    }
+    r
 }
 
 /// Why a model was chosen for a request (data-model.md §3 `ModelChoice.reason`).
@@ -431,10 +453,10 @@ pub fn choose_translate(
     }
     let mut steps: Vec<(ChoiceReason, &str, String)> = Vec::new();
     for lang in [from, to].into_iter().flatten() {
-        if let Some(id) = settings.model.by_language.get(&lang) {
-            if !steps.iter().any(|(r, ..)| *r == ChoiceReason::Lang(lang)) {
-                steps.push((ChoiceReason::Lang(lang), id, format!("model for {lang}")));
-            }
+        if let Some(id) = settings.model.by_language.get(&lang)
+            && !steps.iter().any(|(r, ..)| *r == ChoiceReason::Lang(lang))
+        {
+            steps.push((ChoiceReason::Lang(lang), id, format!("model for {lang}")));
         }
     }
     if let Some(id) = settings.translate.model.as_deref() {
@@ -489,15 +511,14 @@ pub fn choose_explain(
 ) -> std::result::Result<ModelChoice, LlmError> {
     let mut notes = Vec::new();
     let mut ruled = None;
-    if explicit_id.is_none() {
-        if let Some((lang, id)) =
+    if explicit_id.is_none()
+        && let Some((lang, id)) =
             word_lang.and_then(|l| settings.model.by_language.get(&l).map(|id| (l, id)))
-        {
-            match usable(db, paths, id)? {
-                Ok(m) if m.meta.kind.is_general() => ruled = Some((m, ChoiceReason::Lang(lang))),
-                Ok(_) => {}
-                Err(st) => notes.push(format!("model for {lang} '{id}' is {st}")),
-            }
+    {
+        match usable(db, paths, id)? {
+            Ok(m) if m.meta.kind.is_general() => ruled = Some((m, ChoiceReason::Lang(lang))),
+            Ok(_) => {}
+            Err(st) => notes.push(format!("model for {lang} '{id}' is {st}")),
         }
     }
     let (m, reason) = match (explicit_id, ruled) {
