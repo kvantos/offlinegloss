@@ -16,22 +16,20 @@ use offlinegloss_core::api::{
     API_VERSION, ApiError, ErrorBody, ErrorCode, ExplainApiRequest, Health, LookupParams,
     MAX_BODY_BYTES, ServerInfo, SuggestParams, SuggestResult, TranslateApiRequest, core_api_error,
 };
-use offlinegloss_core::dict::{LookupQuery, LookupResult, lookup, registry};
+use offlinegloss_core::dict::LookupResult;
 use offlinegloss_core::llm::{explain, translate};
 use offlinegloss_core::paths::Paths;
-use offlinegloss_core::userdata::db::UserDb;
+use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
+use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
 use serde::de::DeserializeOwned;
 
 use crate::log::{LogEntry, LoggedByBody, RequestLog, RequestStart, operation};
+use crate::ops;
 use crate::sse;
 use crate::token::constant_time_eq;
 use crate::worker::{JobOutput, JobRequest, Worker};
 
-/// Longest `q` of lookup and suggest, in characters.
-pub const MAX_QUERY_CHARS: usize = 200;
-/// Default and largest `limit` of lookup and suggest.
-pub const DEFAULT_LIMIT: u32 = 10;
-pub const MAX_LIMIT: u32 = 50;
+pub use crate::ops::{DEFAULT_LIMIT, MAX_LIMIT, MAX_QUERY_CHARS};
 
 /// How requests prove they may use the server.
 #[derive(Clone)]
@@ -60,6 +58,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/dict/suggest", get(suggest_handler))
         .route("/v1/translate", post(translate_handler))
         .route("/v1/explain", post(explain_handler))
+        .route_service("/mcp", mcp_service(&state))
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
@@ -107,6 +106,22 @@ fn fail(code: ErrorCode, message: impl Into<String>) -> Failure {
 
 fn invalid(message: impl Into<String>) -> Failure {
     fail(ErrorCode::InvalidInput, message)
+}
+
+/// The MCP tools over streamable HTTP (research R8). It sits behind [`protect`] like every
+/// other path: the token, and 403 for any `Origin`. Its own `Host` check is off because
+/// `protect` applies the server's rules (R6); its `Origin` check stays on as a second guard.
+fn mcp_service(state: &AppState) -> StreamableHttpService<crate::mcp::Tools, LocalSessionManager> {
+    let (worker, paths) = (state.worker.clone(), state.paths.clone());
+    StreamableHttpService::new(
+        move || Ok(crate::mcp::Tools::new(worker.clone(), paths.clone())),
+        Arc::new(LocalSessionManager::default()),
+        StreamableHttpServerConfig::default()
+            .disable_allowed_hosts()
+            .enforce_origin_validation()
+            .with_max_request_body_bytes(MAX_BODY_BYTES)
+            .with_cancellation_token(state.worker.stopping()),
+    )
 }
 
 async fn not_found() -> Failure {
@@ -218,79 +233,31 @@ async fn health() -> axum::Json<Health> {
 }
 
 async fn info(State(st): State<AppState>) -> Result<axum::Json<ServerInfo>, Failure> {
-    let backend = st.worker.info().await?;
-    Ok(axum::Json(ServerInfo {
-        server_version: env!("CARGO_PKG_VERSION").into(),
-        api_version: API_VERSION,
-        backend,
-    }))
+    Ok(axum::Json(ops::info(&st.worker).await?))
 }
 
-/// Checks `q` and `limit` of lookup and suggest.
+/// Reads the query of lookup and suggest; the values are checked in [`ops`].
 fn dict_params(p: Result<Query<LookupParams>, QueryRejection>) -> Result<LookupParams, Failure> {
     let Query(p) = p.map_err(|e| invalid(format!("bad query parameters: {}", e.body_text())))?;
-    let n = p.q.trim().chars().count();
-    if n == 0 {
-        return Err(invalid("q must not be empty"));
-    }
-    if p.q.chars().count() > MAX_QUERY_CHARS {
-        return Err(invalid(format!(
-            "q is too long: the limit is {MAX_QUERY_CHARS} characters"
-        )));
-    }
-    if let Some(l) = p.limit
-        && !(1..=MAX_LIMIT).contains(&l)
-    {
-        return Err(invalid(format!("limit must be 1–{MAX_LIMIT}")));
-    }
     Ok(p)
-}
-
-/// Runs a dictionary query on a blocking thread with its own database connection; never
-/// waits for the generation worker (SC-004).
-async fn with_dicts<T: Send + 'static>(
-    paths: Paths,
-    f: impl FnOnce(&[registry::OpenDict]) -> offlinegloss_core::Result<T> + Send + 'static,
-) -> Result<T, Failure> {
-    let r = tokio::task::spawn_blocking(move || {
-        let db = UserDb::open(&paths.user_db())?;
-        let dicts = registry::open_enabled(&db, &paths, &[])?;
-        drop(db);
-        f(&dicts)
-    })
-    .await
-    .map_err(|_| fail(ErrorCode::Internal, "the dictionary query failed"))?;
-    r.map_err(|e| Failure(core_api_error(&e)))
 }
 
 async fn lookup_handler(
     State(st): State<AppState>,
     params: Result<Query<LookupParams>, QueryRejection>,
 ) -> Result<axum::Json<LookupResult>, Failure> {
-    let p = dict_params(params)?;
-    let query = LookupQuery {
-        text: p.q,
-        lang: p.lang,
-        limit: p.limit.unwrap_or(DEFAULT_LIMIT) as usize,
-        dicts: Vec::new(),
-    };
-    let r = with_dicts(st.paths, move |d| lookup::lookup(d, &query)).await?;
-    Ok(axum::Json(r))
+    Ok(axum::Json(
+        ops::lookup(st.paths, dict_params(params)?).await?,
+    ))
 }
 
 async fn suggest_handler(
     State(st): State<AppState>,
     params: Result<Query<SuggestParams>, QueryRejection>,
 ) -> Result<axum::Json<SuggestResult>, Failure> {
-    let p = dict_params(params)?;
-    let limit = p.limit.unwrap_or(DEFAULT_LIMIT) as usize;
-    let (prefix, lang) = (p.q, p.lang);
-    let q = prefix.clone();
-    let suggestions = with_dicts(st.paths, move |d| lookup::suggest(d, &q, lang, limit)).await?;
-    Ok(axum::Json(SuggestResult {
-        prefix,
-        suggestions,
-    }))
+    Ok(axum::Json(
+        ops::suggest(st.paths, dict_params(params)?).await?,
+    ))
 }
 
 /// Reads a JSON body: `Content-Type: application/json` (research R6), at most

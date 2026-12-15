@@ -127,15 +127,15 @@ explain; token; streaming; busy; cancellation; tested `docs/api.md`.
 
 ### Tests (write first)
 
-- [ ] T041 [P] [US3] Stdio MCP tests in `crates/cli/tests/mcp.rs`: spawn `offlinegloss mcp`, JSON-RPC initialize, `tools/list` names/descriptions/schemas, `tools/call` for each tool equals the HTTP API result; bad arguments → `isError` result naming the argument; no model → `model_needed` result while `lookup` works; with `remote.url` set, translate runs on the server; two translate calls sent at once run one after the other (or the second gets a `busy` error result), never in parallel; cancellation stops generation (contracts/mcp-tools.md; research R3)
-- [ ] T042 [P] [US3] HTTP MCP tests in `crates/server/tests/mcp_http.rs`: `/mcp` requires the token; a request with an `Origin` header gets 403; same tools and results as stdio (FR-022, FR-011a)
+- [X] T041 [P] [US3] Stdio MCP tests in `crates/cli/tests/mcp.rs`: spawn `offlinegloss mcp`, JSON-RPC initialize, `tools/list` names/descriptions/schemas, `tools/call` for each tool equals the HTTP API result; bad arguments → `isError` result naming the argument; no model → `model_needed` result while `lookup` works; with `remote.url` set, translate runs on the server; two translate calls sent at once run one after the other (or the second gets a `busy` error result), never in parallel; cancellation stops generation (contracts/mcp-tools.md; research R3)
+- [X] T042 [P] [US3] HTTP MCP tests in `crates/server/tests/mcp_http.rs`: `/mcp` requires the token; a request with an `Origin` header gets 403; same tools and results as stdio (FR-022, FR-011a)
 
 ### Implementation
 
-- [ ] T043 [US3] MCP tools in `crates/server/src/mcp.rs` on the generation worker (T023, for a local backend) or a `RemoteBackend`, plus dictionary access: lookup, suggest, translate, explain, info; structured content + text rendering; error results; progress and cancellation (contracts/mcp-tools.md; research R8)
-- [ ] T044 [US3] Stdio transport and `offlinegloss mcp [--local] [--server] [--token]` in `crates/cli/src/cmd/mcp.rs` (logs to stderr only; exit 0 on EOF)
-- [ ] T045 [US3] Mount the streamable HTTP MCP service at `/mcp` behind the auth middleware in `crates/server/src/routes.rs`
-- [ ] T046 [US3] Manual check quickstart.md §4 with Claude Code and GitHub Copilot (stdio and HTTP); note results (SC-008)
+- [X] T043 [US3] MCP tools in `crates/server/src/mcp.rs` on the generation worker (T023, for a local backend) or a `RemoteBackend`, plus dictionary access: lookup, suggest, translate, explain, info; structured content + text rendering; error results; progress and cancellation (contracts/mcp-tools.md; research R8)
+- [X] T044 [US3] Stdio transport and `offlinegloss mcp [--local] [--server] [--token]` in `crates/cli/src/cmd/mcp.rs` (logs to stderr only; exit 0 on EOF)
+- [X] T045 [US3] Mount the streamable HTTP MCP service at `/mcp` behind the auth middleware in `crates/server/src/routes.rs`
+- [X] T046 [US3] Manual check quickstart.md §4 with Claude Code and GitHub Copilot (stdio and HTTP); note results (SC-008)
 
 ---
 

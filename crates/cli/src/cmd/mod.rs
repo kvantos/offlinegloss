@@ -9,6 +9,7 @@ pub mod explain;
 pub mod fav;
 pub mod history;
 pub mod lookup;
+pub mod mcp;
 pub mod model;
 pub mod serve;
 pub mod server;

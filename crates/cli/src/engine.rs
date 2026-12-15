@@ -22,7 +22,7 @@ use crate::cmd::Ctx;
 use crate::output::{CliError, CliResult};
 
 /// Options shared by `translate`, `explain` and `eval`.
-#[derive(Debug, Clone, Args)]
+#[derive(Debug, Clone, Default, Args)]
 pub struct EngineArgs {
     /// Use this installed model instead of the active one
     #[arg(long, value_name = "ID")]
@@ -97,6 +97,14 @@ impl Selected {
         self.local().and_then(|b| b.loaded_model())
     }
 
+    /// The backend, shared.
+    pub fn into_shared(self) -> std::sync::Arc<dyn Backend> {
+        match self {
+            Selected::Local(b) => std::sync::Arc::new(*b),
+            Selected::Remote(b) => std::sync::Arc::new(b),
+        }
+    }
+
     /// Whether `e` means the server could not be reached.
     pub fn unreachable(&self, e: &LlmError) -> bool {
         matches!(self, Selected::Remote(_)) && offlinegloss_remote::backend::is_unreachable(e)
@@ -108,8 +116,19 @@ impl Selected {
 /// configured server. Local-only flags are refused with a server; plain `http://` to
 /// another machine prints one warning.
 pub fn select(ctx: &Ctx, engine: &EngineArgs, remote: &RemoteArgs) -> CliResult<Selected> {
+    select_with(ctx, engine, remote, || backend(ctx, engine))
+}
+
+/// [`select`] with this machine's backend made by `local` (`offlinegloss mcp` has no
+/// terminal to ask memory questions on).
+pub fn select_with(
+    ctx: &Ctx,
+    engine: &EngineArgs,
+    remote: &RemoteArgs,
+    local: impl FnOnce() -> LocalBackend,
+) -> CliResult<Selected> {
     if remote.local {
-        return Ok(Selected::Local(Box::new(backend(ctx, engine))));
+        return Ok(Selected::Local(Box::new(local())));
     }
     let configured = ctx.settings.remote.url.as_deref().filter(|u| !u.is_empty());
     let Some(url) = remote.server.as_deref().or(configured) else {
@@ -118,7 +137,7 @@ pub fn select(ctx: &Ctx, engine: &EngineArgs, remote: &RemoteArgs) -> CliResult<
                 "--token needs a server: give --server <URL> or set remote.url".into(),
             ));
         }
-        return Ok(Selected::Local(Box::new(backend(ctx, engine))));
+        return Ok(Selected::Local(Box::new(local())));
     };
     let same = |a: &str, b: &str| a.trim_end_matches('/') == b.trim_end_matches('/');
     let token = remote.token.clone().or_else(|| {

@@ -130,6 +130,9 @@ fn print_banner(addrs: &[SocketAddr], info: &BackendInfo, auth: &Auth) {
         Auth::Token(_) => eprintln!("Token: run `offlinegloss server token` to show it"),
         Auth::None => eprintln!("Token: none (--no-auth; requests from this machine only)"),
     }
+    if let Some(a) = addrs.first() {
+        eprintln!("MCP: http://{a}/mcp");
+    }
 }
 
 /// `Engine: local · translation: … · explanations: … · zh: …`.

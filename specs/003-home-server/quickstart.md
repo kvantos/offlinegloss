@@ -133,6 +133,41 @@ GitHub Copilot (VS Code, `.vscode/mcp.json`):
 | "translate 'Я читаю книгу.' to Chinese with OfflineGloss" | same text as the CLI |
 | MCP over HTTP: register `http://<S-address>:7737/mcp` with header `Authorization: Bearer <TOKEN>` | the same tools work through S |
 
+**Outcome, protocol level (2026-12-15, same laptop and data dir as T030/T040, release build;
+a script acting as the host, no AI host yet):**
+- stdio, `offlinegloss mcp`: `initialize` answered `offlinegloss 0.1.0`, protocol
+  2025-11-25; `tools/list` gave the five tools. `lookup книгами` (form match) and `lookup
+  tushuguan` (图书馆, toneless pinyin) answered at once. `translate` with
+  `qwen3.5-2b-q4km` gave 我正在看书。 in 2.6 s including the load, the text ending `(qwen3.5-2b-q4km,
+  explicit)`; without `model`, the active Gemma got the `memory` error result. `explain
+  книгами` with context: dictionary entries, then a structured explanation (26 s). `info`
+  listed engine, models and dictionaries. Closing stdin: exit 0; stderr stayed empty.
+- Progress: the first run sent a notification for every load callback (hundreds, mostly the
+  same percentage). Fixed: load and text progress at most every 250 ms and never the same
+  message twice; a translate call with a load now sends about five.
+- HTTP, `serve` on 127.0.0.1:7739: the banner ends `MCP: http://127.0.0.1:7739/mcp`;
+  `initialize` gave an `Mcp-Session-Id`; `lookup` and `translate` (我正在看书。) worked; no
+  token → 401, `Origin` → 403; one log line per MCP request (`mcp 200 0ms`: the time to the
+  answer's start, not the tool's run).
+- SIGTERM with an MCP event stream open first took 5.2 s (the whole grace period). Fixed:
+  the worker's shutdown also ends MCP sessions; now 0.16 s, exit 0
+  (`crates/server/tests/mcp_http.rs` covers it).
+
+**Outcome, Claude Code as host** (2026-12-15, Claude Code CLI headless with Haiku, Qwen 3.5 2B
+active, release build):
+
+- stdio (`claude mcp add -s local offlinegloss -- offlinegloss mcp`): listed as connected;
+  lookup книгами, translate → 我正在看书。 (1.3 s), explain книгами in context. Claude sent
+  translate and explain at the same time; the worker queued the second, both answered.
+- HTTP (`claude mcp add --transport http … /mcp --header "Authorization: Bearer …"`):
+  connected; info, suggest tushu → 图书, 图书馆, …; translate → Я читаю книгу в библиотеке.
+  (1.7 s); explain 图书馆. Every request in the server log.
+- SC-008: `offlinegloss mcp --local` run under `unshare -rn` (no network, only a downed
+  loopback): lookup 学习 and читать and translate → Доброе утро all answered.
+- Seen: the host called lookup with `word` before loading the schema; rmcp's
+  ``missing field `q` `` error was enough for it to retry correctly.
+- Not checked: GitHub Copilot (VS Code cannot be driven from here); left to the maintainer.
+
 ## 5. Story 4: Ollama
 
 ```sh

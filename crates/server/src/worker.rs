@@ -104,6 +104,8 @@ struct Shared {
     shutting_down: AtomicBool,
     /// The cancel flag of the running job, for shutdown.
     running: std::sync::Mutex<Option<CancelFlag>>,
+    /// Cancelled by [`Worker::shutdown`]; ends open MCP sessions.
+    stopping: tokio_util::sync::CancellationToken,
 }
 
 /// See the module documentation. Cheap to clone.
@@ -145,6 +147,7 @@ impl Worker {
             config,
             shutting_down: AtomicBool::new(false),
             running: std::sync::Mutex::new(None),
+            stopping: tokio_util::sync::CancellationToken::new(),
         });
         let weak = Arc::downgrade(&shared);
         std::thread::Builder::new()
@@ -152,6 +155,12 @@ impl Worker {
             .spawn(move || run_worker(rx, weak))
             .expect("spawn the generation thread");
         Self { shared }
+    }
+
+    /// Cancelled when the worker shuts down: long-lived connections (MCP sessions) end
+    /// with it instead of holding the server open for its whole grace period.
+    pub fn stopping(&self) -> tokio_util::sync::CancellationToken {
+        self.shared.stopping.clone()
     }
 
     pub fn backend(&self) -> &Arc<dyn Backend> {
@@ -216,6 +225,7 @@ impl Worker {
         let s = &self.shared;
         s.shutting_down.store(true, Ordering::SeqCst);
         s.permit.close();
+        s.stopping.cancel();
         if let Some(c) = s.running.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
             c.cancel();
         }

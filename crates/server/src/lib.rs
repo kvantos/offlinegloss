@@ -5,6 +5,8 @@
 //! carries requests to them (research R1).
 
 pub mod log;
+pub mod mcp;
+pub mod ops;
 pub mod routes;
 pub mod sse;
 pub mod token;

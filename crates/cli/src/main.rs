@@ -78,8 +78,10 @@ enum Command {
     Model(cmd::model::ModelArgs),
     /// Offer dictionaries, translation and explanations to other programs (HTTP API)
     Serve(cmd::serve::ServeArgs),
-    /// The home server's access token
+    /// Check a home server, or show this machine's server token
     Server(cmd::server::ServerArgs),
+    /// Offer dictionaries, translation and explanations to AI hosts (MCP over stdio)
+    Mcp(cmd::mcp::McpArgs),
     #[cfg(feature = "dev-fixtures")]
     #[command(hide = true)]
     Dev(cmd::dev::DevArgs),
@@ -121,6 +123,7 @@ fn run(cli: &Cli, out: &mut Output) -> CliResult {
         Command::Model(a) => cmd::model::run(&ctx, a),
         Command::Serve(a) => cmd::serve::run(&ctx, a),
         Command::Server(a) => cmd::server::run(&ctx, a),
+        Command::Mcp(a) => cmd::mcp::run(&ctx, a),
         #[cfg(feature = "dev-fixtures")]
         Command::Dev(a) => cmd::dev::run(&ctx, a),
     }

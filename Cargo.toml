@@ -45,6 +45,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "io-util
 offlinegloss-server = { path = "crates/server" }
 axum = "0.8"
 getrandom = "0.4"
+tokio-util = { version = "0.7", default-features = false }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 # MCP SDK, pinned after spike S1 (research R8); no chrono, no TLS.
 rmcp = { version = "=3.14.0", default-features = false, features = ["base64", "macros", "server", "transport-io", "transport-streamable-http-server"] }
