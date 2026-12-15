@@ -160,7 +160,7 @@ pub fn select_with(
     let b =
         RemoteBackend::new(url, token.as_deref()).map_err(|e| CliError::Usage(e.to_string()))?;
     if b.unencrypted() {
-        eprintln!(
+        crate::errln!(
             "warning: the connection to {} is not encrypted; the token and your text can be \
              read on the network (see docs/server.md)",
             b.host_port()
@@ -186,7 +186,7 @@ pub fn backend(ctx: &Ctx, args: &EngineArgs) -> LocalBackend {
                 need,
                 available,
             } => {
-                eprintln!(
+                crate::errln!(
                     "warning: memory is tight: '{model}' needs about {}, {} available.",
                     fmt_bytes(need),
                     fmt_bytes(available)
@@ -202,7 +202,7 @@ pub fn backend(ctx: &Ctx, args: &EngineArgs) -> LocalBackend {
                 need,
                 available,
             } => {
-                eprintln!(
+                crate::errln!(
                     "warning: loading '{model}' although it needs about {} and only {} is \
                      available (--force-load).",
                     fmt_bytes(need),
@@ -249,7 +249,7 @@ pub fn reason_suffix(model_reason: &str) -> String {
 /// Fallback notes of a choice, on stderr.
 pub fn print_notes(notes: &[String]) {
     for n in notes {
-        eprintln!("note: {n}");
+        crate::errln!("note: {n}");
     }
 }
 
@@ -331,7 +331,7 @@ impl LoadProgress {
             return Self { bar: None };
         }
         if !std::io::stderr().is_terminal() {
-            eprintln!("Loading {id}…");
+            crate::errln!("Loading {id}…");
             return Self { bar: None };
         }
         let b = ProgressBar::new(100);
@@ -388,7 +388,7 @@ impl Interrupt {
                         if handler.busy.load(Ordering::SeqCst) && !handler.cancel.is_cancelled() {
                             handler.cancel.cancel();
                         } else {
-                            eprintln!();
+                            crate::errln!();
                             std::process::exit(i32::from(crate::output::exit::CANCELLED));
                         }
                     }

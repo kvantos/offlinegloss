@@ -49,7 +49,7 @@ pub fn with_server(result: &impl serde::Serialize, server: Option<&str>) -> serd
 
 /// Asks a yes/no question on stderr; `false` unless the answer is yes.
 pub fn confirm(question: &str) -> bool {
-    eprint!("{question} [y/N] ");
+    crate::err!("{question} [y/N] ");
     let _ = std::io::stderr().flush();
     let mut answer = String::new();
     let _ = std::io::stdin().lock().read_line(&mut answer);

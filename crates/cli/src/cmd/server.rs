@@ -168,7 +168,7 @@ fn run_token(ctx: &Ctx, args: &TokenArgs) -> CliResult {
         crate::outln!("{t}");
     }
     if args.new {
-        eprintln!("Restart running servers to use the new token.");
+        crate::errln!("Restart running servers to use the new token.");
     }
     Ok(exit::OK)
 }

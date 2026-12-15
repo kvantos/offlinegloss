@@ -134,7 +134,7 @@ fn run_one(
     let mut header: Option<String> = None;
     let show_header = |header: &mut Option<String>| {
         if let Some(h) = header.take() {
-            eprintln!("{h}");
+            crate::errln!("{h}");
         }
     };
     let api_req = TranslateApiRequest {
@@ -154,7 +154,7 @@ fn run_one(
                     if load {
                         if current.is_some() {
                             // One model at a time: the previous one is freed first (FR-019).
-                            eprintln!("loading {} ({})…", m.model, m.model_reason);
+                            crate::errln!("loading {} ({})…", m.model, m.model_reason);
                         }
                         engine::print_notes(&m.notes);
                     }
@@ -242,7 +242,7 @@ fn cancelled(ctx: &Ctx) -> CliResult {
     if ctx.out.json {
         return Err(CliError::Core(offlinegloss_core::CoreError::Cancelled));
     }
-    eprintln!("[cancelled]");
+    crate::errln!("[cancelled]");
     Ok(exit::CANCELLED)
 }
 
@@ -264,7 +264,7 @@ fn interactive(ctx: &Ctx, args: &TranslateArgs) -> CliResult {
     let mut from = args.from;
     let tty = std::io::stdin().is_terminal();
     if tty {
-        eprintln!(
+        crate::errln!(
             "Interactive translation with {with}. One text per line; :to <lang>, \
              :from <lang>|auto, :unload, :quit."
         );
@@ -285,7 +285,7 @@ fn interactive(ctx: &Ctx, args: &TranslateArgs) -> CliResult {
     let mut prompt = true;
     loop {
         if tty && prompt {
-            eprint!("> ");
+            crate::err!("> ");
             let _ = std::io::stderr().flush();
         }
         prompt = true;
@@ -294,13 +294,13 @@ fn interactive(ctx: &Ctx, args: &TranslateArgs) -> CliResult {
                 Ok(l) => Some(l),
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
                     local.unload();
-                    eprintln!(
+                    crate::errln!(
                         "{}Model unloaded after {} s without a request.",
                         if tty { "\n" } else { "" },
                         limit.as_secs()
                     );
                     if tty {
-                        eprint!("> ");
+                        crate::err!("> ");
                         let _ = std::io::stderr().flush();
                     }
                     prompt = false;
@@ -325,24 +325,26 @@ fn interactive(ctx: &Ctx, args: &TranslateArgs) -> CliResult {
                 "unload" => match backend.local() {
                     Some(local) => {
                         if local.unload() {
-                            eprintln!("Model unloaded.");
+                            crate::errln!("Model unloaded.");
                         }
                     }
-                    None => eprintln!(
+                    None => crate::errln!(
                         ":unload works only with this machine's models; the server releases \
                          its model by itself when idle"
                     ),
                 },
                 "to" => match arg.parse::<Lang>() {
                     Ok(l) => to = Some(l),
-                    Err(e) => eprintln!("error: {e}"),
+                    Err(e) => crate::errln!("error: {e}"),
                 },
                 "from" if arg == "auto" => from = None,
                 "from" => match arg.parse::<Lang>() {
                     Ok(l) => from = Some(l),
-                    Err(e) => eprintln!("error: {e}"),
+                    Err(e) => crate::errln!("error: {e}"),
                 },
-                _ => eprintln!("error: unknown command :{name} (use :to, :from, :unload, :quit)"),
+                _ => {
+                    crate::errln!("error: unknown command :{name} (use :to, :from, :unload, :quit)")
+                }
             }
             continue;
         }
@@ -364,7 +366,7 @@ fn interactive(ctx: &Ctx, args: &TranslateArgs) -> CliResult {
             Ok(Outcome::Cancelled) => {
                 cancelled(ctx)?;
             }
-            Err(RunError::Load(e)) if e.code() == "cancelled" => eprintln!("[cancelled]"),
+            Err(RunError::Load(e)) if e.code() == "cancelled" => crate::errln!("[cancelled]"),
             Err(RunError::Load(e)) => return Err(e),
             Err(RunError::Request(e) | RunError::Generate(e)) => ctx.out.error(&e),
         }

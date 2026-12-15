@@ -25,7 +25,7 @@ pub fn run(ctx: &Ctx, args: &McpArgs) -> CliResult {
         offlinegloss_server::local_backend(ctx.paths.clone(), ctx.settings.clone(), catalog)
     })?;
     if let Some(server) = selected.server() {
-        eprintln!("offlinegloss mcp: translations and explanations run on {server}");
+        crate::errln!("offlinegloss mcp: translations and explanations run on {server}");
     }
     let worker = WorkerConfig {
         queue_wait: Duration::from_secs(ctx.settings.server.queue_wait_secs),

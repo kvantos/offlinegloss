@@ -134,9 +134,9 @@ impl Output {
                 "error": { "code": e.code(), "message": e.message() }
             }));
         } else if self.color {
-            eprintln!("{} {}", "error:".red().bold(), e.message());
+            crate::errln!("{} {}", "error:".red().bold(), e.message());
         } else {
-            eprintln!("error: {}", e.message());
+            crate::errln!("error: {}", e.message());
         }
     }
 
@@ -174,9 +174,31 @@ pub fn write_stdout(args: std::fmt::Arguments<'_>) {
         if e.kind() == std::io::ErrorKind::BrokenPipe {
             std::process::exit(0);
         }
-        eprintln!("error: cannot write to stdout: {e}");
+        write_stderr(format_args!("error: cannot write to stdout: {e}\n"));
         std::process::exit(1);
     }
+}
+
+/// Writes to stderr. When the reader has gone away (`offlinegloss … 2>&1 | head`), the
+/// message is lost but the command goes on and ends with its own exit code, instead of
+/// panicking like `eprintln!` does.
+pub fn write_stderr(args: std::fmt::Arguments<'_>) {
+    use std::io::Write;
+    let mut err = std::io::stderr().lock();
+    let _ = err.write_fmt(args).and_then(|()| err.flush());
+}
+
+/// `eprintln!` that tolerates a closed stderr; see [`write_stderr`].
+#[macro_export]
+macro_rules! errln {
+    () => { $crate::output::write_stderr(format_args!("\n")) };
+    ($($arg:tt)*) => { $crate::output::write_stderr(format_args!("{}\n", format_args!($($arg)*))) };
+}
+
+/// `eprint!` that tolerates a closed stderr; see [`write_stderr`].
+#[macro_export]
+macro_rules! err {
+    ($($arg:tt)*) => { $crate::output::write_stderr(format_args!($($arg)*)) };
 }
 
 /// `println!` that tolerates a closed stdout; see [`write_stdout`].

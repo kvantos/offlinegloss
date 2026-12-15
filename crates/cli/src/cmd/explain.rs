@@ -128,7 +128,7 @@ pub fn run(ctx: &Ctx, args: &ExplainArgs) -> CliResult {
             Ok(exit::OK)
         }
         Err(LlmError::Cancelled) if !json => {
-            eprintln!("[cancelled]");
+            crate::errln!("[cancelled]");
             Ok(exit::CANCELLED)
         }
         Err(e) if backend.unreachable(&e) => {

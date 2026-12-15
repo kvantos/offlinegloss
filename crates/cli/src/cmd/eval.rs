@@ -103,7 +103,7 @@ pub fn run(ctx: &Ctx, args: &EvalArgs) -> CliResult {
         std::fs::File::create(&jsonl_path).map_err(|e| io_err(&jsonl_path, e))?,
     );
     if !ctx.out.json {
-        eprintln!(
+        crate::errln!(
             "Evaluating {} on eval set v{} ({} items). Ctrl-C stops after the current item.",
             model.id,
             eval::EVAL_SET_VERSION,
@@ -126,7 +126,7 @@ pub fn run(ctx: &Ctx, args: &EvalArgs) -> CliResult {
                     (_, _, Some(false)) => " unstructured",
                     _ => "",
                 };
-                eprintln!(
+                crate::errln!(
                     "[{done}/{planned}] {} {:.1} s{mark}",
                     r.id,
                     r.total_ms as f64 / 1000.0
@@ -157,11 +157,11 @@ pub fn run(ctx: &Ctx, args: &EvalArgs) -> CliResult {
         }));
     } else {
         crate::out!("{}", eval::render_summary(&report));
-        eprintln!("Report: {}", md_path.display());
-        eprintln!("Items:  {}", jsonl_path.display());
-        eprintln!("Summary: {}", summary_path.display());
+        crate::errln!("Report: {}", md_path.display());
+        crate::errln!("Items:  {}", jsonl_path.display());
+        crate::errln!("Summary: {}", summary_path.display());
         if report.incomplete {
-            eprintln!(
+            crate::errln!(
                 "Stopped: the report covers {} of {} items.",
                 report.items.len(),
                 report.planned
@@ -227,7 +227,7 @@ fn compare(ctx: &Ctx, reports: &[PathBuf], out: Option<&Path>) -> CliResult {
         }));
     } else {
         crate::out!("{}", eval::render_comparison_table(&c));
-        eprintln!("Comparison: {}", path.display());
+        crate::errln!("Comparison: {}", path.display());
     }
     Ok(exit::OK)
 }

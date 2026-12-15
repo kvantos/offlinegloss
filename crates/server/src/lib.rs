@@ -198,12 +198,12 @@ pub fn local_backend(paths: Paths, settings: Settings, catalog: ModelCatalog) ->
                 available,
             } = n
             {
-                eprintln!(
+                log::stderr_line(format_args!(
                     "warning: memory is tight: '{model}' needs about {}, {} available; \
                      loading it anyway",
                     fmt_bytes(need),
                     fmt_bytes(available)
-                );
+                ));
             }
             true
         }),

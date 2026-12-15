@@ -82,7 +82,7 @@ pub fn record_ai(ctx: &Ctx, item: &NewAiItem<'_>) {
         .map_err(|e| e.message())
         .and_then(|db| ai_history::record(&db, item).map_err(|e| e.to_string()));
     if let Err(e) = result {
-        eprintln!("warning: could not record history: {e}");
+        crate::errln!("warning: could not record history: {e}");
     }
 }
 
@@ -232,7 +232,7 @@ pub fn run(ctx: &Ctx, args: &HistoryArgs) -> CliResult {
                     "Delete the whole history (lookups, translations and explanations)? \
                      Favorites are kept.",
                 ) {
-                    eprintln!("History not cleared.");
+                    crate::errln!("History not cleared.");
                     return Ok(exit::OK);
                 }
             }

@@ -126,14 +126,14 @@ pub fn run(ctx: &Ctx, args: &ServeArgs) -> CliResult {
             })?;
         print_banner(&server.local_addrs(), &info, &warnings, &auth);
         server.run(offlinegloss_server::stop_signal()).await;
-        eprintln!("Server stopped.");
+        crate::errln!("Server stopped.");
         Ok(exit::OK)
     })
 }
 
 /// The startup lines (contracts/cli.md `serve`), on stderr.
 fn print_banner(addrs: &[SocketAddr], info: &BackendInfo, warnings: &[String], auth: &Auth) {
-    eprintln!(
+    crate::errln!(
         "OfflineGloss server {}, API v{}",
         env!("CARGO_PKG_VERSION"),
         offlinegloss_core::api::API_VERSION
@@ -149,27 +149,29 @@ fn print_banner(addrs: &[SocketAddr], info: &BackendInfo, warnings: &[String], a
         } else {
             String::new()
         };
-        eprintln!("Listening on http://{a}{hint}");
+        crate::errln!("Listening on http://{a}{hint}");
     }
-    eprintln!("{}", engine_line(info));
+    crate::errln!("{}", engine_line(info));
     for w in warnings {
-        eprintln!("warning: {w}");
+        crate::errln!("warning: {w}");
     }
     if info.models.is_empty() {
-        eprintln!("note: no model installed; translate and explain will answer \"model_needed\"");
+        crate::errln!(
+            "note: no model installed; translate and explain will answer \"model_needed\""
+        );
     }
     let dicts: Vec<&str> = info.dictionaries.iter().map(|d| d.id.as_str()).collect();
     if dicts.is_empty() {
-        eprintln!("Dictionaries: none (see `offlinegloss dict --help`)");
+        crate::errln!("Dictionaries: none (see `offlinegloss dict --help`)");
     } else {
-        eprintln!("Dictionaries: {}", dicts.join(", "));
+        crate::errln!("Dictionaries: {}", dicts.join(", "));
     }
     match auth {
-        Auth::Token(_) => eprintln!("Token: run `offlinegloss server token` to show it"),
-        Auth::None => eprintln!("Token: none (--no-auth; requests from this machine only)"),
+        Auth::Token(_) => crate::errln!("Token: run `offlinegloss server token` to show it"),
+        Auth::None => crate::errln!("Token: none (--no-auth; requests from this machine only)"),
     }
     if let Some(a) = addrs.first() {
-        eprintln!("MCP: http://{a}/mcp");
+        crate::errln!("MCP: http://{a}/mcp");
     }
 }
 

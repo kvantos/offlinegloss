@@ -4,6 +4,14 @@
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+/// Writes one line to stderr. A closed stderr (`serve 2>&1 | head`) loses the line but
+/// never stops a request or the server, unlike `eprintln!`, which panics.
+pub fn stderr_line(args: std::fmt::Arguments<'_>) {
+    use std::io::Write;
+    let mut err = std::io::stderr().lock();
+    let _ = writeln!(err, "{args}").and_then(|()| err.flush());
+}
+
 /// Where log lines go.
 #[derive(Clone, Default)]
 pub enum RequestLog {
@@ -24,7 +32,7 @@ impl RequestLog {
             line.push_str(m);
         }
         match self {
-            RequestLog::Stderr => eprintln!("{line}"),
+            RequestLog::Stderr => stderr_line(format_args!("{line}")),
             RequestLog::Quiet => {}
             RequestLog::Capture(lines) => {
                 lines.lock().unwrap_or_else(|e| e.into_inner()).push(line)
