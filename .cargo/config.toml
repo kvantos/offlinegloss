@@ -1,0 +1,6 @@
+[env]
+# llama.cpp's bundled HTTP client (cpp-httplib) builds with TLS when CMake finds OpenSSL.
+# OfflineGloss never uses llama.cpp's networking, and a half-installed OpenSSL breaks the
+# build (macOS runner images: OpenSSL found, `openssl/err.h` missing). llama-cpp-sys-2
+# passes CMAKE_* variables on to CMake.
+CMAKE_DISABLE_FIND_PACKAGE_OpenSSL = "TRUE"
