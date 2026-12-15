@@ -1,0 +1,468 @@
+{
+ "note": "Synthetic texts written for the 008 spike (research.md S1); seed for eval_write_v1.json.",
+ "texts": [
+  {
+   "id": "r1",
+   "set": "dev",
+   "intent": "request",
+   "audience": "manager",
+   "missing": [
+    "by_when"
+   ],
+   "tone_fits": true,
+   "main_message_early": true,
+   "text": "Subject: Budget figures for the Q3 review\n\nHi Anna,\n\nCould you please send me the final Q3 budget figures for the marketing team? I need them to complete the slides for the review meeting. The version I have is from August and does not include the new agency contract.\n\nThank you for your help, it saves me a lot of checking.\n\nBest regards,\nTom"
+  },
+  {
+   "id": "r2",
+   "set": "dev",
+   "intent": "request",
+   "audience": "manager",
+   "missing": [],
+   "tone_fits": true,
+   "main_message_early": true,
+   "text": "Subject: Approval of the travel plan by 14 May\n\nHi Maria,\n\nCould you please approve the attached travel plan by Thursday, 14 May, 12:00 CET? The airline holds the group price until that afternoon. The plan covers four people and stays within the budget we agreed in March.\n\nThank you for your time, I know this is a busy week for you.\n\nBest regards,\nJonas"
+  },
+  {
+   "id": "r3",
+   "set": "dev",
+   "intent": "request",
+   "audience": "co_worker",
+   "missing": [
+    "what"
+   ],
+   "tone_fits": true,
+   "main_message_early": false,
+   "text": "Subject: Server logs\n\nHi Peter,\n\nThe log server was full again this morning. It is the third time this month. The old files from January are still there and nobody seems to know which of them we need for the audit. It would be good if this could be better before Friday, 20 March.\n\nThanks a lot,\nLena"
+  },
+  {
+   "id": "r4",
+   "set": "dev",
+   "intent": "request",
+   "audience": "manager",
+   "missing": [
+    "thanks"
+   ],
+   "tone_fits": false,
+   "main_message_early": true,
+   "text": "Subject: Figures\n\nMark,\n\nYou must send me the sales figures today by 15:00. I want all regions, not only the north. Last time you forgot half of them and I had to do your work. Do not let this happen again.\n\nIvan"
+  },
+  {
+   "id": "r5",
+   "set": "dev",
+   "intent": "request",
+   "audience": "co_worker",
+   "missing": [
+    "by_when",
+    "thanks"
+   ],
+   "tone_fits": true,
+   "main_message_early": false,
+   "text": "Subject: Test environment\n\nHi Sara,\n\nLast week we moved the test environment to the new machines. The move went well, and most teams already work there. Two old services still run on the previous machines because their settings were never documented. I looked at the first one yesterday and found three open questions. The second one seems simpler. Could you go through the settings of the second service and write down what it needs?\n\nBest,\nMilan"
+  },
+  {
+   "id": "r6",
+   "set": "dev",
+   "intent": "request",
+   "audience": "external",
+   "missing": [],
+   "tone_fits": true,
+   "main_message_early": true,
+   "text": "Subject: Request for a quote by 3 June\n\nDear Ms Novak,\n\nMy name is Paul Brandt and I manage purchasing at Holm Logistics. I would like to ask you for a quote for 200 office chairs, model A4, delivered to our Hamburg office. We need your answer by Wednesday, 3 June, because our order closes that week.\n\nThank you for your time. I look forward to your reply.\n\nKind regards,\nPaul Brandt"
+  },
+  {
+   "id": "n1",
+   "set": "dev",
+   "intent": "announcement",
+   "audience": "general",
+   "missing": [
+    "where"
+   ],
+   "tone_fits": true,
+   "main_message_early": true,
+   "text": "Subject: Join our spring clean-up day on 18 April\n\nHi everyone,\n\nJoin us for the spring clean-up day on Saturday, 18 April, from 10:00 to 13:00! We will clear the garden, paint the fence and have lunch together. Please bring gloves and old clothes.\n\nIf you have questions, write to Olga at olga@example.org.\n\nSee you there,\nThe office team"
+  },
+  {
+   "id": "n2",
+   "set": "dev",
+   "intent": "announcement",
+   "audience": "general",
+   "missing": [],
+   "tone_fits": true,
+   "main_message_early": true,
+   "text": "Subject: New ticket system starts on 2 March\n\nHi all,\n\nOn Monday, 2 March, we switch to the new ticket system. You will find it at tickets.example.org. Your open tickets are moved for you, so you do not have to do anything before that day.\n\nThe guide is on the first page of the new system. For questions, contact Daniel in room 214.\n\nBest regards,\nThe IT team"
+  },
+  {
+   "id": "n3",
+   "set": "dev",
+   "intent": "announcement",
+   "audience": "general",
+   "missing": [
+    "when",
+    "contact"
+   ],
+   "tone_fits": true,
+   "main_message_early": true,
+   "text": "Subject: The canteen moves to the second floor\n\nHi everyone,\n\nWe are happy to tell you that the canteen is moving to the second floor of building B. The new room is twice as large and has a terrace. The menu and the prices stay the same.\n\nWe hope you will enjoy it.\n\nThe facility team"
+  },
+  {
+   "id": "a1",
+   "set": "dev",
+   "intent": "apology",
+   "audience": "external",
+   "missing": [
+    "fix"
+   ],
+   "tone_fits": true,
+   "main_message_early": true,
+   "text": "Subject: Wrong invoice for order 4471\n\nDear Mr Lind,\n\nI am sorry that we sent you the wrong invoice for order 4471. The invoice showed the price of last year's contract, which is 300 euros too high. This should not have happened, and I understand that it caused extra work for your accounting team.\n\nKind regards,\nEva Horn"
+  },
+  {
+   "id": "a2",
+   "set": "dev",
+   "intent": "apology",
+   "audience": "external",
+   "missing": [],
+   "tone_fits": true,
+   "main_message_early": true,
+   "text": "Subject: Late delivery of order 2208\n\nDear Ms Berg,\n\nI am sorry that your order 2208 arrived four days late. A label was printed with the wrong postcode, so the parcel went to another city. We have refunded the delivery costs today, and every label is now checked by a second person before a parcel leaves our warehouse.\n\nKind regards,\nEva Horn"
+  },
+  {
+   "id": "a3",
+   "set": "dev",
+   "intent": "apology",
+   "audience": "manager",
+   "missing": [
+    "apology"
+   ],
+   "tone_fits": false,
+   "main_message_early": true,
+   "text": "Subject: Meeting yesterday\n\nHi Robert,\n\nI missed the meeting yesterday, but nobody reminded me and the invitation was confusing anyway. If your assistant had sent a proper invitation, I would have been there. I will add the next dates to my own calendar.\n\nRegards,\nKim"
+  },
+  {
+   "id": "o1",
+   "set": "dev",
+   "intent": "out_of_office",
+   "audience": "general",
+   "missing": [
+    "return_date"
+   ],
+   "tone_fits": true,
+   "main_message_early": true,
+   "text": "Subject: Out of Office\n\nHello,\n\nThank you for your message. I am on vacation and will be back soon. I cannot read my email during this time. For urgent matters, please contact Nina Roth at nina@example.org.\n\nBest regards,\nFelix"
+  },
+  {
+   "id": "o2",
+   "set": "dev",
+   "intent": "out_of_office",
+   "audience": "general",
+   "missing": [],
+   "tone_fits": true,
+   "main_message_early": true,
+   "text": "Subject: Out of Office until 24 August\n\nHello,\n\nThank you for your message. I am on parental leave and will be back on Monday, 24 August, at 9:00. In urgent cases, please contact Nina Roth at nina@example.org or call 555 0134.\n\nBest regards,\nFelix"
+  },
+  {
+   "id": "i1",
+   "set": "dev",
+   "intent": "introduction",
+   "audience": "external",
+   "missing": [
+    "next_step"
+   ],
+   "tone_fits": true,
+   "main_message_early": true,
+   "text": "Subject: Introducing Clara Weiss, your new contact\n\nDear Mr Olsen,\n\nMy name is Henrik Dahl and I lead the support team at Norda. I would like to introduce you to Clara Weiss, who takes over as your account manager. Clara has looked after hospital customers for six years, so she knows the rules you work with and can answer most of your questions directly.\n\nKind regards,\nHenrik Dahl"
+  },
+  {
+   "id": "i2",
+   "set": "dev",
+   "intent": "introduction",
+   "audience": "co_worker",
+   "missing": [],
+   "tone_fits": true,
+   "main_message_early": true,
+   "text": "Subject: Meet Ali, our new data engineer\n\nHi team,\n\nthis is Petra from HR. I would like to introduce Ali Demir, who joins us as a data engineer on Monday. Ali built reporting systems for two banks and will take over the weekly reports, so you will get your figures earlier. He sits next to the kitchen. Please come by on Monday at 10:00 for coffee and say hello.\n\nBest,\nPetra"
+  },
+  {
+   "id": "d1",
+   "set": "dev",
+   "intent": "report",
+   "audience": "manager",
+   "missing": [
+    "next_steps"
+   ],
+   "tone_fits": true,
+   "main_message_early": true,
+   "text": "Support tickets in October\n\nThis report explains why the number of support tickets rose in October.\n\nWe received 412 tickets, 35 % more than in September. 160 of them came in the two days after the update of 6 October. Most of these reported that the login page did not open in older browsers. The team answered 90 % of all tickets within one working day. The average answer time stayed at five hours."
+  },
+  {
+   "id": "d2",
+   "set": "dev",
+   "intent": "report",
+   "audience": "manager",
+   "missing": [
+    "evidence"
+   ],
+   "tone_fits": true,
+   "main_message_early": true,
+   "text": "Proposal: a second test server\n\nThis report asks you to approve a second test server. The current server is very slow and everybody is unhappy with it. Many tests fail for no good reason, and a lot of time is lost. A second server would make things much better for all teams.\n\nIf you approve, the IT team orders the server on 1 June and it is ready two weeks later."
+  },
+  {
+   "id": "L1",
+   "set": "held_out",
+   "intent": "request",
+   "audience": "manager",
+   "missing": [
+    "by_when"
+   ],
+   "tone_fits": true,
+   "main_message_early": false,
+   "text": "Subject: Second reviewer for the safety manual\n\nHi Anna,\n\nWe are close to finishing the new safety manual for the workshop. The first reviewer sent her comments last week, and I have worked through all of them. Most were small, but two chapters changed a lot. Chapter 3 now describes the new cutting machine, and chapter 5 has a different order because the old one confused the readers in our test group.\n\nBecause of these changes we need a second reviewer who knows the machines well. Could you please ask someone from your team to read chapters 3 and 5? Together they have 14 pages, so the review should take about two hours. The reviewer can write comments directly in the shared file. I will answer questions on the phone or come by if that is easier.\n\nThe printing house needs the final file soon, and the workshop cannot start the new machine without the manual. If nobody on your team has time, please tell me, and I will ask the supplier instead. That would cost more, but it would keep the project moving.\n\nThank you for your support. Your team's comments on the last manual were very helpful.\n\nBest regards,\nTom"
+  },
+  {
+   "id": "h1",
+   "set": "held_out",
+   "intent": "request",
+   "audience": "co_worker",
+   "missing": [
+    "by_when"
+   ],
+   "tone_fits": true,
+   "main_message_early": true,
+   "text": "Subject: Photos from the trade fair\n\nHi Mia,\n\nCan you upload the photos from the trade fair to the shared folder? I want to use three of them in the newsletter.\n\nThanks a lot, they looked great!\nBen"
+  },
+  {
+   "id": "h2",
+   "set": "held_out",
+   "intent": "request",
+   "audience": "external",
+   "missing": [
+    "thanks",
+    "by_when"
+   ],
+   "tone_fits": false,
+   "main_message_early": true,
+   "text": "Subject: Payment\n\nDear Mr Falk,\n\nYou still have not paid invoice 3381. This is unacceptable and we are tired of your excuses. Pay the full amount of 1,200 euros.\n\nI. Petrov"
+  },
+  {
+   "id": "h3",
+   "set": "held_out",
+   "intent": "request",
+   "audience": "manager",
+   "missing": [],
+   "tone_fits": true,
+   "main_message_early": true,
+   "text": "Subject: Vacation request, 3 to 14 August\n\nHi Claudia,\n\nI would like to take vacation from 3 to 14 August. Could you please confirm by Friday, 29 May, so that I can book the flights? Jan has agreed to cover my tasks.\n\nMany thanks,\nOle"
+  },
+  {
+   "id": "h4",
+   "set": "held_out",
+   "intent": "announcement",
+   "audience": "general",
+   "missing": [
+    "contact"
+   ],
+   "tone_fits": true,
+   "main_message_early": true,
+   "text": "Subject: Fire drill on Tuesday, 9 June\n\nDear colleagues,\n\nWe will hold a fire drill on Tuesday, 9 June, at 11:00. When you hear the alarm, please leave the building and walk to the parking lot behind building C. The drill takes about 20 minutes.\n\nBest regards,\nSafety office"
+  },
+  {
+   "id": "h5",
+   "set": "held_out",
+   "intent": "announcement",
+   "audience": "general",
+   "missing": [
+    "when",
+    "where"
+   ],
+   "tone_fits": true,
+   "main_message_early": true,
+   "text": "Subject: A new course on clear writing\n\nHi all,\n\nGood news: we are planning a course on clear writing for everybody who writes to customers. It covers emails, offers and reports. Places are limited to 12 people.\n\nWrite to Jana at jana@example.org if you want to join.\n\nBest,\nThe training team"
+  },
+  {
+   "id": "h6",
+   "set": "held_out",
+   "intent": "apology",
+   "audience": "external",
+   "missing": [
+    "fix"
+   ],
+   "tone_fits": true,
+   "main_message_early": true,
+   "text": "Subject: Our late answer\n\nDear Ms Kovac,\n\nI am sorry that you waited two weeks for our answer. Your message went to a mailbox that nobody reads during the holidays.\n\nKind regards,\nSven Maler"
+  },
+  {
+   "id": "h7",
+   "set": "held_out",
+   "intent": "apology",
+   "audience": "co_worker",
+   "missing": [],
+   "tone_fits": true,
+   "main_message_early": true,
+   "text": "Subject: Sorry about the double booking\n\nHi Aron,\n\nsorry about the double booking this morning, I had not checked the room calendar. I have moved my meeting to room 4, so room 2 is yours from now on.\n\nBest,\nLiv"
+  },
+  {
+   "id": "h8",
+   "set": "held_out",
+   "intent": "out_of_office",
+   "audience": "general",
+   "missing": [
+    "contact"
+   ],
+   "tone_fits": true,
+   "main_message_early": true,
+   "text": "Subject: Out of Office until 7 January\n\nHello,\n\nthank you for your email. I am on holiday until Thursday, 7 January. I will answer your message when I return.\n\nBest regards,\nUte"
+  },
+  {
+   "id": "h9",
+   "set": "held_out",
+   "intent": "introduction",
+   "audience": "external",
+   "missing": [
+    "who_writes"
+   ],
+   "tone_fits": true,
+   "main_message_early": true,
+   "text": "Subject: Introducing Pavel Simek\n\nDear Ms Arnold,\n\nI would like to introduce you to Pavel Simek, our new service engineer. Pavel will visit your site twice a year and knows your type of machine well. He will call you next week to agree on a first date.\n\nKind regards"
+  },
+  {
+   "id": "h10",
+   "set": "held_out",
+   "intent": "report",
+   "audience": "manager",
+   "missing": [
+    "evidence",
+    "next_steps"
+   ],
+   "tone_fits": true,
+   "main_message_early": true,
+   "text": "Remote work in our team\n\nThis note informs you how remote work goes in our team. Everybody likes it a lot. People are more productive than before and the mood is much better. Meetings are sometimes a bit harder, but the team has found good ways to deal with this."
+  },
+  {
+   "id": "h11",
+   "set": "held_out",
+   "intent": "report",
+   "audience": "manager",
+   "missing": [],
+   "tone_fits": true,
+   "main_message_early": true,
+   "text": "Printer costs in 2025\n\nThis report recommends replacing our two oldest printers. Repairs cost 2,300 euros in 2025, more than a new printer costs. Each printer stood still for 19 days. I propose to order two new printers in March. Please decide by 15 February."
+  }
+ ],
+ "grammar": [
+  {
+   "sentence": "She have sent the report yesterday.",
+   "error": true
+  },
+  {
+   "sentence": "I need new laptop for the training.",
+   "error": true
+  },
+  {
+   "sentence": "The results was better than last year.",
+   "error": true
+  },
+  {
+   "sentence": "We discussed about the plan in the meeting.",
+   "error": true
+  },
+  {
+   "sentence": "He go to the office every Monday.",
+   "error": true
+  },
+  {
+   "sentence": "Please find the attached file that contain the figures.",
+   "error": true
+  },
+  {
+   "sentence": "I am working here since 2019.",
+   "error": true
+  },
+  {
+   "sentence": "Yesterday we finish the migration.",
+   "error": true
+  },
+  {
+   "sentence": "There is many open questions.",
+   "error": true
+  },
+  {
+   "sentence": "We will send you an information about the price.",
+   "error": true
+  },
+  {
+   "sentence": "Could you please send me the final figures by Friday?",
+   "error": false
+  },
+  {
+   "sentence": "The team has finished the migration on time.",
+   "error": false
+  },
+  {
+   "sentence": "Each of the reports contains three tables.",
+   "error": false
+  },
+  {
+   "sentence": "If you approve, we will order the server on Monday.",
+   "error": false
+  },
+  {
+   "sentence": "The data from both systems was compared twice.",
+   "error": false
+  },
+  {
+   "sentence": "I have worked here since 2019.",
+   "error": false
+  },
+  {
+   "sentence": "None of the files were changed.",
+   "error": false
+  },
+  {
+   "sentence": "We discussed the plan in the meeting.",
+   "error": false
+  },
+  {
+   "sentence": "The manager, along with two engineers, is visiting the site.",
+   "error": false
+  },
+  {
+   "sentence": "Thank you for the information about the price.",
+   "error": false
+  }
+ ],
+ "wordings": [
+  {
+   "problem": "long sentence",
+   "sentence": "Because the supplier, who had already told us in March that the parts would be late, did not answer our last three messages, we decided to look for another company that can deliver before the end of the summer."
+  },
+  {
+   "problem": "passive voice",
+   "sentence": "The decision was made by the board to postpone the launch."
+  },
+  {
+   "problem": "demanding",
+   "sentence": "You must send me the figures today, I want all of them."
+  },
+  {
+   "problem": "vague",
+   "sentence": "Please send the document ASAP, it is relevant for some people."
+  },
+  {
+   "problem": "blame",
+   "sentence": "You forgot to attach the file again."
+  },
+  {
+   "problem": "missing deadline",
+   "sentence": "Could you please review the contract?"
+  },
+  {
+   "problem": "hard to read",
+   "sentence": "The implementation of the utilization of the new system for the purpose of the management of orders is in progress."
+  },
+  {
+   "problem": "late main point",
+   "sentence": "We had many meetings and talked to several teams, and in the end it turned out that we need two more weeks."
+  }
+ ]
+}

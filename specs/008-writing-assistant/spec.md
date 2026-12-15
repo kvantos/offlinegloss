@@ -207,7 +207,7 @@ the rule findings; run the recorded 003 client against the new server.
 - Words that only look like a match: "family" is not an adverb, "is interested" is not a passive.
 - Names and technical terms unknown to the dictionary: the same unknown word is reported once, and
   the user can dismiss it for good.
-- No English dictionary is installed: spelling is skipped with a note; all other rules run.
+- No English–English dictionary is installed: spelling is skipped with a note; all other rules run.
 - The text is longer than the model part allows: the rules check all of it; the model part is
   declined with the limit named, never silently cut.
 - The model quotes words that are not in the text, or its answer cannot be read: that finding is
@@ -250,8 +250,8 @@ the rule findings; run the recorded 003 client against the new server.
   longer than 50 characters and not empty of content, greeting, closing, body length, and `!`.
 - **FR-010**: Harsh wording and `!` MUST be reported only for emails; documents may use "must" and
   "should" as terms.
-- **FR-011**: Spelling MUST use the installed English dictionaries and be skipped with a note when
-  there is none.
+- **FR-011**: Spelling MUST use an installed English–English dictionary and be skipped with a note
+  when there is none (bilingual dictionaries lack too many word forms, research R3).
 - **FR-012**: When findings of the same kind overlap, only the stronger one MUST be shown; a problem
   that repeats (an unknown word, mixed date formats) MUST be one finding with its places.
 

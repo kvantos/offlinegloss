@@ -1,0 +1,189 @@
+# Research: Writing Assistant
+
+Decisions for [plan.md](plan.md). Each: decision, rationale, alternatives.
+
+## S1. Spike: can laptop-size models do the model part?
+
+**Setup (2026-12-15)**: 16 GB laptop, no GPU, 4 threads, the project's own `offlinegloss-llama`
+engine, temperature 0. 30 synthetic texts with planted problems ([spike-cases.json](spike-cases.json)):
+18 to develop the prompts, 12 **held out**, written after the prompts and run with the checks of R4
+already fixed. 20 sentences for grammar, 8 for wordings.
+
+| | Gemma 4 E2B | Qwen3.5 4B | Qwen3.5 2B |
+|---|---|---|---|
+| Missing parts found, dev (checked) | 12/14 | 14/14 | 14/14 |
+| **Missing parts found, held out** | **11/12** | 9/12 | 10/12 |
+| False missing parts, dev / held out | 0 / 0 | 1 / 2 | 10 / 2 |
+| Complete texts with a false missing part, dev / held out | 0/6 / 0/3 | 1/6 / 0/3 | 4/6 / 1/3 |
+| Tone right, dev, model's label alone | 4/18 | 18/18 | 14/18 |
+| Tone right with the check of R4, dev / held out | 17/18 / 10/12 | 18/18 / 12/12 | 14/18 / 9/12 |
+| Intent proposed right, dev / held out | 16/18 / 11/12 | 16/18 / 11/12 | 7/18 / 4/12 |
+| Grammar: errors found / false, of 10 + 10 | 10 / 1 | 9 / 0 | 7 / 0 |
+| Model part for a 202-word email | 65 s | 92 s | 49 s |
+
+All answers were readable as structured output (SC-005).
+
+**Findings**
+1. *Asking what is missing does not work; asking for a quote does.* On the same 18 texts, Qwen3.5 2B
+   found 7/14 missing parts when asked to list them, and 12/14 (before checks) when asked to copy the
+   words for every part. A quote can also be checked against the text.
+2. Every prompt needs a worked example; without one, small models fill the fields with junk.
+3. Tone must be its own request. Combined with the parts, the model repeated the example's tone.
+4. Gemma 4 E2B calls almost everything "demanding" but quotes no offending words. Counting a
+   mismatch only with a valid quote fixes this.
+5. The 202-word email took 65 s with Gemma: intent 7, parts 17, tone 13, grammar 28. With `--intent`
+   given it is 58 s. **SC-004 (60 s) is met only just, and not when the intent is proposed** (R5).
+
+**Go/no-go**: go. Gemma 4 E2B, already the recommended model for this laptop, meets SC-003 on the
+held-out texts. Qwen3.5 2B works but is weak at proposing intents: with it, `--intent` matters.
+
+**Limits**: the samples are small (12 held-out texts, only 3 of them complete) and all written by one
+author in clean English. The 40-text set (FR-037) has to confirm the numbers. The report check for
+overlapping sections, the `email` and `reply` intents, and `contractions` were not tested.
+
+## R1. Where the code lives
+
+**Decision**: a `write` module in core with the text model, rules, prompts, checks and evaluation.
+No new crate and no new dependency. Language data (word lists, patterns, reasons, intents) sits in
+`write/en/`, behind one `LanguageRules` struct.
+
+**Rationale**: constitution II and VI; the GUI (004) reuses it. A struct with data is enough for
+ru/zh later (FR-006); no plugin interface.
+
+**Alternatives considered**: a separate crate (nothing to isolate); LanguageTool (Java), Harper or
+Vale (a large dependency with its own rule model; our reasons and profiles would sit on top of it).
+
+## R2. Text model and rules
+
+**Decision**: a hand-written splitter: blocks by blank lines, list markers, headings, `>` quotes and
+code fences; then sentences at `.?!` with exceptions (abbreviations, initials, decimals, URLs). Words
+are letter runs with inner apostrophes and hyphens. Syllables for Flesch–Kincaid by vowel groups with
+the usual silent-e corrections. Rules are functions over this model that return findings; lists are
+JSON files compiled in. No regex dependency: patterns are matched on words.
+
+Passive: form of *be*, up to two adverbs, then a participle (`-ed` or a list of irregular ones), minus
+a list of states ("is interested"). In the 18 dev texts it found the 5 passives with no false one.
+
+**Rationale**: deterministic, fast, fixture-testable. `unicode-segmentation` would not handle the
+exceptions that matter (abbreviations, line-based text).
+
+## R3. Spelling
+
+**Decision**: use enabled dictionaries with English as both source and target (`wikt-en-en`). A word
+is reported when
+- a built-in list of common misspellings has it (about 150, with the correction), or
+- every sense of its lowercase headwords is marked as a misspelling (the correction is taken from
+  the gloss), and it is not a regular form of another word, or
+- it is unknown: not found at all, written in lowercase, not in the user's own words.
+
+Capitalized unknown words are taken as names and not reported. `'s` is removed before the lookup.
+
+**Rationale**: "is it in the dictionary?" fails, because Wiktionary lists `recieve`, `teh` and
+`thier` as headwords. The rule caught 13 of 20 common misspellings; the rest (`seperate`, `untill`,
+`alot`, `writting`…) have other rare senses, hence the built-in list. In 513 words of correct text it
+flagged only two names and a possessive, all covered by the last paragraph. Flagging a word with
+*any* misspelling sense finds more (18 of 20) but also flags `to`, `there` and `team`. The bilingual
+`wikt-ru-en` lacks forms such as `is`, `was` and `reports` and cannot be used.
+
+**Alternatives considered**: Hunspell dictionaries (one more data format and download); no spelling.
+
+## R4. Model requests and checks
+
+**Decision**: up to four kinds of request, each with a grammar (and the same JSON Schema for Ollama)
+and worked examples, at temperature 0:
+
+| Request | Design | Checks in core |
+|---|---|---|
+| intent | one name from the list | — |
+| parts | for each part the exact words, or `""`; plus the main message | quote must be in the text; else missing |
+| tone | offending words first, then tone and reason; one fitting and one bad example | a mismatch counts only with a quote that is in the text |
+| grammar | five numbered sentences per request; corrected sentence | dropped when unchanged, when only punctuation differs, or when more than a third of the words change |
+
+Further checks per part: `by_when`, `when` and `return_date` need a digit, weekday or word such as
+"tomorrow"; `evidence` needs a digit; `what` of a request needs an asking form in the quoted
+*sentence*; `contact` does not count when it is only the signature (added after the
+held-out run, where both better models made this mistake; not in the figures of S1).
+
+The reason and key language for a missing part come from core, not from the model: they are the same
+every time, reviewed, and cost no generation time. A main message that cannot be found in the text
+gives no statement about its place. One unreadable answer is retried once; then that request is
+listed in `skipped`, the others still count.
+
+Text goes between markers, and the system message says it is data. The model can only fill fields
+with quotes from the text, so instructions hidden in a text cannot produce other output.
+
+**Rationale**: S1. This replaces the single analysis prompt with an open `missing_parts` list that
+the design inputs (§6) suggested.
+
+**Open**: the report check for overlapping sections needs an understanding no test has shown yet. It
+is built last, and left out of the release if it gives a false finding on more than 20 % of the
+report texts; the spec is then amended.
+
+## R5. Speed
+
+**Decision**: show results as they arrive (rules at once, parts after about 20 s, then tone, then
+grammar), and reuse the common beginning of consecutive prompts: the text comes directly after a
+shared system message, the task after it, so the engine keeps the evaluated tokens for the next
+request. The order changes the prompts of S1, so it is accepted only if the evaluation stays as good.
+
+**Rationale**: about a third of the time goes into reading the same text again (5–6 s of each 10–15 s
+request with Gemma). If reuse does not bring SC-004 under 60 s, the intent request is merged into the
+rules (subject prefixes such as "Out of Office", asking forms) and the result is reported to the
+maintainer before the target is changed.
+
+**Alternatives considered**: skipping grammar by default (an option loses the most reliable check);
+a smaller model (2B: more false findings).
+
+## R6. Dismissed findings without stored text
+
+**Decision**: a dismissal is stored as SHA-256 over a random per-installation key, the category, the
+sentence (lowercase, single spaces) and the marked words. The key comes from SQLite's
+`randomblob(32)`, so core needs no random-number dependency. Whole-text findings use an empty
+sentence and the first 200 characters of the text.
+
+**Rationale**: FR-028 and FR-031: survives edits elsewhere, cannot be read back, and equal sentences
+on two machines give different marks. Someone who has the database can still test a guess; this is
+documented. Editing the sentence brings the finding back, which is wanted.
+
+Dismissals apply in the CLI (later the GUI), not in the API or MCP: the server does not know whose
+text it is. The user's own words apply everywhere on that machine.
+
+## R7. Wordings
+
+**Decision**: one request per finding: problem, sentence, two worked examples; 1–3 strings. Dropped:
+equal to the original, not ending like a sentence, or containing a digit, month or weekday that is
+not in the sentence (placeholders in brackets are allowed). Suggestions of rules (a simpler word)
+need no model.
+
+**Rationale**: the first version without examples gave junk (`": "`) in 5 of 8 cases with Gemma; with
+examples and a grammar that demands a capital letter and an end mark, no answer was junk and none had
+an invented figure. Gemma and Qwen3.5 4B gave usable wordings for all 8; Qwen3.5 2B did not ("New
+system for order management is in progress"). These are the author's impressions; the maintainer's
+rating (SC-006) decides.
+
+## R8. Backend, server and MCP
+
+**Decision**: `Backend` gets `write_analyze` and `write_wordings`. Rules are a plain core function
+that never goes through a backend: the CLI runs them locally, the server in a blocking task without
+the generation permit (FR-035). One analysis is one job of the server's worker, also when it makes
+several requests; cancellation works between and inside them. `StreamEvent` gets `Findings`.
+
+**Rationale**: 003's pattern; additive (constitution IV). `Operation` already reads unknown names.
+
+## R9. Review in the terminal
+
+**Decision**: line-based questions with the standard library, on a working copy. Accepting a change
+re-runs the rules only on the changed block and shifts later places. Saving writes a temporary file
+next to the target and renames it, after comparing a hash of the file with the one read.
+
+**Rationale**: no terminal-UI dependency for a feature whose real home is the GUI (004).
+
+## R10. Evaluation
+
+**Decision**: `eval_write_v1.json`: at least 40 texts (the 30 of S1 plus new ones for `email`,
+`reply` and reports), the grammar sentences and 30 findings for wordings. Each text is marked `dev`
+or `held_out`, and the report shows the two separately. It also holds expected rule findings
+(SC-002), which a normal CI test checks without a model. `eval --only write` uses 007's report and
+compare code; the kind is stored in the summary.
+
+**Rationale**: FR-037, constitution V. Separating the sets keeps the numbers honest after tuning.
