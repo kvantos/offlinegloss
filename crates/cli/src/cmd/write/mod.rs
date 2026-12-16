@@ -384,7 +384,7 @@ fn check(ctx: &Ctx, args: &CheckArgs) -> CliResult {
             let line = format!(
                 "AI check: {} · {} s",
                 findings::count(a.findings.len(), "finding"),
-                run.ms.div_ceil(1000)
+                run.ms.div_ceil(1000).max(1)
             );
             crate::outln!("\n{}", ctx.out.bold(&line));
             Ok(exit::OK)
