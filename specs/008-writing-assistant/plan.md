@@ -65,6 +65,7 @@ specs/008-writing-assistant/
 ├── plan.md
 ├── research.md          # S1 (spike), R1–R10
 ├── spike-cases.json     # texts of the spike, seed of the evaluation set
+├── spike/               # prompts and model answers of the spike
 ├── data-model.md
 ├── quickstart.md
 ├── contracts/           # cli.md, http-api.md, mcp-tools.md
