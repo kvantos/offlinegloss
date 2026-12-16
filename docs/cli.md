@@ -213,10 +213,11 @@ for a bilingual reviewer. `--limit N` is a quick check with N items per directio
 stops after the current item and writes a report marked incomplete (exit 130). A
 translation-only model runs the translations only; its summary says words are not supported.
 
-`--only write` runs another set, for the writing check: 42 short texts with known problems and 20
-sentences with and without grammar mistakes. The summary shows the missing parts found, false ones,
-tone, intent, grammar and time, separately for the texts the prompts were tuned on (`dev`) and the
-others (`held out`). Writing runs can only be compared with writing runs.
+`--only write` runs another set, for the writing check: 42 short texts with known problems, 18
+reports with and without repeated sections, 20 sentences with and without grammar mistakes, and 30
+sentences that need another wording. The summary shows the missing parts found, false ones, tone,
+intent, grammar and time, separately for the texts the prompts were tuned on (`dev`) and the others
+(`held out`). The report has an empty `Rating` column for the wordings. Writing runs can only be compared with writing runs.
 
 `eval compare` puts two or more runs side by side, one column per model, and writes
 `<time>-compare.md`. A REPORT is a `.summary.json` file or a report (`.md`, `.jsonl` or the
@@ -271,6 +272,8 @@ results appear one after another:
 - **Main message**: which sentence it is, and whether it comes too late. Use `--indirect` when you
   put it late on purpose.
 - **Tone**: words that sound wrong for this reader.
+- **Repeated sections**: in a report with several headings, two sections that say the same. A
+  summary or conclusion may repeat the others.
 - **Grammar**: articles, agreement, tenses and prepositions, with the corrected sentence.
 
 | Option | Meaning |
@@ -282,8 +285,16 @@ results appear one after another:
 A 200-word email takes about a minute on a laptop without a graphics card. Ctrl-C stops the model;
 the findings already shown stay. At most 10,000 characters.
 
-The model only points at words that are in your text, and it can still be wrong or miss something:
-read its findings as questions, not as corrections. It does not rewrite the text.
+What to expect from the model:
+
+- It only points at words that are in your text; anything else it says is dropped. It does not
+  rewrite the text.
+- It can still be wrong or miss something, so read its findings as questions, not as corrections.
+  On our 42 short test texts, Gemma 4 E2B found 30 of 32 missing parts and reported a false one in 2
+  of 16 complete texts. Real texts are longer and less tidy, so expect worse. Qwen3.5 4B is about as
+  good, better at tone, and takes about 60 % longer.
+- It does not know the facts. It cannot tell whether a figure, a name or a date is right, and it does
+  not judge the order of your arguments or whether a paragraph convinces.
 
 ### Other wordings for one place
 
@@ -294,7 +305,8 @@ offlinegloss write wordings --file mail.txt --quote "in order to" --problem "too
 
 Prints up to three other wordings for the sentence around that place, one per line. `--finding` is
 the number that `write check` shows without `--ai`; `--quote` names any words of the text. Missing
-facts appear as `[day, time]`; wordings with a new date, figure or name are left out. For a vague
+facts appear as `[day, time]`, if `--problem` says what is missing in a full sentence ("The text does
+not say by when you need it."); wordings with a new date, figure or name are left out. For a vague
 word such as "soon", only wordings with such a gap are shown. The model can
 still change the meaning, so read them before you use one. The file is not changed.
 
@@ -465,7 +477,7 @@ offlinegloss config set <KEY> <VALUE>      # empty value resets catalog_url / da
 | `write.email.body_sentences`, `write.document.body_sentences` | sentences in the whole text, 0 = no limit (0–200) | `5`, `0` |
 | `write.email.grade`, `write.document.grade` | school grade a long sentence may need (1–20) | `8`, `10` |
 
-Names for `write.off`: `long_sentence`, `hard_to_read`, `simpler_word`, `filler`, `passive`, `harsh`, `vague`, `spelling`, `mechanics`, `consistency`, `parallelism`, `redundant`, `structure`, `missing_part`, `main_message`, `tone`, `grammar`. `filler` includes adverbs. The summary of `write check` names what is off.
+Names for `write.off`: `long_sentence`, `hard_to_read`, `simpler_word`, `filler`, `passive`, `harsh`, `vague`, `spelling`, `mechanics`, `consistency`, `parallelism`, `redundant`, `structure`, `missing_part`, `main_message`, `tone`, `grammar`, `report` (repeated sections). `filler` includes adverbs. The summary of `write check` names what is off.
 
 ```sh
 offlinegloss config set write.off passive,filler

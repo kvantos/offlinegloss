@@ -63,12 +63,16 @@ offlinegloss write check --file r1.txt --ai
 | no `--intent` | `request (proposed; …)` |
 | Ctrl-C during the AI check | stops at once, exit 130, rule findings stay |
 | no model installed | rule findings, then the message, exit 6 |
+| report with two sections that say the same | finding `report` that names both sections |
 | 202-word email `L1` | record the time; target 70 s (SC-004). 2026-12-16: 67 s, with `--intent` 60 s |
+
+**Results (2026-12-16, Gemma 4 E2B):** all rows as expected. `r1` took 41 s and 38 s without
+`--intent`, `r2` 35 s, the report 59 s, Ctrl-C 0.4 s.
 
 ## 4. Stories 3 and 4: wordings and review
 
 ```sh
-offlinegloss write wordings "Could you please review the contract?" --quote "Could you please review the contract?" --problem "no date"
+offlinegloss write wordings "Could you please review the contract?" --quote "Could you please review the contract?" --problem "The text does not say by when you need it."
 offlinegloss write review --file mail.txt --out mail-new.txt
 ```
 
@@ -76,6 +80,11 @@ The wording has a placeholder and no invented date. In the review, take one of e
 before saving: `mail.txt` is unchanged. Repeat and save. Check `mail-new.txt` again: the dismissed
 finding is hidden and counted; `--show-hidden` shows it. Search the data directory for a sentence of
 the mail: no match.
+
+**Results (2026-12-16):** as expected: `Please review the contract by [date].`; `mail.txt` unchanged in
+both reviews; no sentence of the mail in the data directory. With the short problem "no date", the model
+gave a wording without a placeholder, so the command above now has a full sentence. A dismissal counts
+at once, also when the changes are not saved.
 
 ## 5. Story 5: settings
 
@@ -85,11 +94,20 @@ offlinegloss config set write.off filler
 offlinegloss config set write.email.sentence_words ""
 ```
 
+**Results (2026-12-16):** a 24-word sentence is no longer long with the limit 25, the summary says
+`off: filler`, and the empty value brings back 20.
+
 ## 6. Story 6: server and MCP
 
 Run `offlinegloss serve`, then the curl examples of `docs/api.md`. Set `remote.url` and repeat
 section 3; stop the server and repeat: rule findings, then the message. In an MCP host, ask it to check
 a text with `check_text`.
+
+**Results (2026-12-16):** the same findings through the CLI client, the stream and `check_text`; after
+the server stopped, the rule findings, then the message, exit 6; no text in the server's log. The MCP
+tool was called by a script, not by an assistant. With a real
+Ollama 0.40 (`qwen3:1.7b`, `dolphin3:8b`) missing parts, grammar and wordings worked at once; repeated
+sections only after a fix (research R4). `qwen3:1.7b` still misses most of those.
 
 ## 7. Quality
 
@@ -101,3 +119,6 @@ offlinegloss eval compare <report> <report>
 
 Compare the held-out figures with SC-003 to SC-005 and [research.md](research.md) S1. The maintainer
 rates the wordings (SC-006).
+
+**Results (2026-12-16):** [research.md](research.md), "Final version, two models". The maintainer found
+a usable wording for 27 of 30 places (SC-006).

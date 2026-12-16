@@ -71,6 +71,34 @@ slower than the 65 s of the spike; the cause was not looked into.
   "demanding". Six of the 42 texts get a wrong grammar correction, some of them a changed tense.
   Held-out texts were not used for tuning.
 
+### Final version, two models (T067, 2026-12-16)
+
+Prompts v3 (the overlap request is new, the others are as in v2), same laptop, 4 threads. Prompts were
+tuned with Gemma on the dev texts only.
+
+| | Gemma 4 E2B | Qwen3.5 4B |
+|---|---|---|
+| Missing parts found, dev / held out | 14/16 / 16/16 | 16/16 / 14/16 |
+| Complete texts with a false part, dev / held out | 1/10 / 1/6 | 2/10 / 1/6 |
+| False missing parts in all texts, dev / held out | 1 / 1 | 2 / 4 |
+| Tone right, dev / held out | 22/23 / 15/19 | 23/23 / 19/19 |
+| Main message placed right, dev / held out | 19/20 / 14/17 | 20/22 / 16/17 |
+| Intent proposed right, dev / held out | 20/23 / 16/19 | 19/23 / 15/19 |
+| Grammar sentences: found / false, of 10 + 10 | 10 / 1 | 10 / 1 |
+| Wrong corrections in the texts, dev / held out | 4 / 4 | 3 / 3 |
+| Repeated sections: found / false, of 8 + 10 | 7 / 0 | 8 / 0 |
+| Places with a wording (quality not rated here) | 27/30 | 28/30 |
+| Usable answers | 230/230 | 230/230 |
+| Median per text, dev / held out | 38 s / 36 s | 61 s / 57 s |
+| 202-word email, intent proposed | 67 s | 89 s |
+
+- Both meet SC-003 (Gemma 94 % found, 13 % false; Qwen 94 %, 19 %) and SC-005. Only Gemma meets SC-004.
+- Gemma stays the recommended model for this laptop. Qwen judges tone better and is worth it for who
+  can wait. In 4 of 8 reports, Gemma put the main message in its own words instead of copying
+  it; core then drops it, and nothing is said about its place.
+- Two of Gemma's four tone mistakes on held-out texts are polite requests in reports ("Please approve
+  it by 1 December") called demanding.
+
 ## R1. Where the code lives
 
 **Decision**: a `write` module in core with the text model, rules, prompts, checks and evaluation.
@@ -127,6 +155,7 @@ and worked examples, at temperature 0:
 | intent | one name from the list | — |
 | parts | for each part the exact words, or `""`; plus the main message | quote must be in the text; else missing |
 | tone | offending words first, then tone and reason; one fitting and one bad example | a mismatch counts only with a quote that is in the text |
+| overlap | reports with two or more own sections: the two most similar sentences of different sections, then whether they say the same | both quotes must be in the text, in different sections; not a summary; not when both have figures and none is the same |
 | grammar | five numbered sentences per request; corrected sentence | dropped when unchanged, when only punctuation differs, or when more than a third of the words change |
 
 Further checks per part: `by_when`, `when` and `return_date` need a digit, weekday or word such as
@@ -145,9 +174,28 @@ with quotes from the text, so instructions hidden in a text cannot produce other
 **Rationale**: S1. This replaces the single analysis prompt with an open `missing_parts` list that
 the design inputs (§6) suggested.
 
-**Open**: the report check for overlapping sections needs an understanding no test has shown yet. It
-is built last, and left out of the release if it gives a false finding on more than 20 % of the
-report texts; the spec is then amended.
+**Overlapping sections** (T064, was open): kept. On 18 reports, 8 with two sections that repeat
+each other in other words and 10 without:
+
+| | dev (4 + 4): found / false | held out (4 + 6): found / false |
+|---|---|---|
+| Word overlap of two sentences, no model (tuned on dev) | 3 / 0 | 3 / 4 |
+| Gemma 4 E2B, "name a repetition, or nothing" | 3 / 4 | not run |
+| **Gemma 4 E2B, the most similar pair, then "same?"** | **4 / 0** | **3 / 0** |
+| Qwen3.5 4B, the same prompt | 4 / 0 | 4 / 0 |
+
+Asked for a repetition, the model names one in every report, as it did with tone. Asked for the most
+similar pair first, it judges well: no false finding, where up to 20 % were allowed. A word list
+cannot tell "north team, 820 calls" from "south team, 640 calls". These are short, clean reports by
+the author of the prompt; long ones were not tested. The rule against different figures was added after
+this test.
+
+**Order of the fields with Ollama** (found with a real one, 2026-12-16): Ollama makes the model fill the
+fields in the order of the schema's `properties`, and `serde_json` sorts them by name. The model then said
+"same" before it had copied the second sentence, and gave the tone reason before the words. The engine
+now sends the fields in the order of `required`. With `dolphin3:8b` this turned a wrong "no" into "yes".
+The explanations of 002 are sent in their intended order too. The local engine uses its own grammar and
+was never affected.
 
 ## R5. Speed
 

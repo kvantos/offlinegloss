@@ -72,3 +72,15 @@ fn evaluation_set_has_the_texts_the_spec_asks_for() {
         }
     }
 }
+
+/// The sections named in the set exist, and core compares them.
+#[test]
+fn overlap_cases_name_sections_of_their_text() {
+    use offlinegloss_core::write::analyze::Checked;
+    for c in eval_set().overlaps {
+        assert!(Checked::new(&c.text, false).has_sections(), "{}", c.id);
+        for h in c.overlap.iter().flatten() {
+            assert!(c.text.contains(&format!("\n## {h}\n")), "{}: {h}", c.id);
+        }
+    }
+}

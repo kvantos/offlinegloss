@@ -206,12 +206,12 @@ requests. `R1`–`R10` and `S1` are sections of research.md. "Design inputs" is
 
 ## Phase 9: Polish & Cross-Cutting
 
-- [ ] T064 Overlapping sections in reports, in `crates/core/src/write/prompt.rs` and `crates/core/src/write/analyze.rs`, measured on the report texts; if more than 20 % get a false finding, remove it and amend FR-017 in `specs/008-writing-assistant/spec.md` (R4 Open)
-- [ ] T065 [P] `docs/cli.md`, `docs/server.md`, `docs/architecture.md`, `README.md` and `docs/roadmap.md`: the new commands, what the model part can and cannot do, that a dismissal can be tested by guessing (R6)
-- [ ] T066 [P] A writing step that checks only the structure of the report in `.github/workflows/llm-smoke.yml` (constitution V)
-- [ ] T067 Evaluation of `gemma-4-e2b-q4km` and `qwen3.5-4b-q4km` with the final version; figures in `specs/008-writing-assistant/research.md`
-- [ ] T068 Run all of `specs/008-writing-assistant/quickstart.md`, including the four commands of §1 (fmt, clippy, tests, build without `local`), and note the results there
-- [ ] T069 Maintainer: rate the wordings of 30 findings (SC-006) and use the check on own emails for two weeks (SC-009); corrections become new tasks in `specs/008-writing-assistant/tasks.md` or changed defaults. Not needed before the merge
+- [X] T064 Overlapping sections in reports, in `crates/core/src/write/prompt.rs` and `crates/core/src/write/analyze.rs`, measured on the report texts; if more than 20 % get a false finding, remove it and amend FR-017 in `specs/008-writing-assistant/spec.md` (R4 Open)
+- [X] T065 [P] `docs/cli.md`, `docs/server.md`, `docs/architecture.md`, `README.md` and `docs/roadmap.md`: the new commands, what the model part can and cannot do, that a dismissal can be tested by guessing (R6)
+- [X] T066 [P] A writing step that checks only the structure of the report in `.github/workflows/llm-smoke.yml` (constitution V)
+- [X] T067 Evaluation of `gemma-4-e2b-q4km` and `qwen3.5-4b-q4km` with the final version; figures in `specs/008-writing-assistant/research.md`
+- [X] T068 Run all of `specs/008-writing-assistant/quickstart.md`, including the four commands of §1 (fmt, clippy, tests, build without `local`), and note the results there
+- [ ] T069 Maintainer: rate the wordings of 30 findings (SC-006) and use the check on own emails for two weeks (SC-009); corrections become new tasks in `specs/008-writing-assistant/tasks.md` or changed defaults. Not needed before the merge. Rated 2026-12-16: 27 of 30 (SC-006 met); the two weeks are open
 
 ---
 

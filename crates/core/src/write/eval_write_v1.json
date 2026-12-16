@@ -636,7 +636,6 @@
    "intent": "report",
    "audience": "manager",
    "missing": [],
-   "overlap": true,
    "tone_fits": true,
    "main_message_early": true,
    "rules": [],
@@ -650,7 +649,6 @@
    "missing": [
     "next_steps"
    ],
-   "overlap": true,
    "tone_fits": true,
    "main_message_early": true,
    "rules": [
@@ -675,7 +673,6 @@
    "intent": "report",
    "audience": "manager",
    "missing": [],
-   "overlap": false,
    "tone_fits": true,
    "main_message_early": true,
    "rules": [],
@@ -885,5 +882,25 @@
     {"set": "held_out", "audience": "general", "problem": "These words say more than they need to.", "sentence": "Due to the fact that the lift is out of order, we kindly ask you to make use of the stairs."},
     {"set": "held_out", "audience": "external", "problem": "This is stiffer than a customer or partner needs. Use shorter, everyday words.", "sentence": "We hereby wish to inform you that the aforementioned documents have been duly received."},
     {"set": "held_out", "audience": "manager", "problem": "This looks like the main message, but it comes late. Put it in the first two or three sentences.", "sentence": "I looked at three offers, compared the prices and talked to the users, and I suggest that we buy the second one."}
+  ],
+  "overlaps": [
+    {"id": "o1", "set": "dev", "overlap": ["Costs", "Budget"], "text": "# Moving to the new office\n\nThis report compares two dates for the move to the new office and asks you to choose one.\n\n## Costs\n\nMoving in June costs 14,000 euros. Moving in September costs 11,500 euros because the moving company is cheaper after the summer.\n\n## Budget\n\nThe move in June needs 14,000 euros from the budget. The move in September needs 11,500 euros.\n\n## Next steps\n\nPlease decide by 30 April. Facility management then books the company in the first week of May."},
+    {"id": "o2", "set": "dev", "overlap": ["Problems", "Risks"], "text": "# New booking system\n\nThis report describes the first month with the new booking system.\n\n## Problems\n\nSome users cannot log in from their phones. The support team gets about ten calls a day about this.\n\n## Usage\n\nIn the first month 340 people booked a room. Before, it was 210 in a normal month.\n\n## Risks\n\nPeople who use a phone often fail to log in, and support receives around ten calls about it every day."},
+    {"id": "o3", "set": "dev", "overlap": ["Summary of interviews", "What new employees say"], "text": "# First weeks of new employees\n\nThis report shows how new employees see their first weeks.\n\n## Summary of interviews\n\nNew employees like their teams. They miss a fixed contact person in the first week.\n\n## Numbers\n\nWe hired 18 people this year. 16 of them are still with us.\n\n## What new employees say\n\nThe teams are seen as friendly. In week one, nobody knows whom to ask.\n\n## Next steps\n\nFrom May, every new employee gets a contact person."},
+    {"id": "o4", "set": "dev", "overlap": ["Training", "Courses"], "text": "# Safety in the warehouse\n\nThis report explains why accidents fell in 2025.\n\n## Training\n\nAll 45 warehouse workers took a safety course in January.\n\n## Accidents\n\nThere were 3 accidents in 2025 and 11 in 2024.\n\n## Courses\n\nIn January every one of the 45 workers in the warehouse attended the safety course."},
+    {"id": "n1", "set": "dev", "overlap": null, "text": "# Coffee machines\n\nThis report asks you to approve new coffee machines.\n\n## Current situation\n\nWe have four machines. Two of them break down every month, and each repair costs 180 euros.\n\n## Costs\n\nA new machine costs 900 euros. With two new machines we save the repairs, about 4,300 euros a year.\n\n## Next steps\n\nPlease approve the order by 10 June. The machines arrive two weeks later."},
+    {"id": "n2", "set": "dev", "overlap": null, "text": "# Traffic on our website\n\nThis report explains the fall in visitors in March.\n\n## Visitors\n\nWe had 52,000 visitors in March, 12 % fewer than in February.\n\n## Causes\n\nThe website was down for nine hours on 14 March. In the same week our ads were stopped.\n\n## Sales\n\nSales stayed at 38,000 euros, so the lost visitors were mostly not buyers.\n\n## Next steps\n\nThe IT team adds a second server by 1 May."},
+    {"id": "n3", "set": "dev", "overlap": null, "text": "# Parking at the office\n\nThis report compares two ways to solve the parking problem.\n\n## Option A: rent spaces\n\nWe rent 20 spaces next door. This costs 1,200 euros a month and can start in July.\n\n## Option B: job tickets\n\nWe pay half of the public transport ticket. This costs 1,500 euros a month for 60 people.\n\n## Recommendation\n\nI recommend option B, because it helps more people for a similar price."},
+    {"id": "n4", "set": "dev", "overlap": null, "text": "# Customer calls in spring\n\nThis report shows how fast we answer calls.\n\n## North team\n\nThe north team answered 820 calls. Customers waited 2 minutes on average.\n\n## South team\n\nThe south team answered 640 calls. Customers waited 5 minutes on average.\n\n## Conclusion\n\nThe south team needs one more person. Please approve the position by 15 June."},
+    {"id": "o5", "set": "held_out", "overlap": ["Support", "Waiting time"], "text": "# Customer survey 2025\n\nThis report shows the results of our customer survey.\n\n## Support\n\nCustomers rated our support with 4.2 of 5 points. They like the short waiting time of 3 minutes.\n\n## Waiting time\n\nThe waiting time was 3 minutes on average. Customers said that they like this.\n\n## Prices\n\nFew customers used the discount, and most did not know about it."},
+    {"id": "o6", "set": "held_out", "overlap": ["Background", "History"], "text": "# Backup of our files\n\nThis report recommends a new backup system.\n\n## Background\n\nOur backup system is from 2014. The maker ended its support last year.\n\n## Incident\n\nOn 3 May we lost the files of one day, because the backup had not run.\n\n## History\n\nWe bought the system in 2014, and since last year the maker no longer supports it.\n\n## Recommendation\n\nI propose to buy a new system for 6,000 euros. Please decide by 1 July."},
+    {"id": "o7", "set": "held_out", "overlap": ["Feedback", "Satisfaction"], "text": "# Summer school 2025\n\nThis report looks back at the summer school and suggests changes for next year.\n\n## Participants\n\n85 students came from 14 countries.\n\n## Feedback\n\nStudents praised the teachers but found the rooms too hot.\n\n## Costs\n\nThe school cost 41,000 euros. Fees covered 30,000 euros of this.\n\n## Satisfaction\n\nThe teaching was very popular. The high temperature in the classrooms was the main complaint."},
+    {"id": "o8", "set": "held_out", "overlap": ["Delays", "Delivery times"], "text": "# Suppliers in 2025\n\nThis report compares our suppliers.\n\n## Delays\n\nEvery fifth delivery came late, on average by four days.\n\n## Quality\n\nWe sent back 2 % of the goods.\n\n## Delivery times\n\n20 % of the deliveries were not on time. The average delay was four days.\n\n## Next steps\n\nThe purchasing team talks to the two slowest suppliers in January."},
+    {"id": "n5", "set": "held_out", "overlap": null, "text": "# Working from home\n\nThis report shows how often people work from home.\n\n## Numbers\n\nIn May, 64 of 90 employees worked from home at least once a week.\n\n## Office space\n\nOn Mondays and Fridays half of the desks are empty. On Tuesdays all are taken.\n\n## Opinion\n\nIn a survey 70 % wanted two fixed office days for their team.\n\n## Next steps\n\nEach team chooses its two days by 1 September."},
+    {"id": "n6", "set": "held_out", "overlap": null, "text": "# Energy use\n\nThis report explains why our energy costs rose.\n\n## Electricity\n\nWe used 210,000 kWh, 4 % less than last year. The price rose by 18 %.\n\n## Heating\n\nWe used 9 % more gas, because the winter was cold. The price did not change.\n\n## Proposal\n\nNew windows on the north side save about 7 % of the gas. They cost 55,000 euros."},
+    {"id": "n7", "set": "held_out", "overlap": null, "text": "# Test of two note apps\n\nThis report compares two apps for shared notes.\n\n## App Blue\n\nApp Blue works offline and costs 4 euros per person a month. Six of ten testers liked it.\n\n## App Green\n\nApp Green costs 3 euros per person a month but does not work offline. Four of ten testers liked it.\n\n## Recommendation\n\nI recommend App Blue. Working offline matters for our people in the field, and the price is close."},
+    {"id": "n8", "set": "held_out", "overlap": null, "text": "# Library opening hours\n\nThis report proposes longer opening hours for the library.\n\n## Visitors today\n\nAbout 300 people visit the library on a weekday. Most of them come after 16:00.\n\n## Requests\n\nIn 2025 we got 120 requests to stay open until 21:00.\n\n## Staff\n\nTwo more hours a day need one more person, who costs 38,000 euros a year.\n\n## Decision\n\nPlease decide by 1 October whether we hire this person, so that the new hours can start in January."},
+    {"id": "n9", "set": "held_out", "overlap": null, "text": "# Broken laptops\n\nThis report explains why we need more spare laptops.\n\n## Repairs\n\nIn 2025 we sent 37 laptops to repair. Each one was away for 12 days on average.\n\n## Spare laptops\n\nWe have five spare laptops. In March and April all of them were in use, and nine people waited.\n\n## Costs\n\nFive more spare laptops cost 4,500 euros.\n\n## Next steps\n\nIf you agree by 5 December, we order them this year."},
+    {"id": "n10", "set": "held_out", "overlap": null, "text": "# Language courses\n\nThis report gives an overview of our language courses.\n\n## English\n\nThere are four English groups with 46 people. The groups meet twice a week.\n\n## German\n\nThere are two German groups with 19 people. The groups meet once a week.\n\n## Results\n\n31 people passed an exam this year, and 12 more will try in the autumn."}
   ]
 }

@@ -56,7 +56,7 @@ simpler word 2 · passive 1 · structure 1
   color (FR-002).
 - With `--ai`, the rule part is printed first, then `── AI check (<model>) ──` with: the intent
   (`request (proposed; choose with --intent)` when not given), missing parts with key language,
-  main message, tone, grammar, and for reports the report checks.
+  main message, tone, for reports the repeated sections, grammar.
 - The text and findings go to stdout; notes (spelling skipped, hidden count, loading) to stderr.
 - Exit 0 with or without findings (FR-005). With `--ai` and a failed model part, the rule part is
   printed and the exit code is that of `explain` in the same situation: 6, 7, 130, or 2 for a

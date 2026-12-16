@@ -336,6 +336,105 @@ fn findings_of_all_requests_in_order() {
     assert_eq!(e.requests().len(), 3);
 }
 
+const REPORT: &str = "# Moving\n\nThis report compares two dates.\n\n## Summary\n\nJune is the \
+                      dearer date: 14,000 euros.\n\n## Costs\n\nMoving in June costs 14,000 euros. September \
+                      costs 11,000 euros.\n\n## Budget\n\nThe move in June needs 14,000 \
+                      euros.\n\n## Next steps\n\nPlease decide soon.";
+
+#[test]
+fn repeated_sections_need_two_sections_and_the_same_figures() {
+    let c = Checked::new(REPORT, false);
+    let said = |first: &str, second: &str, same: &str| {
+        let raw = serde_json::json!({"first": first, "second": second, "same": same});
+        let answer = c.overlap(&raw.to_string()).expect("readable");
+        answer.map(|o| o.headings.join("/"))
+    };
+    let (costs, budget) = (
+        "Moving in June costs 14,000 euros.",
+        "The move in June needs 14,000 euros.",
+    );
+    assert_eq!(said(costs, budget, "yes").unwrap(), "Costs/Budget");
+    // In the order of the text.
+    assert_eq!(said(budget, costs, "yes").unwrap(), "Costs/Budget");
+    assert_eq!(said(costs, budget, "no"), None);
+    assert_eq!(said(costs, costs, "yes"), None);
+    assert_eq!(said(costs, "June is expensive.", "yes"), None);
+    assert_eq!(said("", "", "yes"), None);
+    // Other figures, a summary, and the text under the title.
+    assert_eq!(said("September costs 11,000 euros.", budget, "yes"), None);
+    assert_eq!(
+        said("June is the dearer date: 14,000 euros.", budget, "yes"),
+        None
+    );
+    assert_eq!(said("This report compares two dates.", budget, "yes"), None);
+    assert_eq!(c.overlap("no idea"), None);
+    assert_eq!(c.overlap(r#"{"first":"a","second":"b"}"#), None);
+}
+
+#[test]
+fn only_reports_with_sections_are_asked_about_repetition() {
+    let parts = r#"{"goal":"This report compares two dates.","evidence":"14,000 euros","next_steps":"Please decide soon.","main_message":""}"#;
+    let same = r#"{"first":"Moving in June costs 14,000 euros.","second":"The move in June needs 14,000 euros.","same":"yes"}"#;
+    let e = script(&[parts, FITS, same, "[]", "[]"]);
+    let mut steps = Vec::new();
+    let a = analyze(
+        &e,
+        &request(REPORT, Some(Intent::Report)),
+        &WriteSettings::default(),
+        &CancelFlag::new(),
+        &mut |s| steps.push(s),
+    )
+    .unwrap();
+    assert_eq!(rules(&a), ["overlap"]);
+    let f = &a.findings[0];
+    assert_eq!(
+        (f.category, f.priority),
+        (Category::Report, Priority::Normal)
+    );
+    assert!(
+        f.reason.contains("\"Costs\" and \"Budget\""),
+        "{}",
+        f.reason
+    );
+    let quotes: Vec<_> = f.places.iter().map(|p| p.quote.as_str()).collect();
+    assert_eq!(
+        quotes,
+        [
+            "Moving in June costs 14,000 euros.",
+            "The move in June needs 14,000 euros."
+        ]
+    );
+    assert!(matches!(&steps[3], Step::Overlap { findings } if findings.len() == 1));
+
+    let asked = |text: &str, intent: Intent, off: Vec<Category>| {
+        let off = [off, vec![Category::Grammar, Category::Tone]].concat();
+        let set = WriteSettings {
+            off,
+            ..Default::default()
+        };
+        let mut v = serde_json::json!({"main_message": ""});
+        for p in intent.parts() {
+            v[*p] = "".into();
+        }
+        let e = script(&[&v.to_string(), same]);
+        analyze(
+            &e,
+            &request(text, Some(intent)),
+            &set,
+            &CancelFlag::new(),
+            &mut |_| {},
+        )
+        .unwrap();
+        e.requests().len() == 2
+    };
+    assert!(asked(REPORT, Intent::Report, vec![]));
+    assert!(!asked(REPORT, Intent::Report, vec![Category::Report]));
+    assert!(!asked(REPORT, Intent::Email, vec![]));
+    // One section next to a summary has nothing to repeat.
+    let one = "# Moving\n\nAn intro.\n\n## Summary\n\nIt costs a lot.\n\n## Costs\n\nMore.";
+    assert!(!asked(one, Intent::Report, vec![]));
+}
+
 #[test]
 fn unreadable_answers_are_retried_once_then_skipped() {
     let e = script(&["oops", PARTS, "no", "no", "[]"]);

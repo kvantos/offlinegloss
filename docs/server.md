@@ -34,7 +34,7 @@ line per request: time, operation, status, duration and model, never the text:
 
 Ctrl-C or SIGTERM stops it within a few seconds; running requests end with an error.
 
-- **One generation at a time.** The model translates or explains for one request at a time.
+- **One generation at a time.** The model translates, explains or checks a text for one request at a time.
   Other requests wait up to `server.queue_wait_secs` (10 s, `--queue-wait`) and then get
   `busy`. Dictionary lookups never wait.
 - **The model** is loaded on the first translation and unloaded after
@@ -69,11 +69,11 @@ Token:        accepted
 Engine:       local
 Models:       gemma-4-e2b-q4km (explain, translate)
 Dictionaries: cc-cedict, wikt-en-ru
-Operations:   lookup, suggest, translate, explain
+Operations:   lookup, suggest, translate, explain, write_check, write_wordings
 ```
 
-From then on `translate` and `explain` run on the server (`ru → zh · gemma-4-e2b-q4km @
-192.168.1.20:7737`); `lookup` and `suggest` keep using the client's own dictionaries.
+From then on `translate`, `explain`, `write wordings` and `write … --ai` run on the server
+(`ru → zh · gemma-4-e2b-q4km @ 192.168.1.20:7737`); `lookup` and `suggest` keep using the client's own dictionaries.
 `--local` runs one command on the client's own model, `--server URL` and `--token T` use
 another server for one command. When the server cannot be reached, `explain` still shows the
 client's dictionary entries, nothing is translated, and the command exits 6.
@@ -216,7 +216,11 @@ claude mcp add --transport http offlinegloss http://192.168.1.20:7737/mcp \
 Then ask, for example, "look up книгами with OfflineGloss" or "translate this paragraph to
 Chinese with OfflineGloss" or "check this email with OfflineGloss, also with AI". Tool results carry readable text and the same data as the HTTP
 API; errors come back as tool errors with the same codes (`model_needed`, `busy`, …).
-Translations and explanations report progress and stop when the assistant cancels.
+Translations, explanations and the AI check report progress and stop when the assistant cancels.
+
+`check_text` gives the assistant findings with reasons, not a corrected text. Without `ai` it uses only
+the rules and answers at once; with `ai` a small model also reads the text, which takes about a minute
+for a long email and can be wrong ([what to expect](cli.md#with-the-language-model---ai)).
 
 ## Ollama as the engine
 

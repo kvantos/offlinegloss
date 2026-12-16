@@ -3,7 +3,7 @@ name: LLM smoke
 # Non-blocking checks with a real model (constitution V; specs/002-local-llm research R13):
 # build the CLI with local inference, import Qwen3.5 0.8B from its pinned URL, run a short
 # `eval` and check the report's structure only (never its quality); on Linux also run
-# `serve` with the model and one `translate --server` through it (003). Not part of CI's
+# the writing set (008), and `serve` with the model and one `translate --server` through it (003). Not part of CI's
 # required checks; runs weekly and on demand.
 on:
   workflow_dispatch:
@@ -112,6 +112,27 @@ jobs:
                  and ([.directions[].items] | add) + ([.words[].items] | add // 0) == ($ENV.EXPECTED | tonumber)' \
             "${summaries[0]}" > /dev/null || { echo "summary does not match the run"; cat "${summaries[0]}"; exit 1; }
           echo "OK: $count items"
+      - name: Run the writing check and look at its report
+        # 008, Linux only like the server step. The structure counts, not the quality.
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: |
+          set -euo pipefail
+          target/release/offlinegloss eval --only write --model qwen3.5-0.8b --force-load --threads 4 \
+            --limit 1 --out smoke/write | tee smoke/write-summary.txt
+          shopt -s nullglob
+          reports=(smoke/write/*.md); lines=(smoke/write/*.jsonl); summaries=(smoke/write/*.summary.json)
+          [ ${#reports[@]} -eq 1 ] && [ ${#lines[@]} -eq 1 ] && [ ${#summaries[@]} -eq 1 ] \
+            || { echo "expected one report"; ls -l smoke/write; exit 1; }
+          # A text and a report of each set, one batch of sentences, one wording.
+          jq -e -s '(map(.kind) | sort) == ["grammar", "overlap", "overlap", "text", "text", "wording"]
+                    and all(.error == null and (.answers | length) > 0)' "${lines[0]}" > /dev/null \
+            || { echo "unexpected items"; cat "${lines[0]}"; exit 1; }
+          jq -e '.format == 1 and .kind == "write" and .complete and .partial
+                 and (.sets | length) == 2 and .usable.of >= 10' "${summaries[0]}" > /dev/null \
+            || { echo "unexpected summary"; cat "${summaries[0]}"; exit 1; }
+          grep -qF "# OfflineGloss writing evaluation report" "${reports[0]}"
+          echo "OK: $(wc -l < "${lines[0]}") items"
       - name: Serve and translate through the server
         # Linux only: the hosted macOS VM is too slow for a second generation (see above).
         if: matrix.os == 'ubuntu-latest'
@@ -142,5 +163,7 @@ jobs:
         if: always()
         with:
           name: llm-smoke-${{ matrix.os }}
-          path: smoke/eval/
+          path: |
+            smoke/eval/
+            smoke/write/
           if-no-files-found: ignore

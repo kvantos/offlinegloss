@@ -55,10 +55,10 @@ core and converted to character positions at the edge (API, JSON).
 | `main_message` | model | `late` |
 | `tone` | model | `demanding`, `blaming`, `too_casual`, `too_formal`, `contractions` |
 | `grammar` | model | `sentence` with one corrected sentence |
-| `report` | model | `overlap` |
+| `report` | model | `overlap`: two places, one in each section; not for summaries, nor when both sentences have figures and none is the same |
 
 Order: rule findings by place, whole-text findings last; then model findings in the order of the
-requests (parts, main message, tone, grammar), so that numbers stay the same while they arrive.
+requests (parts, main message, tone, repeated sections, grammar), so that numbers stay the same while they arrive.
 Overlaps (FR-012): `hard_to_read` replaces `long_sentence` on the same sentence; for word
 categories, the longest match wins, then table order. A repeated unknown word or a mixed format is
 one finding with several places.

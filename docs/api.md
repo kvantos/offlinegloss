@@ -354,7 +354,7 @@ rewritten: your app shows the findings and the writer decides.
 | Field | Meaning |
 |---|---|
 | `text` | the text, 1–100,000 characters; 1–10,000 with the model part (required) |
-| `parts` | `["rules"]` (default): instant, no model; `["rules", "model"]`: also missing parts, the main message, tone and grammar; `["model"]`: only those |
+| `parts` | `["rules"]` (default): instant, no model; `["rules", "model"]`: also missing parts, the main message, tone, grammar and repeated sections of a report; `["model"]`: only those |
 | `intent` | `email`, `request`, `introduction`, `announcement`, `apology`, `reply`, `out_of_office` or `report`; the model proposes one when left out |
 | `audience` | who reads it: `co_worker`, `manager`, `external` or `general`; default the server's `write.audience` |
 | `profile` | limits of an `email` or a `document`; default from the intent, the server's `write.profile` or the text |
@@ -408,7 +408,7 @@ A streamed check sends the rule findings at once, then each result of the model:
 |---|---|---|
 | `findings` | `{"check": "rules", "findings", "summary"}` | first, before waiting for the model |
 | `meta`, `status` | as for translations | the model is chosen and loaded |
-| `findings` | `{"check", "findings", …}` with only the new findings | after each request to the model: `intent` (with `intent`, `intent_proposed`), `parts` (with `main_message`), `tone` (with `tone`), `grammar` (every five sentences) |
+| `findings` | `{"check", "findings", …}` with only the new findings | after each request to the model: `intent` (with `intent`, `intent_proposed`), `parts` (with `main_message`), `tone` (with `tone`), `overlap` (repeated sections, only for a `report` with several headings), `grammar` (every five sentences) |
 | `done` | the full answer, as without streaming | last event |
 
 <!-- example: write-check-stream -->

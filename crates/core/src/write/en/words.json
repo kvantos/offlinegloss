@@ -1147,6 +1147,20 @@
   "use",
   "tell"
  ],
+ "summary_headings": [
+  "summary",
+  "executive summary",
+  "management summary",
+  "in short",
+  "overview",
+  "abstract",
+  "key points",
+  "key findings",
+  "main points",
+  "conclusion",
+  "conclusions",
+  "recap"
+ ],
  "no_action": [
   "no action",
   "nothing to do",

@@ -49,7 +49,7 @@ model part. Limits and categories that are off are the server's settings.
 Streaming events: `findings` with the rule findings (always first and before waiting for the model),
 `meta`, `status`…, one `findings` per finished model request, then `done` with the full result.
 `delta` is not used. `findings`: `{check, findings, …}`, where `check` is `rules`, `intent`,
-`parts`, `tone` or `grammar` (one event per five sentences) and `findings` has only the new ones.
+`parts`, `tone`, `overlap` (reports with several sections) or `grammar` (one event per five sentences) and `findings` has only the new ones.
 `rules` adds `summary`; `intent` adds `intent` and `intent_proposed`; `parts` adds `main_message`;
 `tone` adds `tone`. A request whose answer cannot be read has no event; it is in `skipped`.
 

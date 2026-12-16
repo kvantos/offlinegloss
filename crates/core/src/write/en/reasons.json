@@ -46,5 +46,6 @@
 "grammar_missing": "Grammar: a word is missing, \"{to}\".",
 "grammar_extra": "Grammar: \"{from}\" is not needed here.",
 "grammar_sentence": "This sentence has grammar mistakes.",
+"overlap": "The sections \"{first}\" and \"{second}\" seem to say the same. Keep it in one of them, or say what is different.",
 "model_unreadable": "the model's answer could not be read"
 }

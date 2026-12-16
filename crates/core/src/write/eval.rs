@@ -7,7 +7,7 @@ use std::io::Write;
 
 use serde::{Deserialize, Serialize};
 
-use super::analyze::{Answer, Check, analyze, corrections, parse_intent};
+use super::analyze::{Answer, Check, Checked, analyze, corrections, parse_intent};
 use super::intent::{Audience, Intent};
 use super::prompt::{self, GRAMMAR_BATCH};
 use super::{Category, CheckRequest, WriteSettings, wording};
@@ -52,9 +52,6 @@ pub struct EvalText {
     pub missing: Vec<String>,
     pub tone_fits: bool,
     pub main_message_early: bool,
-    /// Reports: sections that say the same.
-    #[serde(default)]
-    pub overlap: Option<bool>,
     /// Whether a note about contractions is expected.
     #[serde(default)]
     pub contractions: bool,
@@ -68,6 +65,17 @@ pub struct WriteEvalSet {
     pub texts: Vec<EvalText>,
     pub grammar: Vec<GrammarSentence>,
     pub wordings: Vec<WordingCase>,
+    pub overlaps: Vec<OverlapCase>,
+}
+
+/// A report with several sections.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct OverlapCase {
+    pub id: String,
+    pub set: Set,
+    /// Headings of the two sections that say the same, in the order of the text.
+    pub overlap: Option<[String; 2]>,
+    pub text: String,
 }
 
 /// A sentence with a problem; a person rates the wordings (SC-006).
@@ -163,6 +171,16 @@ pub enum WriteItem {
         ms: u64,
         error: Option<String>,
     },
+    Overlap {
+        id: String,
+        set: Set,
+        expected: Option<[String; 2]>,
+        /// What a user would see.
+        found: Option<[String; 2]>,
+        answers: Vec<AnswerLine>,
+        ms: u64,
+        error: Option<String>,
+    },
     Wording {
         set: Set,
         problem: String,
@@ -181,6 +199,7 @@ impl WriteItem {
         match self {
             WriteItem::Text(t) => format!("{} ({})", t.id, t.intent.as_str()),
             WriteItem::Grammar { sentences, .. } => format!("{} sentences", sentences.len()),
+            WriteItem::Overlap { id, .. } => format!("{id} (sections)"),
             WriteItem::Wording { .. } => "wordings".into(),
         }
     }
@@ -188,14 +207,18 @@ impl WriteItem {
     pub fn ms(&self) -> u64 {
         match self {
             WriteItem::Text(t) => t.ms,
-            WriteItem::Grammar { ms, .. } | WriteItem::Wording { ms, .. } => *ms,
+            WriteItem::Grammar { ms, .. }
+            | WriteItem::Overlap { ms, .. }
+            | WriteItem::Wording { ms, .. } => *ms,
         }
     }
 
     pub fn error(&self) -> Option<&str> {
         match self {
             WriteItem::Text(t) => t.error.as_deref(),
-            WriteItem::Grammar { error, .. } | WriteItem::Wording { error, .. } => error.as_deref(),
+            WriteItem::Grammar { error, .. }
+            | WriteItem::Overlap { error, .. }
+            | WriteItem::Wording { error, .. } => error.as_deref(),
         }
     }
 }
@@ -208,17 +231,14 @@ pub struct WriteReport {
     pub incomplete: bool,
 }
 
-/// The texts of a run: all, or the first `limit` of each set.
-fn texts(set: &WriteEvalSet, limit: Option<usize>) -> Vec<&EvalText> {
-    Set::ALL
-        .into_iter()
-        .flat_map(|s| {
-            set.texts
-                .iter()
-                .filter(move |t| t.set == s)
-                .take(limit.unwrap_or(usize::MAX))
-        })
-        .collect()
+/// The cases of a run: all, or the first `limit` of each set.
+fn first_of_each<T>(all: &[T], set_of: impl Fn(&T) -> Set, limit: Option<usize>) -> Vec<&T> {
+    let mut out = Vec::new();
+    for s in Set::ALL {
+        let of_set = all.iter().filter(|t| set_of(t) == s);
+        out.extend(of_set.take(limit.unwrap_or(usize::MAX)));
+    }
+    out
 }
 
 /// Batches of grammar sentences that mix correct and wrong ones.
@@ -240,10 +260,11 @@ pub fn run(
     jsonl: &mut dyn Write,
     on_item: &mut dyn FnMut(usize, usize, &WriteItem),
 ) -> std::io::Result<WriteReport> {
-    let texts = texts(set, header.limit);
+    let texts = first_of_each(&set.texts, |t| t.set, header.limit);
+    let overlaps = first_of_each(&set.overlaps, |t| t.set, header.limit);
     let batches = batches(set, header.limit);
     let wordings = &set.wordings[..header.limit.unwrap_or(usize::MAX).min(set.wordings.len())];
-    let planned = texts.len() + batches.len() + wordings.len();
+    let planned = texts.len() + overlaps.len() + batches.len() + wordings.len();
     let mut report = WriteReport {
         header,
         items: Vec::new(),
@@ -253,6 +274,7 @@ pub fn run(
     let jobs = texts
         .into_iter()
         .map(Job::Text)
+        .chain(overlaps.into_iter().map(Job::Overlap))
         .chain(batches.into_iter().map(Job::Grammar))
         .chain(wordings.iter().map(Job::Wording));
     for job in jobs {
@@ -262,6 +284,7 @@ pub fn run(
         }
         let item = match job {
             Job::Text(t) => WriteItem::Text(Box::new(run_text(engine, t))),
+            Job::Overlap(c) => run_overlap(engine, c),
             Job::Grammar(b) => run_grammar(engine, &b),
             Job::Wording(c) => run_wording(engine, c),
         };
@@ -276,6 +299,7 @@ pub fn run(
 
 enum Job<'a> {
     Text(&'a EvalText),
+    Overlap(&'a OverlapCase),
     Grammar(Vec<&'a GrammarSentence>),
     Wording(&'a WordingCase),
 }
@@ -367,6 +391,29 @@ fn run_text(engine: &dyn LlmEngine, t: &EvalText) -> TextResult {
     }
     r.ms = started.elapsed().as_millis() as u64;
     r
+}
+
+fn run_overlap(engine: &dyn LlmEngine, c: &OverlapCase) -> WriteItem {
+    let checked = Checked::new(&c.text, false);
+    let answer = ask(engine, Check::Overlap, &prompt::overlap(&c.text), |raw| {
+        checked.overlap(raw).is_some()
+    });
+    let (answers, error) = match answer {
+        Ok(a) => (vec![a], None),
+        Err(e) => (Vec::new(), Some(e.to_string())),
+    };
+    WriteItem::Overlap {
+        id: c.id.clone(),
+        set: c.set,
+        expected: c.overlap.clone(),
+        found: answers
+            .first()
+            .and_then(|a| checked.overlap(&a.raw)?)
+            .map(|o| o.headings),
+        ms: answers.iter().map(|a| a.ms).sum(),
+        answers: answers.into_iter().map(AnswerLine::from).collect(),
+        error,
+    }
 }
 
 fn run_grammar(engine: &dyn LlmEngine, batch: &[&GrammarSentence]) -> WriteItem {
@@ -495,6 +542,12 @@ pub struct WriteSummary {
     pub grammar_false: Share,
     /// Answers that could be read (SC-005).
     pub usable: Share,
+    /// Reports with repeated sections where these sections were named.
+    #[serde(default)]
+    pub overlap_found: Share,
+    /// Reports without repeated sections where some were named.
+    #[serde(default)]
+    pub overlap_false: Share,
     /// Places with at least one wording; a person judges whether it is better (SC-006).
     #[serde(default)]
     pub wordings: Share,
@@ -560,10 +613,11 @@ pub fn summary(r: &WriteReport) -> WriteSummary {
         .iter()
         .filter_map(|i| match i {
             WriteItem::Text(t) => Some(&**t),
-            WriteItem::Grammar { .. } | WriteItem::Wording { .. } => None,
+            _ => None,
         })
         .collect();
     let mut wordings = Share::default();
+    let (mut overlap_found, mut overlap_false) = (Share::default(), Share::default());
     let (mut found, mut wrong, mut usable) = (Share::default(), Share::default(), Share::default());
     for i in &r.items {
         let answers = match i {
@@ -574,6 +628,18 @@ pub fn summary(r: &WriteReport) -> WriteSummary {
                 for s in sentences {
                     let share = if s.error { &mut found } else { &mut wrong };
                     share.add(s.corrected.is_some());
+                }
+                answers
+            }
+            WriteItem::Overlap {
+                expected,
+                found,
+                answers,
+                ..
+            } => {
+                match expected {
+                    Some(_) => overlap_found.add(found == expected),
+                    None => overlap_false.add(found.is_some()),
                 }
                 answers
             }
@@ -601,6 +667,8 @@ pub fn summary(r: &WriteReport) -> WriteSummary {
         grammar_found: found,
         grammar_false: wrong,
         usable,
+        overlap_found,
+        overlap_false,
         wordings,
         longest: results.iter().max_by_key(|t| t.words).map(|t| Longest {
             id: t.id.clone(),
@@ -646,6 +714,11 @@ fn rows(s: &WriteSummary) -> Vec<(String, String)> {
     let mut row = |label: &str, v: String| rows.push((label.to_owned(), v));
     row("Grammar mistakes found", s.grammar_found.to_string());
     row("Correct sentences changed", s.grammar_false.to_string());
+    row("Repeated sections found", s.overlap_found.to_string());
+    row(
+        "Reports with a false repetition",
+        s.overlap_false.to_string(),
+    );
     row("Places with a wording", s.wordings.to_string());
     row("Usable answers", s.usable.to_string());
     row(
@@ -756,6 +829,36 @@ pub fn render_markdown(r: &WriteReport) -> String {
             cell(&tone),
             cell(&t.grammar.join("\n")),
             seconds(Some(t.ms)),
+        ));
+    }
+    out.push_str(
+        "\n## Repeated sections\n\n| ID | Set | Expected | Found | Time |\n|---|---|---|---|---|\n",
+    );
+    for i in &r.items {
+        let WriteItem::Overlap {
+            id,
+            set,
+            expected,
+            found,
+            ms,
+            error,
+            ..
+        } = i
+        else {
+            continue;
+        };
+        let pair = |p: &Option<[String; 2]>| p.as_ref().map_or("–".into(), |p| p.join(" / "));
+        let said = match error {
+            Some(e) => format!("**error:** {e}"),
+            None if found == expected => pair(found),
+            None => format!("**{}**", pair(found)),
+        };
+        out.push_str(&format!(
+            "| {id} | {} | {} | {} | {} |\n",
+            set.label(),
+            cell(&pair(expected)),
+            cell(&said),
+            seconds(Some(*ms)),
         ));
     }
     out.push_str("\n## Grammar\n\n| Sentence | Mistake | Corrected |\n|---|---|---|\n");

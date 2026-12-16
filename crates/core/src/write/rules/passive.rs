@@ -44,7 +44,9 @@ fn passive_end(cx: &Context, w: &[Word], i: usize) -> Option<usize> {
         if !adjacent(cx.doc.text, &w[j - 1], &w[j]) {
             return None;
         }
-        if is_participle(cx, &w[j]) {
+        // "is used by", but not "is used to it".
+        let used = w[j].lower == "used" && w.get(j + 1).is_none_or(|n| n.lower != "to");
+        if used || is_participle(cx, &w[j]) {
             return Some(j);
         }
         let between = cx.lang.passive_between.contains(&w[j].lower) || w[j].lower.ends_with("ly");

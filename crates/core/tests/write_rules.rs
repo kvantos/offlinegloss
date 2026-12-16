@@ -146,11 +146,13 @@ fn passive_voice() {
             "The report was quickly written by Ole.",
             "was quickly written",
         ),
+        ("The tool is used by all teams.", "is used"),
     ] {
         assert!(of(&doc(t), "passive").contains(&q), "{t}");
     }
     for t in [
         "She is interested in the job.",
+        "We are used to it.",
         "There was need for speed.",
         "The shop is closed.",
         "We are in red.",

@@ -81,6 +81,8 @@ pub struct LanguageRules {
     pub no_action: Vec<String>,
     /// Words that name a time without a figure.
     pub time_words: Vec<String>,
+    /// Headings of sections that repeat the others on purpose.
+    pub summary_headings: Vec<String>,
     pub contractions: HashSet<String>,
     pub contraction_endings: Vec<String>,
     pub formal_greetings: Vec<String>,

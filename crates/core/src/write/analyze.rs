@@ -11,7 +11,7 @@ use super::intent::{Audience, Intent};
 use super::profile::Profile;
 use super::prompt::{self, MAIN_MESSAGE};
 use super::rules::Raw;
-use super::text::{BlockKind, CharMap, Document, Sentence, Span, fold};
+use super::text::{BlockKind, CharMap, Document, Section, Sentence, Span, fold};
 use super::{
     Category, CheckRequest, Finding, MainMessage, Origin, Priority, Skipped, Tone, WriteSettings,
 };
@@ -161,6 +161,14 @@ pub struct ToneAnswer {
     pub reason: Option<String>,
 }
 
+/// Two sections of a report that say the same, in the order of the text.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OverlapAnswer {
+    pub headings: [String; 2],
+    /// The sentences that show it, one in each section.
+    pub places: [Span; 2],
+}
+
 /// A corrected sentence.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Correction {
@@ -288,6 +296,62 @@ impl<'a> Checked<'a> {
         })
     }
 
+    /// Sections that could repeat each other; a summary repeats the others on purpose.
+    fn own_sections(&self) -> Vec<Section> {
+        let mut sections = self.doc.sections();
+        sections.retain(|s| {
+            let heading = &self.doc.text[s.heading.clone()];
+            !self
+                .lang
+                .summary_headings
+                .iter()
+                .any(|h| same_words(h, heading))
+        });
+        sections
+    }
+
+    /// Whether there is anything to compare.
+    pub fn has_sections(&self) -> bool {
+        self.own_sections().len() > 1
+    }
+
+    /// The outer `None`: the answer cannot be read; the inner one: no overlap.
+    pub fn overlap(&self, raw: &str) -> Option<Option<OverlapAnswer>> {
+        let v = json_value(raw, '{', '}')?;
+        let field = |k: &str| v.get(k).and_then(Value::as_str);
+        let (first, second) = (field("first")?, field("second")?);
+        if !field("same")?.eq_ignore_ascii_case("yes") {
+            return Some(None);
+        }
+        let sections = self.own_sections();
+        let places = |quote: &str| -> Vec<(usize, Span)> {
+            self.find_part(quote)
+                .into_iter()
+                .filter_map(|p| {
+                    let i = sections.iter().position(|s| s.body.contains(&p.start))?;
+                    Some((i, p))
+                })
+                .collect()
+        };
+        let (a, b) = (places(first), places(second));
+        let pair = a
+            .iter()
+            .flat_map(|x| b.iter().map(move |y| (x, y)))
+            .find(|(x, y)| x.0 != y.0);
+        let Some((x, y)) = pair else {
+            return Some(None);
+        };
+        let (x, y) = if x.0 < y.0 { (x, y) } else { (y, x) };
+        let of = |s: &Span| &self.doc.text[s.clone()];
+        if other_figures(of(&x.1), of(&y.1)) {
+            return Some(None);
+        }
+        Some(Some(OverlapAnswer {
+            headings: [x, y].map(|p| of(&sections[p.0].heading).to_owned()),
+            places: [x.1.clone(), y.1.clone()],
+        }))
+    }
+
     /// `None`: the answer cannot be read.
     pub fn tone(&self, raw: &str) -> Option<ToneAnswer> {
         let v = json_value(raw, '{', '}')?;
@@ -399,6 +463,19 @@ fn is_correction(lang: &LanguageRules, original: &str, corrected: &str) -> bool 
     changed > 0 && changed * 3 <= a.len().max(b.len()) && figures(&a) == figures(&b)
 }
 
+/// Both have figures, but none in common: they tell different facts.
+fn other_figures(a: &str, b: &str) -> bool {
+    let figures = |s: &str| -> Vec<String> {
+        s.split_whitespace()
+            .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()))
+            .filter(|w| has_digit(w))
+            .map(|w| w.replace(',', ""))
+            .collect()
+    };
+    let (a, b) = (figures(a), figures(b));
+    !a.is_empty() && !b.is_empty() && !a.iter().any(|f| b.contains(f))
+}
+
 /// Words added, removed or replaced.
 fn word_changes(a: &[(String, Span)], b: &[(String, Span)]) -> usize {
     let mut row: Vec<usize> = (0..=b.len()).collect();
@@ -462,6 +539,8 @@ pub enum Check {
     Intent,
     Parts,
     Tone,
+    /// Sections of a report that say the same.
+    Overlap,
     Grammar,
     Wordings,
 }
@@ -472,6 +551,7 @@ impl Check {
             Check::Intent => "intent",
             Check::Parts => "parts",
             Check::Tone => "tone",
+            Check::Overlap => "overlap",
             Check::Grammar => "grammar",
             Check::Wordings => "wordings",
         }
@@ -515,6 +595,10 @@ pub enum Step {
     },
     Tone {
         tone: Option<Tone>,
+        findings: Vec<Finding>,
+    },
+    /// Only for reports with several sections.
+    Overlap {
         findings: Vec<Finding>,
     },
     /// One batch of sentences.
@@ -769,6 +853,24 @@ pub fn analyze(
                 tone: tone.clone(),
                 findings: found,
             });
+        }
+    }
+
+    if intent == Intent::Report && !off(Category::Report) && checked.has_sections() {
+        let answer = run.ask(Check::Overlap, prompt::overlap(text), |raw| {
+            checked.overlap(raw)
+        })?;
+        if let Some(a) = answer {
+            let found = a.map(|o| {
+                let [first, second] = &o.headings;
+                let reason = lang.reason("overlap", &[("first", first), ("second", second)]);
+                let mut f = raw(Category::Report, "overlap", o.places.to_vec(), reason);
+                f.priority = Priority::Normal;
+                f
+            });
+            let found = to.add(found.into_iter().collect());
+            findings.extend(found.iter().cloned());
+            on_step(Step::Overlap { findings: found });
         }
     }
 

@@ -96,6 +96,10 @@ pub fn findings_event(step: Step) -> StreamEvent {
             e.findings = findings;
             "tone"
         }
+        Step::Overlap { findings } => {
+            e.findings = findings;
+            "overlap"
+        }
         Step::Grammar { findings } => {
             e.findings = findings;
             "grammar"

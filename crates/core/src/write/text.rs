@@ -95,6 +95,14 @@ pub struct Document<'a> {
     pub blocks: Vec<Block>,
 }
 
+/// A heading and what stands under it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Section {
+    pub heading: Span,
+    /// Up to the next heading.
+    pub body: Span,
+}
+
 /// Whether the first line is `Subject: …`.
 pub fn has_subject(text: &str) -> bool {
     text.trim_start()
@@ -325,6 +333,43 @@ impl<'a> Document<'a> {
             b.sentences.retain(|s| s.span.end <= at);
             b.span = trim(self.text, b.span.start..at);
         }
+    }
+
+    /// The sections under the title. The title's own text introduces the others, so it is
+    /// not one of them.
+    pub fn sections(&self) -> Vec<Section> {
+        let headings: Vec<&Block> = self
+            .blocks
+            .iter()
+            .filter(|b| b.kind == BlockKind::Heading)
+            .collect();
+        // Number of `#`; 0 for a short line of its own.
+        let level = |b: &Block| {
+            let before = self.text[..b.span.start].trim_end_matches([' ', '\t']);
+            before.len() - before.trim_end_matches('#').len()
+        };
+        let starts_with_heading =
+            matches!(self.blocks.first(), Some(b) if b.kind == BlockKind::Heading);
+        let title = match headings.as_slice() {
+            [first, second, ..] if starts_with_heading => {
+                level(first) == 0 || level(first) < level(second)
+            }
+            _ => false,
+        };
+        let ends = headings
+            .iter()
+            .skip(1)
+            .map(|b| self.text[..b.span.start].rfind('\n').unwrap_or_default())
+            .chain([self.text.len()]);
+        headings
+            .iter()
+            .zip(ends)
+            .skip(usize::from(title))
+            .map(|(b, end)| Section {
+                heading: b.span.clone(),
+                body: b.span.end..end,
+            })
+            .collect()
     }
 
     /// Sentences of all checked blocks, with their block.
@@ -736,6 +781,31 @@ mod tests {
             .flat_map(|(_, s)| s.words.clone())
             .map(|w| (&text[w.span], w.kind))
             .collect()
+    }
+
+    #[test]
+    fn sections_leave_out_the_title() {
+        let of = |text: &str| -> Vec<String> {
+            let doc = Document::parse(text, false);
+            let s = doc.sections();
+            s.iter()
+                .map(|s| {
+                    let body = text[s.body.clone()].trim().replace('\n', " ");
+                    format!("{}: {body}", &text[s.heading.clone()])
+                })
+                .collect()
+        };
+        let md = "# Title\n\nIntro.\n\n## One\n\nA b.\n\nC d.\n\n## Two\n\nE f.";
+        assert_eq!(of(md), ["One: A b.  C d.", "Two: E f."]);
+        // Headings of the same level: no title.
+        assert_eq!(of("# One\n\nA b.\n\n# Two\n\nE f.").len(), 2);
+        assert_eq!(
+            of("Intro text.\n\n## One\n\nA b.\n\n### Two\n\nE f.").len(),
+            2
+        );
+        let plain = "Title\n\nIntro.\n\nOne\n\nA b.\n\nTwo\n\nE f.";
+        assert_eq!(of(plain), ["One: A b.", "Two: E f."]);
+        assert!(of("Only text. No heading.").is_empty());
     }
 
     #[test]
