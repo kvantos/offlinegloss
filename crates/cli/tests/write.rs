@@ -474,3 +474,120 @@ fn wordings_need_a_place_in_the_text() {
         assert!(out.is_empty());
     }
 }
+
+// ------------------------------------------------------------------ US5: settings
+
+fn set(env: &Env, key: &str, value: &str) {
+    let (code, _, err) = env.run(&["config", "set", key, value]);
+    assert_eq!(code, 0, "{key}={value}: {err}");
+}
+
+fn categories(env: &Env, args: &[&str]) -> Vec<String> {
+    let mut a = vec!["write", "check"];
+    a.extend(args);
+    let (code, v) = env.json(&a);
+    assert_eq!(code, 0, "{v}");
+    let found = v["findings"].as_array().unwrap().iter();
+    found
+        .map(|f| f["category"].as_str().unwrap().into())
+        .collect()
+}
+
+#[test]
+fn a_limit_is_changed_and_reset() {
+    let env = Env::new();
+    let t = format!("Now {}.", ["we"; 23].join(" "));
+    let long = |env: &Env| {
+        categories(env, &[&t, "--profile", "email"]).contains(&"long_sentence".to_owned())
+    };
+    assert!(long(&env));
+    let key = "write.email.sentence_words";
+    set(&env, key, "25");
+    assert!(!long(&env));
+    assert_eq!(env.json(&["config", "get", key]).1["value"], 25);
+    set(&env, key, "");
+    assert!(long(&env));
+    assert_eq!(env.json(&["config", "get", key]).1["value"], 20);
+    // The other profile keeps its limits.
+    let other = env.json(&["config", "get", "write.document.sentence_words"]);
+    assert_eq!(other.1["value"], 25);
+}
+
+#[test]
+fn a_category_is_switched_off() {
+    let env = Env::new();
+    let t = "We quickly utilize it.";
+    assert_eq!(categories(&env, &[t]), ["filler", "simpler_word"]);
+    set(&env, "write.off", "filler");
+    assert_eq!(categories(&env, &[t]), ["simpler_word"]);
+    let (_, out, _) = env.run(&["write", "check", t]);
+    assert!(out.contains("off: filler"), "{out}");
+    // The name as it is shown works too; the order does not matter.
+    set(&env, "write.off", "simpler word, Filler,filler");
+    let (_, v) = env.json(&["config", "get", "write.off"]);
+    assert_eq!(v["value"], "simpler_word,filler");
+    assert!(categories(&env, &[t]).is_empty());
+    set(&env, "write.off", "");
+    assert_eq!(categories(&env, &[t]).len(), 2);
+}
+
+#[test]
+fn usual_profile_and_audience() {
+    let env = Env::new();
+    set(&env, "write.profile", "email");
+    set(&env, "write.audience", "co-worker");
+    let (_, v) = env.json(&["write", "check", "We left."]);
+    assert_eq!(
+        (&v["profile"], &v["audience"]),
+        (&"email".into(), &"co_worker".into())
+    );
+    let args = [
+        "write",
+        "check",
+        "We left.",
+        "--profile",
+        "document",
+        "--audience",
+        "manager",
+    ];
+    let (_, v) = env.json(&args);
+    assert_eq!(
+        (&v["profile"], &v["audience"]),
+        (&"document".into(), &"manager".into())
+    );
+    set(&env, "write.profile", "");
+    set(&env, "write.audience", "");
+    let (_, v) = env.json(&["write", "check", "We left."]);
+    assert_eq!(
+        (&v["profile"], &v["audience"]),
+        (&"document".into(), &"general".into())
+    );
+}
+
+#[test]
+fn bad_write_settings_name_what_is_right() {
+    let env = Env::new();
+    for (key, value, message) in [
+        ("write.email.sentence_words", "4", "from 5 to 100"),
+        ("write.email.sentence_words", "many", "from 5 to 100"),
+        ("write.document.grade", "21", "from 1 to 20"),
+        ("write.document.body_sentences", "201", "from 0 to 200"),
+        ("write.off", "filler,nonsense", "known:"),
+        ("write.profile", "letter", "auto, email or document"),
+        ("write.audience", "boss", "co-worker"),
+        ("write.email.words", "5", "unknown setting"),
+        ("write.memo.grade", "5", "unknown setting"),
+    ] {
+        let (code, _, err) = env.run(&["config", "set", key, value]);
+        assert_eq!(code, 2, "{key}={value}");
+        assert!(err.contains(message), "{key}={value}: {err}");
+    }
+    // Nothing was changed, and a bad value written by hand can be repaired.
+    assert_eq!(env.json(&["config", "get", "write.off"]).1["value"], "");
+    env.config("[write.email]\ngrade = 99\nhard_words = 40\n");
+    assert_eq!(env.run(&["write", "check", "We left."]).0, 2);
+    set(&env, "write.email.grade", "");
+    assert_eq!(env.run(&["write", "check", "We left."]).0, 0);
+    let kept = env.json(&["config", "get", "write.email.hard_words"]);
+    assert_eq!(kept.1["value"], 40);
+}

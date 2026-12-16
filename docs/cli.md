@@ -426,7 +426,7 @@ favorite stays and is marked "dictionary not installed".
 
 ```sh
 offlinegloss config get <KEY>
-offlinegloss config set <KEY> <VALUE>      # empty value resets catalog_url / data_dir / model.* / server.* / remote.*
+offlinegloss config set <KEY> <VALUE>      # empty value resets catalog_url / data_dir / model.* / server.* / remote.* / write.*
 ```
 
 | Key | Values | Default |
@@ -452,6 +452,21 @@ offlinegloss config set <KEY> <VALUE>      # empty value resets catalog_url / da
 | `server.ollama_translate_model` | Ollama model for translations | `server.ollama_model` |
 | `remote.url` | server for `translate`, `explain` and `mcp` (`http(s)://host:port`) | none |
 | `remote.token` | that server's token; `config get` shows `(set)`, `--reveal` the token | none |
+| `write.profile` | usual kind of text: `auto`, `email` or `document` | `auto` |
+| `write.audience` | usual reader: `co-worker`, `manager`, `external` or `general` | `general` |
+| `write.off` | checks that are switched off, comma-separated (see below) | none |
+| `write.email.sentence_words`, `write.document.sentence_words` | words in a sentence before it is long (5–100) | `20`, `25` |
+| `write.email.hard_words`, `write.document.hard_words` | words in a sentence before it is hard to read (5–200) | `30`, `35` |
+| `write.email.paragraph_sentences`, `write.document.paragraph_sentences` | sentences in a paragraph (1–50) | `5`, `5` |
+| `write.email.body_sentences`, `write.document.body_sentences` | sentences in the whole text, 0 = no limit (0–200) | `5`, `0` |
+| `write.email.grade`, `write.document.grade` | school grade a long sentence may need (1–20) | `8`, `10` |
+
+Names for `write.off`: `long_sentence`, `hard_to_read`, `simpler_word`, `filler`, `passive`, `harsh`, `vague`, `spelling`, `mechanics`, `consistency`, `parallelism`, `redundant`, `structure`, `missing_part`, `main_message`, `tone`, `grammar`. `filler` includes adverbs. The summary of `write check` names what is off.
+
+```sh
+offlinegloss config set write.off passive,filler
+offlinegloss config set write.email.sentence_words 25
+```
 
 ## Scripting examples
 

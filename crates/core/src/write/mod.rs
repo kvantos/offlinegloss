@@ -127,10 +127,12 @@ impl Category {
 impl std::str::FromStr for Category {
     type Err = String;
     fn from_str(s: &str) -> std::result::Result<Self, String> {
+        // "simpler word" as it is shown, and "simpler-word", mean the same.
+        let name = s.trim().to_lowercase().replace([' ', '-'], "_");
         Category::ALL
             .iter()
             .copied()
-            .find(|c| c.as_str() == s)
+            .find(|c| c.as_str() == name)
             .ok_or_else(|| {
                 let known: Vec<_> = Category::ALL.iter().map(|c| c.as_str()).collect();
                 format!("unknown category '{s}' (known: {})", known.join(", "))

@@ -170,8 +170,8 @@ requests. `R1`–`R10` and `S1` are sections of research.md. "Design inputs" is
 
 **Independent Test**: quickstart.md §5.
 
-- [ ] T051 [P] [US5] CLI tests in `crates/cli/tests/write.rs`: the three acceptance scenarios of US5; default profile and audience; `--profile` wins over the setting; bad values exit 2 and name the range (FR-029, FR-030)
-- [ ] T052 [US5] `write.*` in `crates/cli/src/cmd/config.rs`, an empty value resets; the summary in `crates/cli/src/output.rs` names the categories that are off (contracts/cli.md Settings)
+- [X] T051 [P] [US5] CLI tests in `crates/cli/tests/write.rs`: the three acceptance scenarios of US5; default profile and audience; `--profile` wins over the setting; bad values exit 2 and name the range (FR-029, FR-030)
+- [X] T052 [US5] `write.*` in `crates/cli/src/cmd/config.rs`, an empty value resets; the summary in `crates/cli/src/output.rs` names the categories that are off (contracts/cli.md Settings)
 
 **Checkpoint**: advice that does not fit can be changed.
 

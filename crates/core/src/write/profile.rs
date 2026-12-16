@@ -24,6 +24,26 @@ impl Profile {
     }
 }
 
+impl ProfileChoice {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ProfileChoice::Auto => "auto",
+            ProfileChoice::Email => "email",
+            ProfileChoice::Document => "document",
+        }
+    }
+}
+
+impl std::str::FromStr for ProfileChoice {
+    type Err = String;
+    fn from_str(s: &str) -> std::result::Result<Self, String> {
+        [Self::Auto, Self::Email, Self::Document]
+            .into_iter()
+            .find(|p| p.as_str() == s)
+            .ok_or_else(|| "expected auto, email or document".into())
+    }
+}
+
 impl std::str::FromStr for Profile {
     type Err = String;
     fn from_str(s: &str) -> std::result::Result<Self, String> {
@@ -92,7 +112,33 @@ pub struct LimitSettings {
     pub grade: Option<u32>,
 }
 
+impl Limits {
+    /// The limit called `name` in the settings.
+    pub fn get(&self, name: &str) -> Option<u32> {
+        Some(match name {
+            "sentence_words" => self.sentence_words,
+            "hard_words" => self.hard_words,
+            "paragraph_sentences" => self.paragraph_sentences,
+            "body_sentences" => self.body_sentences,
+            "grade" => self.grade,
+            _ => return None,
+        })
+    }
+}
+
 impl LimitSettings {
+    /// The setting called `name`; `None` in it means the starting value.
+    pub fn get_mut(&mut self, name: &str) -> Option<&mut Option<u32>> {
+        Some(match name {
+            "sentence_words" => &mut self.sentence_words,
+            "hard_words" => &mut self.hard_words,
+            "paragraph_sentences" => &mut self.paragraph_sentences,
+            "body_sentences" => &mut self.body_sentences,
+            "grade" => &mut self.grade,
+            _ => return None,
+        })
+    }
+
     fn over(&self, d: Limits) -> Limits {
         Limits {
             sentence_words: self.sentence_words.unwrap_or(d.sentence_words),
@@ -103,7 +149,8 @@ impl LimitSettings {
         }
     }
 
-    fn validate(&self, section: &str) -> Result<()> {
+    /// `section`: how the messages name these settings.
+    pub fn validate(&self, section: &str) -> Result<()> {
         for (key, value, min, max) in [
             ("sentence_words", self.sentence_words, 5, 100),
             ("hard_words", self.hard_words, 5, 200),

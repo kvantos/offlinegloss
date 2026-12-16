@@ -8,6 +8,7 @@ use offlinegloss_core::lang::Lang;
 use offlinegloss_core::llm::catalog::is_valid_model_id;
 use offlinegloss_core::paths;
 use offlinegloss_core::settings::{self, ColorMode, ServerSettings, Settings};
+use offlinegloss_core::write::{Category, Profile};
 use serde_json::json;
 
 use super::Ctx;
@@ -17,7 +18,8 @@ const KEYS: &str = "history.enabled, catalog_url, output.color, data_dir, model.
 model.catalog_url, model.idle_unload_secs, model.threads, model.context, \
 model.by_language.<zh|en|ru>, translate.target, translate.model, explain.lang, server.listen, \
 server.engine, server.ollama_url, server.ollama_model, server.ollama_translate_model, \
-server.queue_wait_secs, remote.url, remote.token";
+server.queue_wait_secs, remote.url, remote.token, write.profile, write.audience, write.off, \
+write.<email|document>.<sentence_words|hard_words|paragraph_sentences|body_sentences|grade>";
 
 #[derive(Debug, Args)]
 pub struct ConfigArgs {
@@ -35,9 +37,9 @@ enum ConfigCmd {
         reveal: bool,
     },
     /// Change a setting (an empty value resets catalog_url, data_dir, model.active,
-    /// model.catalog_url, translate.model and the server.* and remote.* keys to the
-    /// default and removes a model.by_language rule; server.listen takes a comma-separated
-    /// list)
+    /// model.catalog_url, translate.model and the server.*, remote.* and write.* keys to the
+    /// default and removes a model.by_language rule; server.listen and write.off take
+    /// comma-separated lists)
     Set { key: String, value: String },
 }
 
@@ -53,6 +55,12 @@ fn by_language_key(key: &str) -> Option<CliResult<Lang>> {
             "unknown setting '{key}': model.by_language takes zh, en or ru"
         ))
     }))
+}
+
+/// `write.<profile>.<limit>` → the profile and the limit's name.
+fn limit_key(key: &str) -> Option<(Profile, &str)> {
+    let (profile, limit) = key.strip_prefix("write.")?.split_once('.')?;
+    Some((profile.parse().ok()?, limit))
 }
 
 fn model_id(key: &str, value: &str) -> CliResult<String> {
@@ -78,6 +86,10 @@ fn get(ctx: &Ctx, s: &Settings, key: &str, reveal: bool) -> CliResult<serde_json
     if let Some(lang) = by_language_key(key) {
         return Ok(json!(s.model.by_language.get(&lang?)));
     }
+    if let Some((profile, limit)) = limit_key(key) {
+        let v = s.write.limits(profile).get(limit);
+        return v.map(|v| json!(v)).ok_or_else(|| unknown(key));
+    }
     Ok(match key {
         "history.enabled" => json!(s.history.enabled),
         "catalog_url" => json!(s.catalog_url()),
@@ -101,6 +113,12 @@ fn get(ctx: &Ctx, s: &Settings, key: &str, reveal: bool) -> CliResult<serde_json
         // A secret: shown only on request (contracts/cli.md `config`).
         "remote.token" if reveal => json!(s.remote.token),
         "remote.token" => json!(s.remote.token.as_ref().map(|_| "(set)")),
+        "write.profile" => json!(s.write.profile.as_str()),
+        "write.audience" => json!(s.write.audience.as_str()),
+        "write.off" => {
+            let names: Vec<&str> = s.write.off.iter().map(|c| c.as_str()).collect();
+            json!(names.join(","))
+        }
         _ => return Err(unknown(key)),
     })
 }
@@ -120,6 +138,21 @@ fn set(s: &mut Settings, key: &str, value: &str) -> CliResult<()> {
             s.model.by_language.insert(lang, model_id(key, value)?);
         }
         return Ok(());
+    }
+    if let Some((profile, limit)) = limit_key(key) {
+        let limits = match profile {
+            Profile::Email => &mut s.write.email,
+            Profile::Document => &mut s.write.document,
+        };
+        let slot = limits.get_mut(limit).ok_or_else(|| unknown(key))?;
+        *slot = match value {
+            "" => None,
+            // Anything that is no number fails the range check, which names the range.
+            v => Some(v.parse().unwrap_or(u32::MAX)),
+        };
+        return limits
+            .validate(&format!("write.{}", profile.as_str()))
+            .map_err(|e| CliError::Usage(e.to_string()));
     }
     match key {
         "history.enabled" => {
@@ -215,6 +248,21 @@ fn set(s: &mut Settings, key: &str, value: &str) -> CliResult<()> {
             s.remote.url = Some(value.trim_end_matches('/').to_owned());
         }
         "remote.token" => s.remote.token = opt(value),
+        "write.profile" if value.is_empty() => s.write.profile = Default::default(),
+        "write.profile" => s.write.profile = value.parse().map_err(|e: String| invalid(&e))?,
+        "write.audience" if value.is_empty() => s.write.audience = Default::default(),
+        "write.audience" => s.write.audience = value.parse().map_err(|e: String| invalid(&e))?,
+        "write.off" => {
+            let mut off = value
+                .split(',')
+                .filter(|c| !c.trim().is_empty())
+                .map(str::parse)
+                .collect::<Result<Vec<Category>, _>>()
+                .map_err(|e| invalid(&e))?;
+            off.sort();
+            off.dedup();
+            s.write.off = off;
+        }
         _ => return Err(unknown(key)),
     }
     Ok(())
