@@ -180,9 +180,11 @@ text it is. The user's own words apply everywhere on that machine.
 
 ## R7. Wordings
 
-**Decision**: one request per finding: problem, sentence, two worked examples; 1–3 strings. Dropped:
-equal to the original, not ending like a sentence, or containing a digit, month or weekday that is
-not in the sentence (placeholders in brackets are allowed). Suggestions of rules (a simpler word)
+**Decision**: one request per finding: problem, reader, sentence, two worked examples; 1–3 strings. The
+place is widened to whole sentences. Dropped: equal to the original, not ending like a sentence, or
+containing a digit, month, weekday or other time word that is not in the sentence, or a name that is
+not in the text (placeholders in brackets are allowed). Invented facts in small letters ("two
+weeks") are not noticed. Suggestions of rules (a simpler word)
 need no model.
 
 **Rationale**: the first version without examples gave junk (`": "`) in 5 of 8 cases with Gemma; with
@@ -190,6 +192,13 @@ examples and a grammar that demands a capital letter and an end mark, no answer 
 an invented figure. Gemma and Qwen3.5 4B gave usable wordings for all 8; Qwen3.5 2B did not ("New
 system for order management is in progress"). These are the author's impressions; the maintainer's
 rating (SC-006) decides.
+
+**Measured (T043, 2026-12-16)**: 30 cases with the real reasons of core, Gemma 4 E2B: every case got one
+or two wordings, 7–16 s each, none with an invented date or figure. One invented a place ("in the
+building"), which the checks cannot see. Weak are words that are not precise ("a lot", "soon", "some
+documents"): the model paraphrases instead of leaving a placeholder. A third worked example for them
+was tried and dropped: it did not help on `dev` and changed the meaning of another case. SC-006 is
+open until the maintainer has rated them.
 
 ## R8. Backend, server and MCP
 

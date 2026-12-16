@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use super::analyze::{Answer, Check, analyze, corrections, parse_intent};
 use super::intent::{Audience, Intent};
 use super::prompt::{self, GRAMMAR_BATCH};
-use super::{Category, CheckRequest, WriteSettings};
+use super::{Category, CheckRequest, WriteSettings, wording};
 use crate::cancel::CancelFlag;
 use crate::llm::eval::{EvalHeader, EvalKind, cell, median, opt, rate};
 use crate::llm::{GenRequest, LlmEngine, LlmError};
@@ -67,6 +67,16 @@ pub struct WriteEvalSet {
     pub version: u32,
     pub texts: Vec<EvalText>,
     pub grammar: Vec<GrammarSentence>,
+    pub wordings: Vec<WordingCase>,
+}
+
+/// A sentence with a problem; a person rates the wordings (SC-006).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct WordingCase {
+    pub set: Set,
+    pub audience: Audience,
+    pub problem: String,
+    pub sentence: String,
 }
 
 /// A sentence with one planted grammar mistake, or a correct one.
@@ -150,6 +160,16 @@ pub enum WriteItem {
         ms: u64,
         error: Option<String>,
     },
+    Wording {
+        set: Set,
+        problem: String,
+        sentence: String,
+        /// What a user would see.
+        suggestions: Vec<String>,
+        answers: Vec<AnswerLine>,
+        ms: u64,
+        error: Option<String>,
+    },
 }
 
 impl WriteItem {
@@ -158,20 +178,21 @@ impl WriteItem {
         match self {
             WriteItem::Text(t) => format!("{} ({})", t.id, t.intent.as_str()),
             WriteItem::Grammar { sentences, .. } => format!("{} sentences", sentences.len()),
+            WriteItem::Wording { .. } => "wordings".into(),
         }
     }
 
     pub fn ms(&self) -> u64 {
         match self {
             WriteItem::Text(t) => t.ms,
-            WriteItem::Grammar { ms, .. } => *ms,
+            WriteItem::Grammar { ms, .. } | WriteItem::Wording { ms, .. } => *ms,
         }
     }
 
     pub fn error(&self) -> Option<&str> {
         match self {
             WriteItem::Text(t) => t.error.as_deref(),
-            WriteItem::Grammar { error, .. } => error.as_deref(),
+            WriteItem::Grammar { error, .. } | WriteItem::Wording { error, .. } => error.as_deref(),
         }
     }
 }
@@ -218,7 +239,8 @@ pub fn run(
 ) -> std::io::Result<WriteReport> {
     let texts = texts(set, header.limit);
     let batches = batches(set, header.limit);
-    let planned = texts.len() + batches.len();
+    let wordings = &set.wordings[..header.limit.unwrap_or(usize::MAX).min(set.wordings.len())];
+    let planned = texts.len() + batches.len() + wordings.len();
     let mut report = WriteReport {
         header,
         items: Vec::new(),
@@ -228,7 +250,8 @@ pub fn run(
     let jobs = texts
         .into_iter()
         .map(Job::Text)
-        .chain(batches.into_iter().map(Job::Grammar));
+        .chain(batches.into_iter().map(Job::Grammar))
+        .chain(wordings.iter().map(Job::Wording));
     for job in jobs {
         if stop.is_cancelled() {
             report.incomplete = true;
@@ -237,6 +260,7 @@ pub fn run(
         let item = match job {
             Job::Text(t) => WriteItem::Text(Box::new(run_text(engine, t))),
             Job::Grammar(b) => run_grammar(engine, &b),
+            Job::Wording(c) => run_wording(engine, c),
         };
         serde_json::to_writer(&mut *jsonl, &item)?;
         jsonl.write_all(b"\n")?;
@@ -250,6 +274,7 @@ pub fn run(
 enum Job<'a> {
     Text(&'a EvalText),
     Grammar(Vec<&'a GrammarSentence>),
+    Wording(&'a WordingCase),
 }
 
 /// One greedy generation outside [`analyze`].
@@ -376,6 +401,35 @@ fn run_grammar(engine: &dyn LlmEngine, batch: &[&GrammarSentence]) -> WriteItem 
     }
 }
 
+fn run_wording(engine: &dyn LlmEngine, c: &WordingCase) -> WriteItem {
+    let place = super::Place {
+        start: 0,
+        end: c.sentence.chars().count(),
+        quote: c.sentence.clone(),
+    };
+    let result = wording::wordings(
+        engine,
+        &c.sentence,
+        &place,
+        Some(&c.problem),
+        c.audience,
+        &CancelFlag::new(),
+    );
+    let (suggestions, answers, error) = match result {
+        Ok(w) => (w.suggestions, w.answers, None),
+        Err(e) => (Vec::new(), Vec::new(), Some(e.to_string())),
+    };
+    WriteItem::Wording {
+        set: c.set,
+        problem: c.problem.clone(),
+        sentence: c.sentence.clone(),
+        suggestions,
+        ms: answers.iter().map(|a| a.ms).sum(),
+        answers: answers.into_iter().map(AnswerLine::from).collect(),
+        error,
+    }
+}
+
 // ------------------------------------------------------------------ figures
 
 /// `n` of `of`.
@@ -437,6 +491,9 @@ pub struct WriteSummary {
     pub grammar_false: Share,
     /// Answers that could be read (SC-005).
     pub usable: Share,
+    /// Places with at least one wording; a person judges whether it is better (SC-006).
+    #[serde(default)]
+    pub wordings: Share,
     /// The longest text and the time for it (SC-004).
     pub longest: Option<Longest>,
 }
@@ -499,9 +556,10 @@ pub fn summary(r: &WriteReport) -> WriteSummary {
         .iter()
         .filter_map(|i| match i {
             WriteItem::Text(t) => Some(&**t),
-            WriteItem::Grammar { .. } => None,
+            WriteItem::Grammar { .. } | WriteItem::Wording { .. } => None,
         })
         .collect();
+    let mut wordings = Share::default();
     let (mut found, mut wrong, mut usable) = (Share::default(), Share::default(), Share::default());
     for i in &r.items {
         let answers = match i {
@@ -513,6 +571,14 @@ pub fn summary(r: &WriteReport) -> WriteSummary {
                     let share = if s.error { &mut found } else { &mut wrong };
                     share.add(s.corrected.is_some());
                 }
+                answers
+            }
+            WriteItem::Wording {
+                suggestions,
+                answers,
+                ..
+            } => {
+                wordings.add(!suggestions.is_empty());
                 answers
             }
         };
@@ -531,6 +597,7 @@ pub fn summary(r: &WriteReport) -> WriteSummary {
         grammar_found: found,
         grammar_false: wrong,
         usable,
+        wordings,
         longest: results.iter().max_by_key(|t| t.words).map(|t| Longest {
             id: t.id.clone(),
             words: t.words,
@@ -575,6 +642,7 @@ fn rows(s: &WriteSummary) -> Vec<(String, String)> {
     let mut row = |label: &str, v: String| rows.push((label.to_owned(), v));
     row("Grammar mistakes found", s.grammar_found.to_string());
     row("Correct sentences changed", s.grammar_false.to_string());
+    row("Places with a wording", s.wordings.to_string());
     row("Usable answers", s.usable.to_string());
     row(
         "Longest text",
@@ -699,6 +767,38 @@ pub fn render_markdown(r: &WriteReport) -> String {
                 cell(s.corrected.as_deref().unwrap_or("–")),
             ));
         }
+    }
+    out.push_str(
+        "\n## Wordings\n\nRating: 1 when at least one wording keeps the meaning and is better than \
+         the original, else 0.\n\n| # | Set | Problem | Original | Wordings | Rating |\n\
+         |---|---|---|---|---|---|\n",
+    );
+    let mut n = 0;
+    for i in &r.items {
+        let WriteItem::Wording {
+            set,
+            problem,
+            sentence,
+            suggestions,
+            error,
+            ..
+        } = i
+        else {
+            continue;
+        };
+        n += 1;
+        let found = match error {
+            Some(e) => format!("**error:** {e}"),
+            None if suggestions.is_empty() => "–".into(),
+            None => suggestions.join("\n"),
+        };
+        out.push_str(&format!(
+            "| {n} | {} | {} | {} | {} | |\n",
+            set.label(),
+            cell(problem),
+            cell(sentence),
+            cell(&found),
+        ));
     }
     out
 }

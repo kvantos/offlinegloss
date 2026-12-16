@@ -11,7 +11,7 @@ use super::{Backend, EngineLoader, LoadSpec};
 use crate::api::{
     BackendInfo, DictionaryEvent, EngineInfo, ExplainApiRequest, ExplainResult, LoadState,
     MetaEvent, ModelRole, Operation, StatusEvent, StreamEvent, TranslateApiRequest,
-    TranslateResult,
+    TranslateResult, WordingsRequest, WordingsResult,
 };
 use crate::cancel::CancelFlag;
 use crate::lang::Lang;
@@ -26,7 +26,7 @@ use crate::settings::Settings;
 use crate::sysmem::{self, DeviceClass};
 use crate::userdata::db::UserDb;
 use crate::write::analyze::{self, Analysis};
-use crate::write::{CheckRequest, ModelRun};
+use crate::write::{CheckRequest, ModelRun, wording};
 use crate::{CoreError, Result};
 
 /// A memory situation the owner may want to show or decide on.
@@ -449,6 +449,47 @@ impl Backend for LocalBackend {
             error: None,
         };
         Ok((result?, run))
+    }
+
+    fn write_wordings(
+        &self,
+        req: &WordingsRequest,
+        cancel: &CancelFlag,
+        on_event: &mut dyn FnMut(StreamEvent),
+    ) -> std::result::Result<WordingsResult, LlmError> {
+        // Before a model is loaded for nothing.
+        let place = wording::place(&req.text, req.start, req.end)?;
+        if let Some(p) = &req.problem {
+            wording::validate_problem(p)?;
+        }
+        let choice = registry::choose_write(
+            &self.db()?,
+            &self.paths,
+            &self.settings,
+            req.model.as_deref(),
+        )?;
+        on_event(Self::meta(&choice, None));
+
+        let mut slot = self.state();
+        let loaded = self.ensure_loaded(&mut slot, &choice.model, cancel, on_event)?;
+        let started = Instant::now();
+        let result = wording::wordings(
+            loaded.engine.as_ref(),
+            &req.text,
+            &place,
+            req.problem.as_deref(),
+            req.audience.unwrap_or(self.settings.write.audience),
+            cancel,
+        );
+        loaded.last_used = Instant::now();
+        Ok(WordingsResult {
+            place,
+            suggestions: result?.suggestions,
+            model: choice.model.id.clone(),
+            model_reason: choice.reason.as_str().to_owned(),
+            notes: choice.notes,
+            ms: started.elapsed().as_millis() as u64,
+        })
     }
 
     fn unload_if_idle(&self, now: Instant) {

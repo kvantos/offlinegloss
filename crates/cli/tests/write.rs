@@ -171,6 +171,7 @@ fn nothing_is_stored() {
         vec!["write", "check", &t],
         vec!["--json", "write", "check", &t],
         vec!["write", "check", &t, "--ai"],
+        vec!["write", "wordings", &t, "--quote", "We"],
     ] {
         assert_eq!(env.run(&args).0, 0);
     }
@@ -384,4 +385,92 @@ fn instructions_in_the_text_change_nothing() {
         "only in the text itself: {out}"
     );
     assert!(out.contains("missing part"));
+}
+
+// ------------------------------------------------------------------ US3: wordings
+
+const USE_IT: &str =
+    r#"{"wordings":["We use the new contract.","We use the contract by Friday."]}"#;
+
+#[test]
+fn wordings_for_a_finding_or_a_quote() {
+    let env = ai_env(&[USE_IT]);
+    let (_, v) = env.json(&["write", "check", ASK]);
+    let n = 1 + v["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|f| f["places"][0]["quote"] == "utilize")
+        .unwrap();
+    let file = env.t.dir.path().join("mail.txt");
+    std::fs::write(&file, ASK).unwrap();
+    let file_arg = file.to_str().unwrap();
+
+    // The invented date is dropped; only the wording goes to stdout.
+    let n = n.to_string();
+    let (code, out, err) = env.run(&["write", "wordings", "--file", file_arg, "--finding", &n]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(out, "We use the new contract.\n");
+    assert!(
+        err.contains("instead of: We utilize the new contract."),
+        "{err}"
+    );
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), ASK);
+
+    let args = [
+        "write",
+        "wordings",
+        ASK,
+        "--quote",
+        "UTILIZE the new",
+        "--problem",
+        "Long.",
+    ];
+    let (code, v) = env.json(&args);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["suggestions"].as_array().unwrap().len(), 1);
+    assert_eq!(v["place"]["quote"], "We utilize the new contract.");
+    assert_eq!(
+        (&v["model"], &v["model_reason"]),
+        (&"tiny".into(), &"active".into())
+    );
+}
+
+#[test]
+fn no_better_wording() {
+    let env = ai_env(&[r#"{"wordings":["We utilize the new contract."]}"#]);
+    let (code, out, _) = env.run(&["write", "wordings", ASK, "--quote", "utilize"]);
+    assert_eq!((code, out.as_str()), (0, "no better wording found\n"));
+}
+
+#[test]
+fn wordings_need_a_place_in_the_text() {
+    let env = Env::new();
+    let long = format!("We utilize it. {}", "We left. ".repeat(1_200));
+    for (args, code, message) in [
+        (vec![ASK, "--quote", "banana"], 1, "not in the text"),
+        (vec![ASK, "--finding", "99"], 1, "no finding 99"),
+        (vec![ASK, "--finding", "0"], 1, "no finding 0"),
+        (
+            vec!["Hi Anna, we left.", "--profile", "email", "--finding", "1"],
+            2,
+            "whole text",
+        ),
+        (vec![ASK], 2, "--quote"),
+        (
+            vec![ASK, "--quote", "soon", "--finding", "1"],
+            2,
+            "cannot be used",
+        ),
+        (vec![long.as_str(), "--quote", "utilize"], 2, "10000"),
+        // Everything is right, but there is no model.
+        (vec![ASK, "--quote", "utilize"], 6, "model"),
+    ] {
+        let mut a = vec!["write", "wordings"];
+        a.extend(&args);
+        let (c, out, err) = env.run(&a);
+        assert_eq!(c, code, "{err}");
+        assert!(err.contains(message), "{err}");
+        assert!(out.is_empty());
+    }
 }

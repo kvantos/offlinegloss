@@ -13,7 +13,7 @@ use crate::dict::EntryHit;
 use crate::lang::Lang;
 use crate::llm::LlmError;
 use crate::llm::explain::Explanation;
-use crate::write::{Finding, Intent, MainMessage, Summary, Tone};
+use crate::write::{Audience, Finding, Intent, MainMessage, Place, Summary, Tone};
 
 /// The API version this build speaks (`/v1`).
 pub const API_VERSION: u32 = 1;
@@ -189,6 +189,36 @@ pub struct ExplainResult {
     pub model_reason: String,
     #[serde(default)]
     pub notes: Vec<String>,
+}
+
+/// `POST /v1/write/wordings` (specs/008-writing-assistant contracts/http-api.md).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WordingsRequest {
+    pub text: String,
+    /// Characters from 0, `end` exclusive.
+    pub start: usize,
+    pub end: usize,
+    /// What is wrong with the place.
+    #[serde(default)]
+    pub problem: Option<String>,
+    #[serde(default)]
+    pub audience: Option<Audience>,
+    #[serde(default)]
+    pub model: Option<String>,
+}
+
+/// Its answer (= `write wordings --json`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WordingsResult {
+    /// What a suggestion replaces: the place of the request, widened to whole sentences.
+    pub place: Place,
+    /// At most three; empty when there is no better wording.
+    pub suggestions: Vec<String>,
+    pub model: String,
+    pub model_reason: String,
+    #[serde(default)]
+    pub notes: Vec<String>,
+    pub ms: u64,
 }
 
 /// State in a `status` event.

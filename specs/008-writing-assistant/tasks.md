@@ -128,14 +128,14 @@ requests. `R1`–`R10` and `S1` are sections of research.md. "Design inputs" is
 
 ### Tests (write first)
 
-- [ ] T039 [P] [US3] Wording tests in `crates/core/tests/write_wording.rs`: recorded answers and hand-written bad ones; dropped when equal to the original, unfinished, or with a digit, month or weekday that is not in the sentence; `[day, time]` allowed; at most three (R7; FR-023, FR-024)
-- [ ] T040 [P] [US3] CLI tests in `crates/cli/tests/write.rs`: `--finding N` has the number of `write check`; `--quote` not in the text exit 1; no usable wording exit 0 with its message; the file is unchanged (contracts/cli.md `write wordings`)
+- [X] T039 [P] [US3] Wording tests in `crates/core/tests/write_wording.rs`: recorded answers and hand-written bad ones; dropped when equal to the original, unfinished, or with a digit, month or weekday that is not in the sentence; `[day, time]` allowed; at most three (R7; FR-023, FR-024)
+- [X] T040 [P] [US3] CLI tests in `crates/cli/tests/write.rs`: `--finding N` has the number of `write check`; `--quote` not in the text exit 1; no usable wording exit 0 with its message; the file is unchanged (contracts/cli.md `write wordings`)
 
 ### Implementation
 
-- [ ] T041 [US3] Wording request and checks in `crates/core/src/write/wording.rs`, `Backend::write_wordings` in `crates/core/src/backend.rs` and `crates/core/src/backend/local.rs` (R7)
-- [ ] T042 [US3] `write wordings` in `crates/cli/src/cmd/write.rs` (contracts/cli.md `write wordings`)
-- [ ] T043 [US3] 30 findings for wordings in `crates/core/src/write/eval_write_v1.json` and their output in the report of `eval --only write` as a list the maintainer can rate (R10; SC-006)
+- [X] T041 [US3] Wording request and checks in `crates/core/src/write/wording.rs`, `Backend::write_wordings` in `crates/core/src/backend.rs` and `crates/core/src/backend/local.rs` (R7)
+- [X] T042 [US3] `write wordings` in `crates/cli/src/cmd/write.rs` (contracts/cli.md `write wordings`)
+- [X] T043 [US3] 30 findings for wordings in `crates/core/src/write/eval_write_v1.json` and their output in the report of `eval --only write` as a list the maintainer can rate (R10; SC-006)
 
 **Checkpoint**: a finding can be turned into a fix.
 

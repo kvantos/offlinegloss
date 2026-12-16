@@ -12,7 +12,7 @@ use std::time::Instant;
 use crate::api::DictInfo;
 use crate::api::{
     BackendInfo, ExplainApiRequest, ExplainResult, FindingsEvent, StreamEvent, TranslateApiRequest,
-    TranslateResult,
+    TranslateResult, WordingsRequest, WordingsResult,
 };
 use crate::cancel::CancelFlag;
 use crate::dict::{self, EntryHit, LookupQuery};
@@ -62,6 +62,19 @@ pub trait Backend: Send + Sync {
         Err(LlmError::EngineUnavailable(
             "the AI writing check is not offered there; add --local to use this machine's model"
                 .into(),
+        ))
+    }
+
+    /// Other wordings for one place of a text (specs/008-writing-assistant research R7).
+    /// `on_event` gets `meta` and `status`.
+    fn write_wordings(
+        &self,
+        _req: &WordingsRequest,
+        _cancel: &CancelFlag,
+        _on_event: &mut dyn FnMut(StreamEvent),
+    ) -> Result<WordingsResult, LlmError> {
+        Err(LlmError::EngineUnavailable(
+            "wordings are not offered there; add --local to use this machine's model".into(),
         ))
     }
 

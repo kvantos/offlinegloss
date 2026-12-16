@@ -41,7 +41,7 @@ pub fn validate_length(text: &str) -> Result<()> {
 
 /// Lowercase runs of letters and digits with their places; everything else is ignored when
 /// words are compared, so quotes may differ in punctuation, spacing and capitals.
-fn tokens(s: &str) -> Vec<(String, Span)> {
+pub(super) fn tokens(s: &str) -> Vec<(String, Span)> {
     let mut out: Vec<(String, Span)> = Vec::new();
     for (i, c) in s.char_indices() {
         if !c.is_alphanumeric() {
@@ -59,7 +59,7 @@ fn tokens(s: &str) -> Vec<(String, Span)> {
     out
 }
 
-fn same_words(a: &str, b: &str) -> bool {
+pub(super) fn same_words(a: &str, b: &str) -> bool {
     let (a, b) = (tokens(a), tokens(b));
     a.iter().map(|t| &t.0).eq(b.iter().map(|t| &t.0))
 }
@@ -106,12 +106,12 @@ fn is_placeholder(quote: &str) -> bool {
 }
 
 /// A whole word or phrase of `list` in `s`.
-fn has_phrase(s: &str, list: &[String]) -> bool {
+pub(super) fn has_phrase(s: &str, list: &[String]) -> bool {
     let q = Quotes::new(s);
     list.iter().any(|p| !q.find(p).is_empty())
 }
 
-fn has_digit(s: &str) -> bool {
+pub(super) fn has_digit(s: &str) -> bool {
     s.chars().any(|c| c.is_ascii_digit())
 }
 
@@ -167,7 +167,7 @@ pub struct Correction {
 }
 
 /// The JSON value in `raw`; text around it (code fences) is ignored.
-fn json_value(raw: &str, open: char, close: char) -> Option<Value> {
+pub(super) fn json_value(raw: &str, open: char, close: char) -> Option<Value> {
     let raw = strip_think(raw);
     let (start, end) = (raw.find(open)?, raw.rfind(close)?);
     serde_json::from_str(raw.get(start..=end)?).ok()
@@ -460,6 +460,7 @@ pub enum Check {
     Parts,
     Tone,
     Grammar,
+    Wordings,
 }
 
 impl Check {
@@ -469,6 +470,7 @@ impl Check {
             Check::Parts => "parts",
             Check::Tone => "tone",
             Check::Grammar => "grammar",
+            Check::Wordings => "wordings",
         }
     }
 }
@@ -526,45 +528,69 @@ struct Runner<'a> {
 }
 
 impl Runner<'_> {
-    /// Asks, and asks once more when the answer cannot be read; then the check is listed as
-    /// skipped and the others still count (FR-020).
+    /// [`ask_twice`]; without a readable answer the check is listed as skipped and the others
+    /// still count (FR-020).
     fn ask<T>(
         &mut self,
         check: Check,
-        mut req: GenRequest,
+        req: GenRequest,
         parse: impl Fn(&str) -> Option<T>,
     ) -> std::result::Result<Option<T>, LlmError> {
-        for attempt in 0..2 {
-            if self.cancel.is_cancelled() {
-                return Err(LlmError::Cancelled);
-            }
-            if attempt == 1 {
-                req.temperature = RETRY_TEMPERATURE;
-            }
-            let started = Instant::now();
-            let out = self.engine.generate(&req, self.cancel, &mut |_| {})?;
-            if out.end == GenEnd::Cancelled || self.cancel.is_cancelled() {
-                return Err(LlmError::Cancelled);
-            }
-            let parsed = parse(&out.text);
-            self.answers.push(Answer {
-                check,
-                raw: out.text,
-                readable: parsed.is_some(),
-                ms: started.elapsed().as_millis() as u64,
-            });
-            if parsed.is_some() {
-                return Ok(parsed);
-            }
-        }
-        if !self.skipped.iter().any(|s| s.check == check.as_str()) {
+        let (parsed, answers) = ask_twice(self.engine, self.cancel, check, req, parse)?;
+        self.answers.extend(answers);
+        if parsed.is_none() && !self.skipped.iter().any(|s| s.check == check.as_str()) {
             self.skipped.push(Skipped {
                 check: check.as_str().into(),
                 reason: en::rules().reason("model_unreadable", &[]),
             });
         }
-        Ok(None)
+        Ok(parsed)
     }
+}
+
+/// Asks, and asks once more when the answer cannot be read. Returns every answer.
+pub(super) fn ask_twice<T>(
+    engine: &dyn LlmEngine,
+    cancel: &CancelFlag,
+    check: Check,
+    mut req: GenRequest,
+    parse: impl Fn(&str) -> Option<T>,
+) -> std::result::Result<(Option<T>, Vec<Answer>), LlmError> {
+    let mut answers = Vec::new();
+    for attempt in 0..2 {
+        if cancel.is_cancelled() {
+            return Err(LlmError::Cancelled);
+        }
+        if attempt == 1 {
+            req.temperature = RETRY_TEMPERATURE;
+        }
+        let started = Instant::now();
+        let out = engine.generate(&req, cancel, &mut |_| {})?;
+        if out.end == GenEnd::Cancelled || cancel.is_cancelled() {
+            return Err(LlmError::Cancelled);
+        }
+        let parsed = parse(&out.text);
+        answers.push(Answer {
+            check,
+            raw: out.text,
+            readable: parsed.is_some(),
+            ms: started.elapsed().as_millis() as u64,
+        });
+        if parsed.is_some() {
+            return Ok((parsed, answers));
+        }
+    }
+    Ok((None, answers))
+}
+
+/// Translation-only models cannot do any of this (FR-022).
+pub(super) fn needs_general_model(engine: &dyn LlmEngine) -> std::result::Result<(), LlmError> {
+    if engine.model_info().prompt_format == PromptFormat::LangTag {
+        return Err(LlmError::ModelNeeded(
+            "the writing check needs a general model; a translation-only model cannot do it".into(),
+        ));
+    }
+    Ok(())
 }
 
 /// Turns checked answers into findings with ids in the order they come.
@@ -615,11 +641,7 @@ pub fn analyze(
 ) -> std::result::Result<Analysis, LlmError> {
     super::validate_text(&req.text)?;
     validate_length(&req.text)?;
-    if engine.model_info().prompt_format == PromptFormat::LangTag {
-        return Err(LlmError::ModelNeeded(
-            "the writing check needs a general model; a translation-only model cannot do it".into(),
-        ));
-    }
+    needs_general_model(engine)?;
     let lang = en::rules();
     let text = req.text.as_str();
     let audience = req.audience.unwrap_or(settings.audience);

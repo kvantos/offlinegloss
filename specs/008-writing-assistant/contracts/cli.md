@@ -73,8 +73,11 @@ offlinegloss write wordings [TEXT | --file <PATH>] --quote <WORDS> [--problem <W
 
 Up to three other wordings for one place, one per line; placeholders look like `[day, time]`.
 `--finding N` is the number from `write check` (rule findings; the same text and settings give the
-same numbers). `--quote` names any place by its exact words; not in the text: exit 1. No usable
-wording: `no better wording found`, exit 0. Always uses a model (`--ai` is not needed).
+same numbers); no such number: exit 1; a finding about the whole text: exit 2. `--quote` names any
+place by its words, for example one that the AI check found; not in the text: exit 1. One of the two
+is required. A wording replaces the whole sentence around the place, which is named on stderr
+(`instead of: …`); only the wordings go to stdout. No usable wording: `no better wording found`,
+exit 0. Always uses a model (`--ai` is not needed).
 
 ## `write review`
 

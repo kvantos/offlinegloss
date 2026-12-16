@@ -274,6 +274,7 @@ fn writing_env() -> Env {
                 r#"{"words":"","tone":"fits","reason":"Fine."}"#,
             ),
             rule("You check English grammar", "[]"),
+            rule("Problem:", r#"{"wordings":["It is better now."]}"#),
         ],
         fallback: Some(ScriptedTurn::text(&["not readable"])),
         ..Script::default()
@@ -289,7 +290,7 @@ fn writing_set_has_its_own_report() {
     let (code, stdout, err) = e.run(&["eval", "--only", "write", "--limit", "2", "--out", out]);
     assert_eq!(code, 0, "{err}");
     assert!(err.contains("writing set v1"), "{err}");
-    assert!(err.contains("[1/6] r1 (request)"), "{err}");
+    assert!(err.contains("[1/8] r1 (request)"), "{err}");
     assert!(stdout.starts_with("| Writing check |"), "{stdout}");
     // r1 misses `by_when`; r2 and the others are complete or are not.
     assert!(
@@ -305,14 +306,16 @@ fn writing_set_has_its_own_report() {
         "{md}"
     );
     assert!(md.contains("partial: first 2 texts"));
-    assert_eq!(jsonl.lines().count(), 6);
+    assert!(stdout.contains("| Places with a wording | 2/2 (100%) |"));
+    assert!(md.contains("| It is better now. | |"), "{md}");
+    assert_eq!(jsonl.lines().count(), 8);
     let v: serde_json::Value = serde_json::from_str(jsonl.lines().next().unwrap()).unwrap();
     assert_eq!((&v["kind"], &v["id"]), (&"text".into(), &"r1".into()));
     assert_eq!(v["answers"][0]["raw"], "request");
 
     let (code, v) = e.json(&["eval", "--only", "write", "--limit", "1", "--out", out]);
     assert_eq!(code, 0);
-    assert_eq!((&v["kind"], &v["done"]), (&"write".into(), &3.into()));
+    assert_eq!((&v["kind"], &v["done"]), (&"write".into(), &4.into()));
 }
 
 #[test]

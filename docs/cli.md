@@ -285,6 +285,18 @@ the findings already shown stay. At most 10,000 characters.
 The model only points at words that are in your text, and it can still be wrong or miss something:
 read its findings as questions, not as corrections. It does not rewrite the text.
 
+### Other wordings for one place
+
+```sh
+offlinegloss write wordings --file mail.txt --finding 3
+offlinegloss write wordings --file mail.txt --quote "in order to" --problem "too long"
+```
+
+Prints up to three other wordings for the sentence around that place, one per line. `--finding` is
+the number that `write check` shows without `--ai`; `--quote` names any words of the text. Missing
+facts appear as `[day, time]`; wordings with a new date, figure or name are left out. The model can
+still change the meaning, so read them before you use one. The file is not changed.
+
 ## Home server
 
 One machine runs `offlinegloss serve`; other devices use its model for `translate` and

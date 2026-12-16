@@ -10,6 +10,7 @@ pub mod profile;
 pub mod prompt;
 pub mod rules;
 pub mod text;
+pub mod wording;
 
 use std::collections::BTreeMap;
 

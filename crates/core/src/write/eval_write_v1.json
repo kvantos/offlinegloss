@@ -855,37 +855,35 @@
   }
  ],
  "wordings": [
-  {
-   "problem": "long sentence",
-   "sentence": "Because the supplier, who had already told us in March that the parts would be late, did not answer our last three messages, we decided to look for another company that can deliver before the end of the summer."
-  },
-  {
-   "problem": "passive voice",
-   "sentence": "The decision was made by the board to postpone the launch."
-  },
-  {
-   "problem": "demanding",
-   "sentence": "You must send me the figures today, I want all of them."
-  },
-  {
-   "problem": "vague",
-   "sentence": "Please send the document ASAP, it is relevant for some people."
-  },
-  {
-   "problem": "blame",
-   "sentence": "You forgot to attach the file again."
-  },
-  {
-   "problem": "missing deadline",
-   "sentence": "Could you please review the contract?"
-  },
-  {
-   "problem": "hard to read",
-   "sentence": "The implementation of the utilization of the new system for the purpose of the management of orders is in progress."
-  },
-  {
-   "problem": "late main point",
-   "sentence": "We had many meetings and talked to several teams, and in the end it turned out that we need two more weeks."
-  }
- ]
+    {"set": "dev", "audience": "external", "problem": "This sentence has many parts joined by commas or linking words. Give each idea its own sentence.", "sentence": "Because the supplier, who had already told us in March that the parts would be late, did not answer our last three messages, we decided to look for another company that can deliver before the end of the summer."},
+    {"set": "dev", "audience": "manager", "problem": "Passive: the reader cannot always see who acts. Fine when you want to avoid blaming someone.", "sentence": "The decision was made by the board to postpone the launch."},
+    {"set": "dev", "audience": "co_worker", "problem": "For a co-worker, this can sound like an order. A question such as \"Could you please …?\" is more polite.", "sentence": "You must send me the figures today, I want all of them."},
+    {"set": "dev", "audience": "general", "problem": "“ASAP”: Not precise: by when?.", "sentence": "Please send the document ASAP, it is relevant for some people."},
+    {"set": "dev", "audience": "co_worker", "problem": "For a co-worker, this can sound like blame. Say what happened and what you need, without accusing anyone.", "sentence": "You forgot to attach the file again."},
+    {"set": "dev", "audience": "manager", "problem": "The text does not say by when you need it.", "sentence": "Could you please review the contract?"},
+    {"set": "dev", "audience": "general", "problem": "This sentence has 20 words and is hard to follow. Split it into two or three.", "sentence": "The implementation of the utilization of the new system for the purpose of the management of orders is in progress."},
+    {"set": "dev", "audience": "manager", "problem": "This looks like the main message, but it comes late. Put it in the first two or three sentences.", "sentence": "We had many meetings and talked to several teams, and in the end it turned out that we need two more weeks."},
+    {"set": "dev", "audience": "co_worker", "problem": "“utilize”: A shorter word reads faster. Better: use", "sentence": "We utilize the shared calendar to plan the support shifts."},
+    {"set": "dev", "audience": "manager", "problem": "These words say more than they need to.", "sentence": "In the event that the delivery is late, we will make a decision about the opening date at a later point in time."},
+    {"set": "dev", "audience": "co_worker", "problem": "“some documents”: Not precise: which ones?.", "sentence": "Please bring some documents to the meeting."},
+    {"set": "dev", "audience": "external", "problem": "This can be too casual for a customer or partner. Use neutral words.", "sentence": "Hey, no worries, we'll sort that invoice thing out for you."},
+    {"set": "held_out", "audience": "manager", "problem": "This sentence has 39 words and is hard to follow. Split it into two or three.", "sentence": "The old backup system, which was installed in 2017 and has been repaired four times since then, stopped again last night, and although the team restored most of the files, the reports from the last week are still missing."},
+    {"set": "held_out", "audience": "co_worker", "problem": "This sentence has many parts joined by commas or linking words. Give each idea its own sentence.", "sentence": "The training starts at 9:00 in room 12, and you need your badge to get in, which you can pick up at the front desk, where Ivan will also give you the course book."},
+    {"set": "held_out", "audience": "general", "problem": "This sentence has many parts joined by commas or linking words. Give each idea its own sentence.", "sentence": "If you want to change your parking place, fill in the form on the intranet, print it, let your team lead sign it, and then bring it to the office on the first floor before the 20th."},
+    {"set": "held_out", "audience": "manager", "problem": "Passive: the reader cannot always see who acts. Fine when you want to avoid blaming someone.", "sentence": "The contract was not signed because the price was changed by the supplier."},
+    {"set": "held_out", "audience": "external", "problem": "Passive: the reader cannot always see who acts. Fine when you want to avoid blaming someone.", "sentence": "Your order was sent to the wrong address by our warehouse."},
+    {"set": "held_out", "audience": "general", "problem": "Passive: the reader cannot always see who acts. Fine when you want to avoid blaming someone.", "sentence": "The new rules must be read by all employees before the audit."},
+    {"set": "held_out", "audience": "co_worker", "problem": "For a co-worker, this can sound like an order. A question such as \"Could you please …?\" is more polite.", "sentence": "I need you to finish the slides today."},
+    {"set": "held_out", "audience": "manager", "problem": "For a manager, this can sound like an order. A question such as \"Could you please …?\" is more polite.", "sentence": "You have to approve my travel request by Thursday."},
+    {"set": "held_out", "audience": "external", "problem": "For a customer or partner, this can sound like an order. A question such as \"Could you please …?\" is more polite.", "sentence": "Pay the open invoice of 1,250 euros immediately."},
+    {"set": "held_out", "audience": "co_worker", "problem": "For a co-worker, this can sound like blame. Say what happened and what you need, without accusing anyone.", "sentence": "Because you did not answer, we lost two days."},
+    {"set": "held_out", "audience": "external", "problem": "For a customer or partner, this can sound like blame. Say what happened and what you need, without accusing anyone.", "sentence": "You did not read our offer carefully, so you ordered the wrong size."},
+    {"set": "held_out", "audience": "co_worker", "problem": "The text does not say by when you need it.", "sentence": "Please send me your comments on the draft."},
+    {"set": "held_out", "audience": "general", "problem": "The text does not say where it takes place.", "sentence": "The fire drill is on Wednesday at 11:00."},
+    {"set": "held_out", "audience": "manager", "problem": "“soon”: Not precise: when exactly?.", "sentence": "I will send you the budget for next year soon."},
+    {"set": "held_out", "audience": "general", "problem": "“a lot”: Not precise: how many, or how much?.", "sentence": "The new heating saves a lot of energy."},
+    {"set": "held_out", "audience": "general", "problem": "These words say more than they need to.", "sentence": "Due to the fact that the lift is out of order, we kindly ask you to make use of the stairs."},
+    {"set": "held_out", "audience": "external", "problem": "This is stiffer than a customer or partner needs. Use shorter, everyday words.", "sentence": "We hereby wish to inform you that the aforementioned documents have been duly received."},
+    {"set": "held_out", "audience": "manager", "problem": "This looks like the main message, but it comes late. Put it in the first two or three sentences.", "sentence": "I looked at three offers, compared the prices and talked to the users, and I suggest that we buy the second one."}
+  ]
 }

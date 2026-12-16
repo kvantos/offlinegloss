@@ -64,11 +64,14 @@ Streaming events: `findings` with the rule findings (always first and before wai
 otherwise `invalid_input`. `problem` up to 300 characters, optional.
 
 ```json
-{ "suggestions": ["Could you please review the contract by [day, time]?"],
+{ "place": { "start": 0, "end": 37, "quote": "Could you please review the contract?" },
+  "suggestions": ["Could you please review the contract by [day, time]?"],
   "model": "gemma-4-e2b-q4km", "model_reason": "active", "notes": [], "ms": 6200 }
 ```
 
-0–3 suggestions, each a replacement for exactly that place. No operation rewrites a whole text
+`place` is the place of the request widened to whole sentences: a wording for one word often changes
+the words around it. Places in more than one paragraph are refused. 0–3 suggestions, each a
+replacement for the whole `place`. No operation rewrites a whole text
 (FR-025).
 
 ## Compatibility

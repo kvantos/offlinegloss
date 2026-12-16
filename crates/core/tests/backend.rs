@@ -5,7 +5,8 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use offlinegloss_core::api::{
-    ErrorCode, ExplainApiRequest, LoadState, StreamEvent, TranslateApiRequest, api_error,
+    ErrorCode, ExplainApiRequest, LoadState, StreamEvent, TranslateApiRequest, WordingsRequest,
+    api_error,
 };
 use offlinegloss_core::backend::{Backend, LocalBackend, LocalOptions, MemoryNotice};
 use offlinegloss_core::cancel::CancelFlag;
@@ -547,4 +548,46 @@ fn write_analyze_events_and_model() {
         .unwrap_err();
     assert_eq!(api_error(&e).code, ErrorCode::InvalidInput);
     assert!(loader.loads().is_empty());
+}
+
+/// 008 US3: the place is widened and checked before a model is loaded.
+#[test]
+fn write_wordings_result() {
+    let env = Env::new();
+    env.install("gen");
+    let loader = ScriptedLoader::new(Script::turns(vec![ScriptedTurn::text(&[
+        r#"{"wordings":["We use it."]}"#,
+    ])]));
+    let backend = env.backend(&loader);
+    let mut req = WordingsRequest {
+        text: "We utilize it. Bye.".into(),
+        start: 3,
+        end: 40,
+        problem: None,
+        audience: None,
+        model: None,
+    };
+    let run = |req: &WordingsRequest| backend.write_wordings(req, &CancelFlag::new(), &mut |_| {});
+    assert_eq!(
+        api_error(&run(&req).unwrap_err()).code,
+        ErrorCode::InvalidInput
+    );
+    req.end = 10;
+    req.problem = Some("x".repeat(301));
+    assert_eq!(
+        api_error(&run(&req).unwrap_err()).code,
+        ErrorCode::InvalidInput
+    );
+    assert!(loader.loads().is_empty());
+    req.problem = None;
+    let r = run(&req).unwrap();
+    assert_eq!(r.suggestions, ["We use it."]);
+    assert_eq!(
+        (r.place.start, r.place.end, r.place.quote.as_str()),
+        (0, 14, "We utilize it.")
+    );
+    assert_eq!(
+        (r.model.as_str(), r.model_reason.as_str()),
+        ("gen", "active")
+    );
 }
