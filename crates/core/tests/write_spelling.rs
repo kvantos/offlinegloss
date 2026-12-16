@@ -3,6 +3,7 @@
 use offlinegloss_core::dict::ogdict::KeySpec;
 use offlinegloss_core::dict::{Entry, Sense};
 use offlinegloss_core::test_util::{TestData, entry, install_dict, sense, test_meta};
+use offlinegloss_core::userdata::write_marks;
 use offlinegloss_core::write::{
     CheckRequest, CheckResult, Finding, Priority, Speller, WriteSettings, check_rules,
 };
@@ -120,7 +121,8 @@ fn names_quotes_and_other_scripts_are_not_reported() {
 #[test]
 fn own_words_are_respected() {
     let t = data();
-    let s = speller(&t).with_own_words(["Kubelet".to_owned()]);
+    write_marks::add_words(&t.db(), &["Kubelet".to_owned()]).unwrap();
+    let s = speller(&t);
     assert!(
         check("The kubelet is in the kubelet-report.", &s)
             .findings

@@ -2,7 +2,7 @@
 //! (specs/008-writing-assistant contracts/cli.md `write check`).
 
 use offlinegloss_core::write::text::CharMap;
-use offlinegloss_core::write::{Category, CheckResult, Finding, MainMessage};
+use offlinegloss_core::write::{Category, CheckResult, Finding, MainMessage, Place};
 use owo_colors::{AnsiColors, OwoColorize};
 
 use super::Output;
@@ -150,6 +150,9 @@ impl Rows {
                 why.push_str(" → ");
                 why.push_str(&f.suggestions.join(" / "));
             }
+            if f.hidden {
+                why.insert_str(0, "(hidden) ");
+            }
             (no, f.category, quote, visible(&why))
         };
         Self(findings.iter().enumerate().map(row).collect())
@@ -194,6 +197,57 @@ fn table(out: &Output, findings: &[Finding]) -> String {
         pad("TEXT", w.quote)
     );
     out.dim(&head) + "\n" + &rows.render(out, w)
+}
+
+/// One finding of a review: its sentence with the place marked, the reason and the numbered
+/// `choices`. `left`: how many findings follow.
+pub fn card(
+    out: &Output,
+    f: &Finding,
+    sentence: Option<&Place>,
+    choices: &[String],
+    left: usize,
+) -> String {
+    let mut head = paint(out, &f.category.label(), f.category);
+    if f.hidden {
+        head.push_str(" (hidden)");
+    }
+    if left > 0 {
+        head.push_str(&out.dim(&format!(" · {left} more")));
+    }
+    let mut s = format!("\n{head}\n");
+    let mut lines = |text: &str, indent: &str| {
+        for l in wrap(text, WIDTH - indent.len()) {
+            s.push_str(&format!("{indent}{l}\n"));
+        }
+    };
+    if let (Some(p), Some(sentence)) = (f.places.first(), sentence) {
+        let chars: Vec<char> = sentence.quote.chars().collect();
+        let (a, b) = (p.start - sentence.start, p.end - sentence.start);
+        let part = |r: &[char]| visible(&r.iter().collect::<String>());
+        lines(
+            &format!(
+                "{}{}{}{}{}",
+                part(&chars[..a]),
+                paint(out, "[", f.category),
+                part(&chars[a..b]),
+                paint(out, "]", f.category),
+                part(&chars[b..])
+            ),
+            "  ",
+        );
+    }
+    lines(&visible(&f.reason), "  ");
+    if f.places.is_empty() && !f.suggestions.is_empty() {
+        lines(
+            &format!("For example: {}", visible(&f.suggestions.join(" / "))),
+            "  ",
+        );
+    }
+    for (i, c) in choices.iter().enumerate() {
+        lines(&format!("{}) {}", i + 1, visible(c)), "  ");
+    }
+    s
 }
 
 /// Findings of one finished model request. Nothing is known about those that follow, so the

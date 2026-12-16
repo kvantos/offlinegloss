@@ -478,6 +478,7 @@ impl Backend for LocalBackend {
             &req.text,
             &place,
             req.problem.as_deref(),
+            req.needs_fact,
             req.audience.unwrap_or(self.settings.write.audience),
             cancel,
         );

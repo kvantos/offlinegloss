@@ -294,8 +294,42 @@ offlinegloss write wordings --file mail.txt --quote "in order to" --problem "too
 
 Prints up to three other wordings for the sentence around that place, one per line. `--finding` is
 the number that `write check` shows without `--ai`; `--quote` names any words of the text. Missing
-facts appear as `[day, time]`; wordings with a new date, figure or name are left out. The model can
+facts appear as `[day, time]`; wordings with a new date, figure or name are left out. For a vague
+word such as "soon", only wordings with such a gap are shown. The model can
 still change the meaning, so read them before you use one. The file is not changed.
+
+### Going through the findings
+
+```sh
+offlinegloss write review --file mail.txt
+offlinegloss write review --file mail.txt --out mail-new.txt --ai
+```
+
+Shows one finding after another and asks what to do:
+
+| Key | What it does |
+|---|---|
+| `1`, `2`, … | use this suggestion |
+| `e` | type your own text for the marked words; `-` removes them |
+| `w` | ask the language model for other wordings of the sentence, which get numbers too |
+| `d` | dismiss: later checks hide this finding until you change its sentence. For an unknown word you can choose "all texts", which adds it to your own words |
+| `s` or Enter | skip |
+| `q` or Ctrl-C | stop here |
+
+At the end it lists the changes and asks whether to save. Without a `y`, the file stays as it was. If
+another program changed the file meanwhile, it is not overwritten, and you can save to another file.
+
+`write check` says how many findings are hidden; `--show-hidden` shows them, and in a review `r`
+restores one.
+
+```sh
+offlinegloss write words list | add <WORD>... | remove <WORD>...
+offlinegloss write dismissed count | clear [--yes]
+```
+
+Your own words are stored as a plain list. Dismissed findings are stored only as keyed hashes: no text
+can be read from them. Someone with your data folder could still test whether a sentence they already
+know was dismissed.
 
 ## Home server
 

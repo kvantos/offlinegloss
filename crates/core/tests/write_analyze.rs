@@ -150,6 +150,9 @@ fn a_part_needs_words_from_the_text_that_fit() {
     assert!(!found("thanks", "None"));
     // Not a day or a time.
     assert!(!found("by_when", "soon"));
+    // A request after a comma.
+    let m = "Hi Anna,\n\nIn order to start, send me the form.\n\nTom";
+    assert!(!missing(m, r, &[("what", "send me the form")]).contains(&"what"));
 
     let a = "Hi all,\n\nthe party is on Friday. The date of the next one is open.\n\nOffice team";
     let n = Intent::Announcement;

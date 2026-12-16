@@ -167,7 +167,15 @@ fn a_place_is_widened_to_its_sentences() {
 
 fn ask(e: &ScriptedEngine, text: &str, problem: Option<&str>) -> Result<Wordings, LlmError> {
     let p = place(text, 0, 2).unwrap();
-    wordings(e, text, &p, problem, Audience::Manager, &CancelFlag::new())
+    wordings(
+        e,
+        text,
+        &p,
+        problem,
+        false,
+        Audience::Manager,
+        &CancelFlag::new(),
+    )
 }
 
 fn script(turns: &[&str]) -> ScriptedEngine {
@@ -211,7 +219,30 @@ fn translation_models_and_cancelling() {
     cancel.cancel();
     let e = script(&["x"]);
     let p = place("We utilize it.", 0, 2).unwrap();
-    let r = wordings(&e, "We utilize it.", &p, None, Audience::General, &cancel);
+    let r = wordings(
+        &e,
+        "We utilize it.",
+        &p,
+        None,
+        false,
+        Audience::General,
+        &cancel,
+    );
     assert!(matches!(r, Err(LlmError::Cancelled)));
     assert!(e.requests().is_empty());
+}
+
+/// "Soon" is not better as "shortly": only a gap for the fact helps.
+#[test]
+fn vague_words_need_a_placeholder() {
+    let answer = r#"{"wordings":["I will send it shortly.","I will send it by [date]."]}"#;
+    let text = "I will send it soon.";
+    let p = place(text, 15, 19).unwrap();
+    let ask = |needs_fact| {
+        let (e, never) = (script(&[answer]), CancelFlag::new());
+        let w = wordings(&e, text, &p, None, needs_fact, Audience::General, &never);
+        w.unwrap().suggestions
+    };
+    assert_eq!(ask(true), ["I will send it by [date]."]);
+    assert_eq!(ask(false).len(), 2);
 }

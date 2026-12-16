@@ -201,6 +201,10 @@ pub struct WordingsRequest {
     /// What is wrong with the place.
     #[serde(default)]
     pub problem: Option<String>,
+    /// The place lacks a fact that only the writer knows: wordings without a placeholder
+    /// for it are left out.
+    #[serde(default)]
+    pub needs_fact: bool,
     #[serde(default)]
     pub audience: Option<Audience>,
     #[serde(default)]

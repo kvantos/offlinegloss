@@ -124,9 +124,12 @@ fn has_time(s: &str, lang: &LanguageRules) -> bool {
 fn asks(s: &str, lang: &LanguageRules) -> bool {
     s.contains('?')
         || has_phrase(s, &lang.asks)
-        || tokens(s)
-            .first()
-            .is_some_and(|(w, _)| lang.ask_verbs.contains(w))
+        // "Send me the form", also after "In order to start, …".
+        || s.split([',', ';', ':']).any(|part| {
+            tokens(part)
+                .first()
+                .is_some_and(|(w, _)| lang.ask_verbs.contains(w))
+        })
 }
 
 // ------------------------------------------------------------------ parts

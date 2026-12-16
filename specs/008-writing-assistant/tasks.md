@@ -149,16 +149,16 @@ requests. `R1`–`R10` and `S1` are sections of research.md. "Design inputs" is
 
 ### Tests (write first)
 
-- [ ] T044 [P] [US4] Working copy tests in `crates/core/tests/write_review.rs`: accepting or editing changes only that place, later places stay right, rules run again on the changed block, line endings and other bytes are kept (R9; FR-026)
-- [ ] T045 [P] [US4] Dismissal tests in `crates/core/tests/write_marks.rs`: hidden after edits in other sentences, back after editing the sentence, restore, clear; two installations give different marks; the database holds no text of the finding; own words add, list, remove (R6; data-model.md §5 write_words.word, §5 write_dismissed.mark, §5 write_key.key; FR-028, FR-031)
-- [ ] T046 [P] [US4] Review tests in `crates/cli/tests/write_review.rs`, with a hidden test hook for the terminal check: each decision; `q`, Ctrl-C and Enter at the last question write nothing; changed file exit 4 and not overwritten; `--out`, also when the file exists; no terminal exit 2 (contracts/cli.md `write review`; FR-027, SC-007)
+- [X] T044 [P] [US4] Working copy tests in `crates/core/tests/write_review.rs`: accepting or editing changes only that place, later places stay right, rules run again on the changed text, line endings and other bytes are kept (R9; FR-026)
+- [X] T045 [P] [US4] Dismissal tests in `crates/core/tests/write_marks.rs`: hidden after edits in other sentences, back after editing the sentence, restore, clear; two installations give different marks; the database holds no text of the finding; own words add, list, remove (R6; data-model.md §5 write_words.word, §5 write_dismissed.mark, §5 write_key.key; FR-028, FR-031)
+- [X] T046 [P] [US4] Review tests in `crates/cli/tests/write_review.rs`, with a hidden test hook for the terminal check: each decision; `q`, Ctrl-C and Enter at the last question write nothing; changed file exit 4 and not overwritten; `--out`, also when the file exists; no terminal exit 2 (contracts/cli.md `write review`; FR-027, SC-007)
 
 ### Implementation
 
-- [ ] T047 [P] [US4] Own words, marks and key in `crates/core/src/userdata/write_marks.rs` (R6; data-model.md §5 write_words.word, §5 write_dismissed.mark, §5 write_key.key)
-- [ ] T048 [P] [US4] Working copy and safe saving in `crates/core/src/write/review.rs` (R9)
-- [ ] T049 [US4] Hidden findings, the hidden count and `--show-hidden` in `crates/cli/src/cmd/write.rs`; own words in the spelling rule everywhere (data-model.md §2 Finding.hidden)
-- [ ] T050 [US4] `write review`, `write words` and `write dismissed` in `crates/cli/src/cmd/write.rs` (contracts/cli.md)
+- [X] T047 [P] [US4] Own words, marks and key in `crates/core/src/userdata/write_marks.rs` (R6; data-model.md §5 write_words.word, §5 write_dismissed.mark, §5 write_key.key)
+- [X] T048 [P] [US4] Working copy and safe saving in `crates/core/src/write/review.rs` (R9)
+- [X] T049 [US4] Hidden findings, the hidden count and `--show-hidden` in `crates/cli/src/cmd/write.rs`; own words in the spelling rule everywhere (data-model.md §2 Finding.hidden)
+- [X] T050 [US4] `write review`, `write words` and `write dismissed` in `crates/cli/src/cmd/write.rs` (contracts/cli.md)
 
 **Checkpoint**: the maintainer can use the assistant on their own emails from start to end.
 

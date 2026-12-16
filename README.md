@@ -84,6 +84,7 @@ Add `--json` to any command for scripting (stable output, see [docs/cli.md](docs
 
 ```sh
 offlinegloss write check --file mail.txt
+offlinegloss write review --file mail.txt   # decide on each finding, then save
 ```
 
 Marks long sentences, passive voice, simpler words, spelling, a missing greeting or closing, each with

@@ -8,6 +8,7 @@ pub mod eval;
 pub mod intent;
 pub mod profile;
 pub mod prompt;
+pub mod review;
 pub mod rules;
 pub mod text;
 pub mod wording;

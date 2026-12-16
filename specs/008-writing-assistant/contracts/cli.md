@@ -76,8 +76,9 @@ Up to three other wordings for one place, one per line; placeholders look like `
 same numbers); no such number: exit 1; a finding about the whole text: exit 2. `--quote` names any
 place by its words, for example one that the AI check found; not in the text: exit 1. One of the two
 is required. A wording replaces the whole sentence around the place, which is named on stderr
-(`instead of: …`); only the wordings go to stdout. No usable wording: `no better wording found`,
-exit 0. Always uses a model (`--ai` is not needed).
+(`instead of: …`); only the wordings go to stdout. For a vague word found by the rules (`--finding`),
+only wordings with a placeholder count. No usable wording: `no better wording found`, exit 0. Always
+uses a model (`--ai` is not needed).
 
 ## `write review`
 
@@ -91,11 +92,12 @@ Needs a terminal (else exit 2). For each finding it shows the sentence and the r
 [1-3] use suggestion  [e]dit  [w]ordings  [d]ismiss  [s]kip  [q]uit >
 ```
 
-`e` asks for the new text of the highlighted place; `w` asks the model and then offers its answers
+A finding with several places asks once per place. `e` asks for the new text of the highlighted place
+(`-` removes it); `w` asks the model and then offers its answers
 as numbers; `d` on an unknown word asks `this [t]ext or [a]ll texts`; with `--show-hidden`, `r`
 restores a dismissed finding. Enter alone skips. At the end, or after `q` or Ctrl-C, the changes are
 listed and it asks `Save 3 changes to <PATH>? [y/N]`. Default: no. If the file changed on disk since
-it was read, it is not overwritten: exit 4 with the advice to use `--out`. An existing `--out` file
+it was read, it is not overwritten: it asks for another file, and without one exits 4. An existing `--out` file
 is overwritten only after a question.
 
 ## `write words` and `write dismissed`

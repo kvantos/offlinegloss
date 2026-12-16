@@ -564,6 +564,7 @@ fn write_wordings_result() {
         start: 3,
         end: 40,
         problem: None,
+        needs_fact: false,
         audience: None,
         model: None,
     };

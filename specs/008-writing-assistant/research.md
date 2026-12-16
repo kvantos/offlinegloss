@@ -167,9 +167,11 @@ a smaller model (2B: more false findings).
 ## R6. Dismissed findings without stored text
 
 **Decision**: a dismissal is stored as SHA-256 over a random per-installation key, the category, the
-sentence (lowercase, single spaces) and the marked words. The key comes from SQLite's
+rule, the sentence (lowercase, single spaces) and the marked words. The key comes from SQLite's
 `randomblob(32)`, so core needs no random-number dependency. Whole-text findings use an empty
-sentence and the first 200 characters of the text.
+sentence and the first 200 characters of the text. The rule is part of it because several whole-text
+findings share a category ("no greeting", "no closing"). When a review is saved, dismissed findings
+get a second mark if their sentence changed after the dismissal.
 
 **Rationale**: FR-028 and FR-031: survives edits elsewhere, cannot be read back, and equal sentences
 on two machines give different marks. Someone who has the database can still test a guess; this is
@@ -197,8 +199,10 @@ rating (SC-006) decides.
 or two wordings, 7–16 s each, none with an invented date or figure. One invented a place ("in the
 building"), which the checks cannot see. Weak are words that are not precise ("a lot", "soon", "some
 documents"): the model paraphrases instead of leaving a placeholder. A third worked example for them
-was tried and dropped: it did not help on `dev` and changed the meaning of another case. SC-006 is
-open until the maintainer has rated them.
+was tried and dropped: it did not help on `dev` and changed the meaning of another case. **SC-006 met**:
+the maintainer rated 27 of 30 (90 %) as better with the same meaning (2026-12-16). The three others are
+all words that are not precise: "some documents", "soon", "a lot". For these findings only wordings
+with a placeholder are shown since then; otherwise the tool says it has no better wording.
 
 ## R8. Backend, server and MCP
 
@@ -211,9 +215,12 @@ several requests; cancellation works between and inside them. `StreamEvent` gets
 
 ## R9. Review in the terminal
 
-**Decision**: line-based questions with the standard library, on a working copy. Accepting a change
-re-runs the rules only on the changed block and shifts later places. Saving writes a temporary file
-next to the target and renames it, after comparing a hash of the file with the one read.
+**Decision**: line-based questions with the standard library, on a working copy. Every place is
+its own question. After a change the rules run again on the whole text (instant, and right for rules
+that compare places, such as mixed dates); findings already decided do not come back, findings of the
+model are moved, or dropped when the change touches them. Saving writes a temporary file
+next to the target and renames it, after comparing a hash of the file with the one read. When that fails, the review asks for another
+file, so the decisions are not lost.
 
 **Rationale**: no terminal-UI dependency for a feature whose real home is the GUI (004).
 

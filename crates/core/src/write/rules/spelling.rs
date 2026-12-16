@@ -10,6 +10,7 @@ use crate::dict::{Entry, EntryBody};
 use crate::normalize::normalize_key;
 use crate::paths::Paths;
 use crate::userdata::db::UserDb;
+use crate::userdata::write_marks;
 use crate::write::text::{Span, WordKind};
 use crate::write::{Category, Skipped};
 use crate::{Result, lang::Lang};
@@ -32,7 +33,7 @@ enum Verdict {
 }
 
 impl Speller {
-    /// Enabled dictionaries with English on both sides.
+    /// Enabled dictionaries with English on both sides, and the user's own words.
     pub fn open(db: &UserDb, paths: &Paths) -> Result<Self> {
         let en = |langs: &[String]| langs.iter().any(|l| l == Lang::En.as_str());
         Ok(Self {
@@ -43,14 +44,11 @@ impl Speller {
                     en(&m.source_langs) && en(&m.target_langs)
                 })
                 .collect(),
-            own_words: HashSet::new(),
+            own_words: write_marks::own_words(db)?
+                .into_iter()
+                .map(|w| w.word)
+                .collect(),
         })
-    }
-
-    /// Words never reported as unknown.
-    pub fn with_own_words(mut self, words: impl IntoIterator<Item = String>) -> Self {
-        self.own_words = words.into_iter().map(|w| w.to_lowercase()).collect();
-        self
     }
 
     fn check(&self, word: &str) -> Result<Verdict> {

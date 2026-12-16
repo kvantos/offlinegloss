@@ -80,12 +80,15 @@ pub fn validate_problem(problem: &str) -> Result<()> {
 }
 
 /// Asks for wordings of `place`, which comes from [`place`]. An empty list means that there
-/// is no better wording; translation-only models are refused.
+/// is no better wording; translation-only models are refused. `needs_fact`: the writer was
+/// not precise. Models then like to answer with another vague word ("shortly" for "soon"),
+/// so only wordings with a placeholder for the fact count.
 pub fn wordings(
     engine: &dyn LlmEngine,
     text: &str,
     place: &Place,
     problem: Option<&str>,
+    needs_fact: bool,
     audience: Audience,
     cancel: &CancelFlag,
 ) -> std::result::Result<Wordings, LlmError> {
@@ -102,7 +105,11 @@ pub fn wordings(
         |raw| usable(text, &place.quote, raw),
     )?;
     Ok(Wordings {
-        suggestions: suggestions.unwrap_or_default(),
+        suggestions: suggestions
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|w| !needs_fact || placeholders(w) > placeholders(&place.quote))
+            .collect(),
         answers,
     })
 }
@@ -126,6 +133,10 @@ fn is_finished(sentence: &str, wording: &str) -> bool {
     !tokens(wording).is_empty()
         && wording.matches('[').count() == wording.matches(']').count()
         && (prompt::ends_like_a_sentence(wording) || !prompt::ends_like_a_sentence(sentence))
+}
+
+fn placeholders(s: &str) -> usize {
+    s.matches('[').count()
 }
 
 /// `s` without `[placeholders]`.

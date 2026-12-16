@@ -57,11 +57,13 @@ Streaming events: `findings` with the rule findings (always first and before wai
 
 ```json
 { "text": "Could you please review the contract?", "start": 0, "end": 37,
-  "problem": "It does not say by when.", "audience": "manager", "model": null }
+  "problem": "It does not say by when.", "needs_fact": true, "audience": "manager", "model": null }
 ```
 
 `text` 1–10,000 characters; `start`/`end` must lie in the text and cover at most 1,000 characters,
 otherwise `invalid_input`. `problem` up to 300 characters, optional.
+`needs_fact` (default false): the place lacks a fact that only the writer knows, so suggestions without
+a placeholder for it are left out.
 
 ```json
 { "place": { "start": 0, "end": 37, "quote": "Could you please review the contract?" },

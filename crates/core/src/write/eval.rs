@@ -76,6 +76,9 @@ pub struct WordingCase {
     pub set: Set,
     pub audience: Audience,
     pub problem: String,
+    /// As in [`wording::wordings`].
+    #[serde(default)]
+    pub needs_fact: bool,
     pub sentence: String,
 }
 
@@ -412,6 +415,7 @@ fn run_wording(engine: &dyn LlmEngine, c: &WordingCase) -> WriteItem {
         &c.sentence,
         &place,
         Some(&c.problem),
+        c.needs_fact,
         c.audience,
         &CancelFlag::new(),
     );
