@@ -282,6 +282,7 @@ impl Progress {
                 self.chars += d.text.chars().count();
                 format!("{} characters translated", self.chars)
             }
+            StreamEvent::Findings(f) => format!("{} checked", f.check),
         };
         // Load progress and text arrive many times a second: at most one message per
         // PROGRESS_EVERY, never the same one twice. The others always go out.

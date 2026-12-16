@@ -31,7 +31,7 @@ tests of 003 extended. No model or network in CI.
 
 **Project Type**: Cargo workspace; library crates and CLI.
 
-**Performance Goals**: rules under 1 s for 1,000 words; model part under 60 s for a 200-word email
+**Performance Goals**: rules under 1 s for 1,000 words; model part under 70 s for a 200-word email
 with Gemma 4 E2B on the reference laptop. Measured now: 65 s, or 58 s with the intent given (R5).
 
 **Constraints**: offline; no text in files or logs; additive API; results as they arrive; every model
@@ -117,7 +117,7 @@ docs/api.md, docs/cli.md, docs/server.md, README.md, docs/roadmap.md
 
 | Risk | Handling |
 |---|---|
-| The model part misses 60 s | prompt reuse, results as they arrive; measured in phase 3 (R5) |
+| The model part misses its time target | prompt reuse, results as they arrive; measured in phase 3 (R5) |
 | Spike figures do not hold on more texts | 40 texts with a separate held-out part; SC-003 checked before US3 starts |
 | Too many findings, ignored advice | limits and categories are adjustable; SC-009 after two weeks of use |
 

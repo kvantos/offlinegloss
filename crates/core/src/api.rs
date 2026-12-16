@@ -13,6 +13,7 @@ use crate::dict::EntryHit;
 use crate::lang::Lang;
 use crate::llm::LlmError;
 use crate::llm::explain::Explanation;
+use crate::write::{Finding, Intent, MainMessage, Summary, Tone};
 
 /// The API version this build speaks (`/v1`).
 pub const API_VERSION: u32 = 1;
@@ -233,15 +234,41 @@ pub struct DeltaEvent {
     pub text: String,
 }
 
-/// Events of a streamed translate or explain before the final result (research R4).
+/// `findings` event of a writing check (specs/008-writing-assistant contracts/http-api.md):
+/// the rule findings first, then what each finished model request adds.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct FindingsEvent {
+    /// `rules`, `intent`, `parts`, `tone` or `grammar` (one event per batch of sentences).
+    pub check: String,
+    /// Only new findings, never those of earlier events.
+    pub findings: Vec<Finding>,
+    /// With `rules`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<Summary>,
+    /// With `intent`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intent: Option<Intent>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intent_proposed: Option<bool>,
+    /// With `parts`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub main_message: Option<MainMessage>,
+    /// With `tone`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tone: Option<Tone>,
+}
+
+/// Events of a streamed request before the final result (research R4).
 /// Order: `dictionary` (explain), `meta`, `status`… (when a model loads), `delta`…
-/// (translate). The stream then ends with `done` (the result) or `error`.
+/// (translate). A writing check sends `findings` (rules), `meta`, `status`…, `findings`…
+/// (specs/008-writing-assistant). The stream then ends with `done` (the result) or `error`.
 #[derive(Debug, Clone, PartialEq)]
 pub enum StreamEvent {
     Status(StatusEvent),
     Meta(MetaEvent),
     Dictionary(DictionaryEvent),
     Delta(DeltaEvent),
+    Findings(Box<FindingsEvent>),
 }
 
 impl StreamEvent {
@@ -252,6 +279,7 @@ impl StreamEvent {
             StreamEvent::Meta(_) => "meta",
             StreamEvent::Dictionary(_) => "dictionary",
             StreamEvent::Delta(_) => "delta",
+            StreamEvent::Findings(_) => "findings",
         }
     }
 
@@ -262,6 +290,7 @@ impl StreamEvent {
             StreamEvent::Meta(e) => serde_json::to_string(e),
             StreamEvent::Dictionary(e) => serde_json::to_string(e),
             StreamEvent::Delta(e) => serde_json::to_string(e),
+            StreamEvent::Findings(e) => serde_json::to_string(e),
         };
         v.expect("event serializes")
     }
@@ -274,6 +303,7 @@ impl StreamEvent {
             "meta" => StreamEvent::Meta(serde_json::from_str(data).ok()?),
             "dictionary" => StreamEvent::Dictionary(serde_json::from_str(data).ok()?),
             "delta" => StreamEvent::Delta(serde_json::from_str(data).ok()?),
+            "findings" => StreamEvent::Findings(serde_json::from_str(data).ok()?),
             _ => return None,
         })
     }

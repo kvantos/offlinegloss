@@ -30,5 +30,21 @@
  "long_subject": "The subject has {n} characters. Phones often cut it after {limit}; put the key words first.",
  "no_greeting": "The email starts without a greeting.",
  "no_closing": "The email ends without a closing.",
- "long_body": "The body has {n} sentences; up to {limit} are read more often. Use a list, or move details to an attachment."
+ "long_body": "The body has {n} sentences; up to {limit} are read more often. Use a list, or move details to an attachment.",
+"main_message_late": "This looks like the main message, but it comes late. Put it in the first two or three sentences.",
+"tone_fits": "No words sound wrong for {reader}.",
+"tone_demanding": "For {reader}, this can sound like an order. A question such as \"Could you please …?\" is more polite.",
+"tone_blaming": "For {reader}, this can sound like blame. Say what happened and what you need, without accusing anyone.",
+"tone_too_casual": "This can be too casual for {reader}. Use neutral words.",
+"tone_too_formal": "This is stiffer than {reader} needs. Use shorter, everyday words.",
+"reader_co_worker": "a co-worker",
+"reader_manager": "a manager",
+"reader_external": "a customer or partner",
+"reader_general": "a general audience",
+"contractions": "Short forms such as \"{word}\" can look informal to {reader}. This is a matter of style, not a mistake.",
+"grammar_change": "Grammar: \"{from}\" should be \"{to}\" here.",
+"grammar_missing": "Grammar: a word is missing, \"{to}\".",
+"grammar_extra": "Grammar: \"{from}\" is not needed here.",
+"grammar_sentence": "This sentence has grammar mistakes.",
+"model_unreadable": "the model's answer could not be read"
 }

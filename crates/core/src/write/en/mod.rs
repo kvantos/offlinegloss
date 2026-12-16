@@ -73,6 +73,18 @@ pub struct LanguageRules {
     pub not_gerunds: HashSet<String>,
     pub redundant: Vec<Replacement>,
     pub months: HashSet<String>,
+    /// Words that ask for something, anywhere in a sentence.
+    pub asks: Vec<String>,
+    /// Verbs that ask for something at the start of a sentence.
+    pub ask_verbs: HashSet<String>,
+    /// Words that say nothing is needed from the reader.
+    pub no_action: Vec<String>,
+    /// Words that name a time without a figure.
+    pub time_words: Vec<String>,
+    pub contractions: HashSet<String>,
+    pub contraction_endings: Vec<String>,
+    pub formal_greetings: Vec<String>,
+    pub formal_closings: Vec<String>,
     function_words: HashSet<String>,
     foreign_words: HashSet<String>,
 }

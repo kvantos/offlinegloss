@@ -509,6 +509,35 @@ pub fn choose_explain(
     explicit_id: Option<&str>,
     word_lang: Option<Lang>,
 ) -> std::result::Result<ModelChoice, LlmError> {
+    let what = ("AI explanation", NEEDS_GENERAL_MODEL);
+    choose_general(db, paths, settings, explicit_id, word_lang, what)
+}
+
+/// The model for the AI writing check: chosen like the one for explaining an English word
+/// (specs/008-writing-assistant FR-022).
+pub fn choose_write(
+    db: &UserDb,
+    paths: &Paths,
+    settings: &Settings,
+    explicit_id: Option<&str>,
+) -> std::result::Result<ModelChoice, LlmError> {
+    let what = (
+        "The AI writing check",
+        "The AI writing check needs a general language model (translation-only models cannot \
+         check texts): run `offlinegloss model catalog`.",
+    );
+    choose_general(db, paths, settings, explicit_id, Some(Lang::En), what)
+}
+
+/// `what`: the operation, and the message when there are only translation models.
+fn choose_general(
+    db: &UserDb,
+    paths: &Paths,
+    settings: &Settings,
+    explicit_id: Option<&str>,
+    word_lang: Option<Lang>,
+    (what, needs_general): (&str, &str),
+) -> std::result::Result<ModelChoice, LlmError> {
     let mut notes = Vec::new();
     let mut ruled = None;
     if explicit_id.is_none()
@@ -526,16 +555,16 @@ pub fn choose_explain(
         (None, Some(r)) => r,
         (None, None) => match active(db, settings)? {
             None if list(db)?.iter().any(|m| !m.meta.kind.is_general()) => {
-                return Err(LlmError::ModelNeeded(NEEDS_GENERAL_MODEL.into()));
+                return Err(LlmError::ModelNeeded(needs_general.into()));
             }
             _ => (
-                active_choice(db, paths, settings, "AI explanation")?,
+                active_choice(db, paths, settings, what)?,
                 ChoiceReason::Active,
             ),
         },
     };
     if m.meta.kind == ModelKind::Translation {
-        return Err(LlmError::ModelNeeded(NEEDS_GENERAL_MODEL.into()));
+        return Err(LlmError::ModelNeeded(needs_general.into()));
     }
     let notes = notes
         .into_iter()

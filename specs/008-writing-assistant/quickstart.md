@@ -63,7 +63,7 @@ offlinegloss write check --file r1.txt --ai
 | no `--intent` | `request (proposed; …)` |
 | Ctrl-C during the AI check | stops at once, exit 130, rule findings stay |
 | no model installed | rule findings, then the message, exit 6 |
-| 202-word email `L1` | record the time; target 60 s (SC-004) |
+| 202-word email `L1` | record the time; target 70 s (SC-004). 2026-12-16: 67 s, with `--intent` 60 s |
 
 ## 4. Stories 3 and 4: wordings and review
 

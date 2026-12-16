@@ -9,8 +9,8 @@ mod structure;
 mod words;
 
 use super::en::LanguageRules;
-use super::text::{Document, Sentence, Span, Word, WordKind};
-use super::{Category, Limits, Priority, Profile, Skipped};
+use super::text::{CharMap, Document, Sentence, Span, Word, WordKind};
+use super::{Category, Finding, Limits, Origin, Place, Priority, Profile, Skipped};
 use crate::Result;
 use spelling::Speller;
 
@@ -62,6 +62,29 @@ impl Raw {
     fn suggest(mut self, s: impl IntoIterator<Item = String>) -> Self {
         self.suggestions = s.into_iter().take(3).collect();
         self
+    }
+
+    /// The finding with character positions.
+    pub fn finding(self, id: String, origin: Origin, text: &str, map: &CharMap) -> Finding {
+        Finding {
+            id,
+            category: self.category,
+            rule: self.rule.to_owned(),
+            origin,
+            priority: self.priority,
+            places: self
+                .places
+                .iter()
+                .map(|s| Place {
+                    start: map.char_at(s.start),
+                    end: map.char_at(s.end),
+                    quote: text[s.clone()].to_owned(),
+                })
+                .collect(),
+            reason: self.reason,
+            suggestions: self.suggestions,
+            hidden: false,
+        }
     }
 }
 

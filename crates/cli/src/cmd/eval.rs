@@ -7,7 +7,9 @@ use clap::{Args, Subcommand, ValueEnum};
 use offlinegloss_core::dict::registry as dict_registry;
 use offlinegloss_core::llm::ModelKind;
 use offlinegloss_core::llm::eval::{self, EvalKind, EvalSet, EvalSummary};
-use serde_json::json;
+use offlinegloss_core::write::eval as write_eval;
+use offlinegloss_core::write::prompt::WRITE_PROMPT_VERSION;
+use serde_json::{Value, json};
 
 use super::Ctx;
 use crate::engine::{self, EngineArgs, Interrupt};
@@ -17,6 +19,7 @@ use crate::output::{CliError, CliResult, exit};
 pub enum Only {
     Translate,
     Explain,
+    Write,
 }
 
 #[derive(Debug, Args)]
@@ -27,7 +30,7 @@ pub struct EvalArgs {
     /// Directory for the report files (default: <data>/eval)
     #[arg(long, value_name = "DIR")]
     pub out: Option<PathBuf>,
-    /// Run only translations or only word explanations
+    /// Run only translations or only word explanations, or the writing check (its own set)
     #[arg(long, value_enum)]
     pub only: Option<Only>,
     /// Only the first N items per direction and per word language (quick check)
@@ -57,6 +60,7 @@ pub fn run(ctx: &Ctx, args: &EvalArgs) -> CliResult {
     let only = args.only.map(|o| match o {
         Only::Translate => EvalKind::Translate,
         Only::Explain => EvalKind::Explain,
+        Only::Write => EvalKind::Write,
     });
     let limit = args.limit.map(|n| n as usize);
     let out_dir = match &args.out {
@@ -75,6 +79,12 @@ pub fn run(ctx: &Ctx, args: &EvalArgs) -> CliResult {
             model.id
         )));
     }
+    if kind == ModelKind::Translation && only == Some(EvalKind::Write) {
+        return Err(CliError::Usage(format!(
+            "{} is a translation-only model; it cannot check texts",
+            model.id
+        )));
+    }
     let items = EvalSet::v1().items_for(kind, only, limit);
     let backend = engine::backend(ctx, &args.engine);
     let mut view = engine::LoadView::new(ctx);
@@ -84,7 +94,7 @@ pub fn run(ctx: &Ctx, args: &EvalArgs) -> CliResult {
     let db = ctx.db()?;
     let dicts = dict_registry::open_enabled(&db, &ctx.paths, &[])?;
 
-    let header = eval::header(
+    let mut header = eval::header(
         engine.model_info(),
         &model.name,
         &model.version,
@@ -102,7 +112,18 @@ pub fn run(ctx: &Ctx, args: &EvalArgs) -> CliResult {
     let mut jsonl = std::io::BufWriter::new(
         std::fs::File::create(&jsonl_path).map_err(|e| io_err(&jsonl_path, e))?,
     );
-    if !ctx.out.json {
+    let writing = (only == Some(EvalKind::Write)).then(write_eval::eval_set);
+    if let Some(set) = &writing {
+        header.eval_set = set.version;
+        header.prompt_version = WRITE_PROMPT_VERSION;
+        if !ctx.out.json {
+            crate::errln!(
+                "Evaluating {} on writing set v{}. Ctrl-C stops after the current item.",
+                model.id,
+                set.version
+            );
+        }
+    } else if !ctx.out.json {
         crate::errln!(
             "Evaluating {} on eval set v{} ({} items). Ctrl-C stops after the current item.",
             model.id,
@@ -111,6 +132,47 @@ pub fn run(ctx: &Ctx, args: &EvalArgs) -> CliResult {
         );
     }
     let json = ctx.out.json;
+    if let Some(set) = &writing {
+        let report = write_eval::run(
+            engine.as_ref(),
+            header,
+            set,
+            &interrupt.cancel,
+            &mut jsonl,
+            &mut |done, planned, i| {
+                if !json {
+                    let mark = if i.error().is_some() { " error" } else { "" };
+                    crate::errln!(
+                        "[{done}/{planned}] {} {:.1} s{mark}",
+                        i.label(),
+                        i.ms() as f64 / 1000.0
+                    );
+                }
+            },
+        )
+        .map_err(|e| io_err(&jsonl_path, e))?;
+        let files = Files {
+            md: md_path,
+            jsonl: jsonl_path,
+            summary: summary_path,
+        };
+        return finish(
+            ctx,
+            &files,
+            &write_eval::render_markdown(&report),
+            &write_eval::summary(&report),
+            &write_eval::render_summary(&report),
+            json!({
+                "kind": EvalKind::Write,
+                "model": model.id,
+                "eval_set": set.version,
+                "planned": report.planned,
+                "done": report.items.len(),
+                "incomplete": report.incomplete,
+                "items": report.items,
+            }),
+        );
+    }
     let report = eval::run(
         engine.as_ref(),
         header,
@@ -135,18 +197,18 @@ pub fn run(ctx: &Ctx, args: &EvalArgs) -> CliResult {
         },
     )
     .map_err(|e| io_err(&jsonl_path, e))?;
-    drop(jsonl);
-    std::fs::write(&md_path, eval::render_markdown(&report)).map_err(|e| io_err(&md_path, e))?;
-    let summary = eval::summary(&report);
-    let mut text = serde_json::to_string_pretty(&summary).expect("summary serializes");
-    text.push('\n');
-    std::fs::write(&summary_path, text).map_err(|e| io_err(&summary_path, e))?;
-
-    if ctx.out.json {
-        ctx.out.print_json(&json!({
-            "report": md_path,
-            "jsonl": jsonl_path,
-            "summary": summary_path,
+    let files = Files {
+        md: md_path,
+        jsonl: jsonl_path,
+        summary: summary_path,
+    };
+    finish(
+        ctx,
+        &files,
+        &eval::render_markdown(&report),
+        &eval::summary(&report),
+        &eval::render_summary(&report),
+        json!({
             "kind": kind,
             "model": model.id,
             "eval_set": eval::EVAL_SET_VERSION,
@@ -154,21 +216,55 @@ pub fn run(ctx: &Ctx, args: &EvalArgs) -> CliResult {
             "done": report.items.len(),
             "incomplete": report.incomplete,
             "items": report.items,
-        }));
+        }),
+    )
+}
+
+struct Files {
+    md: PathBuf,
+    jsonl: PathBuf,
+    summary: PathBuf,
+}
+
+/// Writes the report and the summary of a run and prints the result: `result` with the
+/// file names for `--json`, else the `table`.
+fn finish(
+    ctx: &Ctx,
+    files: &Files,
+    markdown: &str,
+    summary: &impl serde::Serialize,
+    table: &str,
+    mut result: Value,
+) -> CliResult {
+    let save = |p: &Path, text: &str| {
+        std::fs::write(p, text)
+            .map_err(|e| CliError::Usage(format!("cannot write {}: {e}", p.display())))
+    };
+    save(&files.md, markdown)?;
+    let mut text = serde_json::to_string_pretty(summary).expect("summary serializes");
+    text.push('\n');
+    save(&files.summary, &text)?;
+
+    let incomplete = result["incomplete"] == true;
+    if ctx.out.json {
+        result["report"] = json!(files.md);
+        result["jsonl"] = json!(files.jsonl);
+        result["summary"] = json!(files.summary);
+        ctx.out.print_json(&result);
     } else {
-        crate::out!("{}", eval::render_summary(&report));
-        crate::errln!("Report: {}", md_path.display());
-        crate::errln!("Items:  {}", jsonl_path.display());
-        crate::errln!("Summary: {}", summary_path.display());
-        if report.incomplete {
+        crate::out!("{table}");
+        crate::errln!("Report: {}", files.md.display());
+        crate::errln!("Items:  {}", files.jsonl.display());
+        crate::errln!("Summary: {}", files.summary.display());
+        if incomplete {
             crate::errln!(
                 "Stopped: the report covers {} of {} items.",
-                report.items.len(),
-                report.planned
+                result["done"],
+                result["planned"]
             );
         }
     }
-    Ok(if report.incomplete {
+    Ok(if incomplete {
         exit::CANCELLED
     } else {
         exit::OK
@@ -192,7 +288,7 @@ fn summary_path(p: &Path) -> PathBuf {
     p.with_file_name(format!("{stem}.summary.json"))
 }
 
-fn read_summary(arg: &Path) -> CliResult<EvalSummary> {
+fn read_summary(arg: &Path) -> CliResult<Summary> {
     let path = summary_path(arg);
     let text = std::fs::read_to_string(&path).map_err(|_| {
         CliError::Data(format!(
@@ -200,33 +296,69 @@ fn read_summary(arg: &Path) -> CliResult<EvalSummary> {
             arg.display()
         ))
     })?;
-    serde_json::from_str(&text)
-        .map_err(|e| CliError::Data(format!("{}: unreadable summary: {e}", path.display())))
+    let unreadable = |e: serde_json::Error| {
+        CliError::Data(format!("{}: unreadable summary: {e}", path.display()))
+    };
+    let v: Value = serde_json::from_str(&text).map_err(unreadable)?;
+    Ok(if v["kind"] == json!(EvalKind::Write) {
+        Summary::Write(serde_json::from_value(v).map_err(unreadable)?)
+    } else {
+        Summary::Translate(serde_json::from_value(v).map_err(unreadable)?)
+    })
+}
+
+enum Summary {
+    Translate(EvalSummary),
+    Write(write_eval::WriteSummary),
 }
 
 /// `eval compare` (specs/007-model-choices contracts/cli.md).
 fn compare(ctx: &Ctx, reports: &[PathBuf], out: Option<&Path>) -> CliResult {
-    let summaries = reports
-        .iter()
-        .map(|p| read_summary(p))
-        .collect::<CliResult<Vec<_>>>()?;
-    let c = eval::compare(summaries).map_err(CliError::Usage)?;
+    let (mut plain, mut writing) = (Vec::new(), Vec::new());
+    for p in reports {
+        match read_summary(p)? {
+            Summary::Translate(s) => plain.push(s),
+            Summary::Write(s) => writing.push(s),
+        }
+    }
+    let (markdown, table, mut result) = match (plain.is_empty(), writing.is_empty()) {
+        (false, false) => {
+            return Err(CliError::Usage(
+                "these reports are of different kinds: writing runs can only be compared with \
+                 writing runs"
+                    .into(),
+            ));
+        }
+        (true, _) => {
+            let c = write_eval::compare(writing).map_err(CliError::Usage)?;
+            let table = write_eval::render_comparison(&c);
+            let head = format!(
+                "# OfflineGloss writing comparison\n\nWriting set v{}.\n\n",
+                c.set_version
+            );
+            (head + &table, table, json!(c))
+        }
+        (false, true) => {
+            let c = eval::compare(plain).map_err(CliError::Usage)?;
+            (
+                eval::render_comparison_markdown(&c),
+                eval::render_comparison_table(&c),
+                json!(c),
+            )
+        }
+    };
     let out_dir = out.map_or_else(|| ctx.paths.eval_dir(), Path::to_owned);
     std::fs::create_dir_all(&out_dir)
         .map_err(|e| CliError::Usage(format!("cannot create {}: {e}", out_dir.display())))?;
     // `<timestamp>-compare`, like report stems.
     let path = out_dir.join(format!("{}.md", eval::report_stem_now("compare")));
-    std::fs::write(&path, eval::render_comparison_markdown(&c))
+    std::fs::write(&path, markdown)
         .map_err(|e| CliError::Usage(format!("cannot write {}: {e}", path.display())))?;
     if ctx.out.json {
-        ctx.out.print_json(&json!({
-            "set_version": c.set_version,
-            "models": c.models,
-            "rows": c.rows,
-            "file": path,
-        }));
+        result["file"] = json!(path);
+        ctx.out.print_json(&result);
     } else {
-        crate::out!("{}", eval::render_comparison_table(&c));
+        crate::out!("{table}");
         crate::errln!("Comparison: {}", path.display());
     }
     Ok(exit::OK)

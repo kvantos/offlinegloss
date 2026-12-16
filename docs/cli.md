@@ -200,7 +200,7 @@ installed, the dictionary entries are printed and the command exits 6.
 ### Evaluate a model
 
 ```sh
-offlinegloss eval [--model <ID>] [--only translate|explain] [--limit N] [--out <DIR>]
+offlinegloss eval [--model <ID>] [--only translate|explain|write] [--limit N] [--out <DIR>]
 offlinegloss eval compare <REPORT> <REPORT>... [--out <DIR>]
 ```
 
@@ -212,6 +212,11 @@ language how often the explanation was structured. The report has an empty `rati
 for a bilingual reviewer. `--limit N` is a quick check with N items per direction. Ctrl-C
 stops after the current item and writes a report marked incomplete (exit 130). A
 translation-only model runs the translations only; its summary says words are not supported.
+
+`--only write` runs another set, for the writing check: 42 short texts with known problems and 20
+sentences with and without grammar mistakes. The summary shows the missing parts found, false ones,
+tone, intent, grammar and time, separately for the texts the prompts were tuned on (`dev`) and the
+others (`held out`). Writing runs can only be compared with writing runs.
 
 `eval compare` puts two or more runs side by side, one column per model, and writes
 `<time>-compare.md`. A REPORT is a `.summary.json` file or a report (`.md`, `.jsonl` or the
@@ -250,6 +255,35 @@ words that sound like an order.
 - Text or Markdown, in English, up to 100,000 characters. Code, quoted lines (`>`), links, addresses
   and paths are skipped.
 - `--json` prints every finding with its category, reason, suggestions and position in characters.
+
+### With the language model: `--ai`
+
+```sh
+offlinegloss write check --file mail.txt --ai
+offlinegloss write check --file mail.txt --ai --intent request --audience manager
+```
+
+The instant findings come first. Then the model you use for explanations reads the text, and its
+results appear one after another:
+
+- **Missing parts**: what this kind of text needs but does not have, such as the date in a request
+  or the contact in an announcement, with phrases to use.
+- **Main message**: which sentence it is, and whether it comes too late. Use `--indirect` when you
+  put it late on purpose.
+- **Tone**: words that sound wrong for this reader.
+- **Grammar**: articles, agreement, tenses and prepositions, with the corrected sentence.
+
+| Option | Meaning |
+|---|---|
+| `--intent` | `email`, `request`, `introduction`, `announcement`, `apology`, `reply`, `out-of-office` or `report`. Without it, the model proposes one, which takes a few seconds longer and can be wrong |
+| `--audience` | `co-worker`, `manager`, `external` or `general` (default) |
+| `--model`, `--threads`, `--force-load`, `--local` | as for `explain` |
+
+A 200-word email takes about a minute on a laptop without a graphics card. Ctrl-C stops the model;
+the findings already shown stay. At most 10,000 characters.
+
+The model only points at words that are in your text, and it can still be wrong or miss something:
+read its findings as questions, not as corrections. It does not rewrite the text.
 
 ## Home server
 

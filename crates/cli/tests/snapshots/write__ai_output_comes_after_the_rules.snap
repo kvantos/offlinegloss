@@ -1,0 +1,20 @@
+---
+source: crates/cli/tests/write.rs
+expression: "&out[plain.len()..]"
+---
+
+── AI check (tiny) ──
+Intent: request (proposed; choose with --intent)
+Main message: “Could you please check it soon?”
+ –  missing part  (whole text)                  The text does not say by when you need it. Give an
+                                                exact day, time and time zone. → by [day, time, time
+                                                zone]
+ –  missing part  (whole text)                  There is no word of thanks. Thank the reader and say
+                                                what for. → Thank you for your time and effort.
+ 6  tone          check it soon?                For a general audience, this can sound like an
+                                                order. A question such as "Could you please …?" is
+                                                more polite.
+ 7  grammar       She have waited for long.     Grammar: "have" should be "has" here. → She has
+                                                waited for long.
+
+AI check: 4 findings · 1 s

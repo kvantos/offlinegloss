@@ -2,10 +2,12 @@
 //! English text. Fixed rules give instant findings without a model; nothing here changes
 //! or stores the text.
 
+pub mod analyze;
 pub mod en;
 pub mod eval;
 pub mod intent;
 pub mod profile;
+pub mod prompt;
 pub mod rules;
 pub mod text;
 
@@ -16,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use crate::lang::{Lang, LetterCounts};
 use crate::{CoreError, Result};
 
+pub use analyze::Analysis;
 pub use intent::{Audience, Intent};
 pub use profile::{Limits, Profile, WriteSettings};
 pub use rules::spelling::Speller;
@@ -42,6 +45,8 @@ pub struct CheckRequest {
     pub parts: Vec<Part>,
     #[serde(default)]
     pub model: Option<String>,
+    #[serde(default)]
+    pub stream: bool,
 }
 
 fn rules_only() -> Vec<Part> {
@@ -59,6 +64,7 @@ impl CheckRequest {
             indirect: false,
             parts: rules_only(),
             model: None,
+            stream: false,
         }
     }
 }
@@ -238,6 +244,29 @@ pub struct CheckResult {
     pub model: Option<ModelRun>,
 }
 
+fn by_category(findings: &[Finding]) -> BTreeMap<Category, usize> {
+    let mut n = BTreeMap::new();
+    for f in findings {
+        *n.entry(f.category).or_default() += 1;
+    }
+    n
+}
+
+impl CheckResult {
+    /// Adds the model part after the rule findings.
+    pub fn add_analysis(&mut self, a: Analysis, model: ModelRun) {
+        self.intent = Some(a.intent);
+        self.intent_proposed = a.intent_proposed;
+        self.audience = a.audience;
+        self.main_message = a.main_message;
+        self.tone = a.tone;
+        self.findings.extend(a.findings);
+        self.summary.by_category = by_category(&self.findings);
+        self.summary.skipped.extend(a.skipped);
+        self.model = Some(model);
+    }
+}
+
 /// Declines texts that cannot be checked: empty, too long, or not English (FR-006).
 pub fn validate_text(text: &str) -> Result<()> {
     if text.trim().is_empty() {
@@ -286,31 +315,9 @@ pub fn check_rules(
     let findings: Vec<Finding> = raw
         .into_iter()
         .enumerate()
-        .map(|(i, f)| Finding {
-            id: format!("r{}", i + 1),
-            category: f.category,
-            rule: f.rule.to_owned(),
-            origin: Origin::Rule,
-            priority: f.priority,
-            places: f
-                .places
-                .iter()
-                .map(|s| Place {
-                    start: map.char_at(s.start),
-                    end: map.char_at(s.end),
-                    quote: text[s.clone()].to_owned(),
-                })
-                .collect(),
-            reason: f.reason,
-            suggestions: f.suggestions,
-            hidden: false,
-        })
+        .map(|(i, f)| f.finding(format!("r{}", i + 1), Origin::Rule, text, &map))
         .collect();
 
-    let mut by_category = BTreeMap::new();
-    for f in &findings {
-        *by_category.entry(f.category).or_default() += 1;
-    }
     let stats = doc.stats();
     Ok(CheckResult {
         profile,
@@ -322,7 +329,7 @@ pub fn check_rules(
             words: stats.words,
             grade: stats.grade,
             reading_secs: stats.reading_secs,
-            by_category,
+            by_category: by_category(&findings),
             off,
             skipped,
             hidden: None,

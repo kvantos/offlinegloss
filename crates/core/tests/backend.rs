@@ -22,6 +22,7 @@ use offlinegloss_core::test_util::llm::{
     Script, ScriptedEngine, ScriptedLoader, ScriptedRule, ScriptedTurn, install_test_model,
     model_catalog_json, publish_test_model,
 };
+use offlinegloss_core::write::{CheckRequest, Intent};
 
 const EXPLANATION: &str = r#"{"lemma":"книга","pos":"noun","pronunciation":null,"meaning_in_context":null,"senses":["book"],"examples":[],"notes":null}"#;
 
@@ -490,4 +491,60 @@ fn info_lists_models_with_roles_and_dictionaries() {
             .collect::<Vec<_>>(),
         ["lookup", "suggest", "translate", "explain"]
     );
+}
+
+/// 008: one analysis loads the model for explanations once and reports every finished
+/// request (specs/008-writing-assistant research R8, FR-022).
+#[test]
+fn write_analyze_events_and_model() {
+    let env = Env::new();
+    env.install("gen");
+    let turns = [
+        r#"{"action":"","main_message":"the printer is ready"}"#,
+        r#"{"words":"","tone":"fits","reason":"Clear."}"#,
+        "[]",
+    ];
+    let loader = ScriptedLoader::new(Script::turns(
+        turns.iter().map(|t| ScriptedTurn::text(&[t])).collect(),
+    ));
+    let backend = env.backend(&loader);
+    let req = CheckRequest {
+        intent: Some(Intent::Email),
+        ..CheckRequest::new("Hi all,\n\nthe printer is ready.\n\nRita")
+    };
+    let mut events = Vec::new();
+    let (analysis, run) = backend
+        .write_analyze(&req, &CancelFlag::new(), &mut |e| {
+            let check = match &e {
+                StreamEvent::Findings(f) => f.check.clone(),
+                _ => String::new(),
+            };
+            events.push(format!("{}:{check}", e.name()));
+        })
+        .unwrap();
+    assert_eq!(analysis.findings.len(), 1);
+    assert_eq!((run.id.as_str(), run.reason.as_str()), ("gen", "active"));
+    assert_eq!(events[0], "meta:");
+    assert!(events[1].starts_with("status"));
+    let findings: Vec<_> = events.iter().filter(|e| e.starts_with("f")).collect();
+    assert_eq!(
+        findings,
+        [
+            "findings:intent",
+            "findings:parts",
+            "findings:tone",
+            "findings:grammar"
+        ]
+    );
+    assert_eq!(loader.loads(), ["gen"]);
+
+    // Too long a text loads nothing.
+    let loader = ScriptedLoader::new(Script::default());
+    let req = CheckRequest::new("We left. ".repeat(1_200));
+    let e = env
+        .backend(&loader)
+        .write_analyze(&req, &CancelFlag::new(), &mut |_| {})
+        .unwrap_err();
+    assert_eq!(api_error(&e).code, ErrorCode::InvalidInput);
+    assert!(loader.loads().is_empty());
 }

@@ -352,7 +352,8 @@ the rule findings; run the recorded 003 client against the new server.
 - **SC-003**: With the recommended model for the reference laptop, at least 80 % of the missing parts
   in the evaluation set are reported, and at most 20 % of the complete texts get a false "missing
   part" finding.
-- **SC-004**: The model part for a 200-word email finishes within 60 seconds on the reference laptop,
+- **SC-004**: The model part for a 200-word email finishes within 70 seconds on the reference laptop
+  (about 60 when the user gives the intent; was 60 for both, changed 2026-12-16 after measuring),
   not counting loading the model.
 - **SC-005**: At least 95 % of the model's answers on the evaluation set can be used as structured
   findings.

@@ -11,7 +11,7 @@ use std::time::Instant;
 
 use crate::api::DictInfo;
 use crate::api::{
-    BackendInfo, ExplainApiRequest, ExplainResult, StreamEvent, TranslateApiRequest,
+    BackendInfo, ExplainApiRequest, ExplainResult, FindingsEvent, StreamEvent, TranslateApiRequest,
     TranslateResult,
 };
 use crate::cancel::CancelFlag;
@@ -20,6 +20,8 @@ use crate::lang::Lang;
 use crate::llm::{LlmEngine, LlmError, PromptFormat, explain};
 use crate::paths::Paths;
 use crate::userdata::db::UserDb;
+use crate::write::analyze::{Analysis, Step};
+use crate::write::{CheckRequest, ModelRun};
 
 pub mod local;
 
@@ -48,9 +50,55 @@ pub trait Backend: Send + Sync {
         on_event: &mut dyn FnMut(StreamEvent),
     ) -> Result<ExplainResult, LlmError>;
 
+    /// The model part of a writing check (specs/008-writing-assistant research R8); the rules
+    /// never go through a backend. `on_event` gets `meta`, `status` and one `findings` event
+    /// per finished request.
+    fn write_analyze(
+        &self,
+        _req: &CheckRequest,
+        _cancel: &CancelFlag,
+        _on_event: &mut dyn FnMut(StreamEvent),
+    ) -> Result<(Analysis, ModelRun), LlmError> {
+        Err(LlmError::EngineUnavailable(
+            "the AI writing check is not offered there; add --local to use this machine's model"
+                .into(),
+        ))
+    }
+
     /// Releases the model when it has not been used for `model.idle_unload_secs`. The core
     /// has no timer: the owner's loop calls this (the server's worker, `translate -i`).
     fn unload_if_idle(&self, _now: Instant) {}
+}
+
+/// The `findings` event for one finished request of the writing check.
+pub fn findings_event(step: Step) -> StreamEvent {
+    let mut e = FindingsEvent::default();
+    let check = match step {
+        Step::Intent { intent, proposed } => {
+            e.intent = Some(intent);
+            e.intent_proposed = Some(proposed);
+            "intent"
+        }
+        Step::Parts {
+            main_message,
+            findings,
+        } => {
+            e.main_message = main_message;
+            e.findings = findings;
+            "parts"
+        }
+        Step::Tone { tone, findings } => {
+            e.tone = tone;
+            e.findings = findings;
+            "tone"
+        }
+        Step::Grammar { findings } => {
+            e.findings = findings;
+            "grammar"
+        }
+    };
+    check.clone_into(&mut e.check);
+    StreamEvent::Findings(Box::new(e))
 }
 
 /// The enabled dictionaries, for [`Backend::info`].

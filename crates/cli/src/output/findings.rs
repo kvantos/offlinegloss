@@ -2,7 +2,7 @@
 //! (specs/008-writing-assistant contracts/cli.md `write check`).
 
 use offlinegloss_core::write::text::CharMap;
-use offlinegloss_core::write::{Category, CheckResult, Finding};
+use offlinegloss_core::write::{Category, CheckResult, Finding, MainMessage};
 use owo_colors::{AnsiColors, OwoColorize};
 
 use super::Output;
@@ -44,7 +44,7 @@ fn superscript(n: usize) -> String {
 }
 
 /// The text without characters that would control the terminal.
-fn visible(s: &str) -> String {
+pub fn visible(s: &str) -> String {
     s.chars()
         .filter(|c| *c == '\n' || *c == '\t' || !c.is_control())
         .collect()
@@ -122,54 +122,97 @@ fn pad(s: &str, width: usize) -> String {
     format!("{s}{}", " ".repeat(width.saturating_sub(display_width(s))))
 }
 
-fn table(out: &Output, findings: &[Finding]) -> String {
-    let mut rows = Vec::new();
-    for (i, f) in findings.iter().enumerate() {
-        let (no, quote) = match f.places.as_slice() {
-            [] => ("–".to_owned(), "(whole text)".to_owned()),
-            [p] => ((i + 1).to_string(), short(&p.quote)),
-            [p, rest @ ..] => (
-                (i + 1).to_string(),
-                format!("{} (+{})", short(&p.quote), rest.len()),
-            ),
-        };
-        let mut why = f.reason.clone();
-        if !f.suggestions.is_empty() {
-            why.push_str(" → ");
-            why.push_str(&f.suggestions.join(" / "));
-        }
-        rows.push((no, f.category, quote, visible(&why)));
-    }
-    let width = |min: usize, it: &mut dyn Iterator<Item = usize>| it.fold(min, usize::max);
-    let no_w = width(2, &mut rows.iter().map(|r| display_width(&r.0)));
-    let cat_w = width(8, &mut rows.iter().map(|r| r.1.as_str().len()));
-    let quote_w = width(4, &mut rows.iter().map(|r| display_width(&r.2)));
-    let left = no_w + cat_w + quote_w + 6;
+/// Rows of a table: number, category, quote and reason.
+struct Rows(Vec<(String, Category, String, String)>);
 
-    let head = format!(
-        "{}  {}  {}  WHY",
-        pad(" #", no_w),
-        pad("CATEGORY", cat_w),
-        pad("TEXT", quote_w)
-    );
-    let mut s = out.dim(&head) + "\n";
-    for (no, category, quote, why) in rows {
-        let no = format!("{}{no}", " ".repeat(no_w - display_width(&no)));
-        let label = paint(out, &pad(&category.label(), cat_w), category);
-        let mut lines = wrap(&why, WIDTH.saturating_sub(left).max(30)).into_iter();
-        s.push_str(&format!(
-            "{no}  {label}  {}  {}\n",
-            pad(&quote, quote_w),
-            lines.next().unwrap_or_default()
-        ));
-        for l in lines {
-            s.push_str(&format!("{}{l}\n", " ".repeat(left)));
-        }
-    }
-    s
+/// Column widths.
+#[derive(Clone, Copy)]
+struct Widths {
+    no: usize,
+    category: usize,
+    quote: usize,
 }
 
-fn count(n: usize, one: &str) -> String {
+impl Rows {
+    /// `first`: the number of the first finding.
+    fn of(findings: &[Finding], first: usize) -> Self {
+        let row = |(i, f): (usize, &Finding)| {
+            let (no, quote) = match f.places.as_slice() {
+                [] => ("–".to_owned(), "(whole text)".to_owned()),
+                [p] => ((i + first).to_string(), short(&p.quote)),
+                [p, rest @ ..] => (
+                    (i + first).to_string(),
+                    format!("{} (+{})", short(&p.quote), rest.len()),
+                ),
+            };
+            let mut why = f.reason.clone();
+            if !f.suggestions.is_empty() {
+                why.push_str(" → ");
+                why.push_str(&f.suggestions.join(" / "));
+            }
+            (no, f.category, quote, visible(&why))
+        };
+        Self(findings.iter().enumerate().map(row).collect())
+    }
+
+    fn widths(&self) -> Widths {
+        let max = |min: usize, it: &mut dyn Iterator<Item = usize>| it.fold(min, usize::max);
+        Widths {
+            no: max(2, &mut self.0.iter().map(|r| display_width(&r.0))),
+            category: max(8, &mut self.0.iter().map(|r| r.1.as_str().len())),
+            quote: max(4, &mut self.0.iter().map(|r| display_width(&r.2))),
+        }
+    }
+
+    fn render(&self, out: &Output, w: Widths) -> String {
+        let left = w.no + w.category + w.quote + 6;
+        let mut s = String::new();
+        for (no, category, quote, why) in &self.0 {
+            let no = format!("{}{no}", " ".repeat(w.no.saturating_sub(display_width(no))));
+            let label = paint(out, &pad(&category.label(), w.category), *category);
+            let mut lines = wrap(why, WIDTH.saturating_sub(left).max(30)).into_iter();
+            s.push_str(&format!(
+                "{no}  {label}  {}  {}\n",
+                pad(quote, w.quote),
+                lines.next().unwrap_or_default()
+            ));
+            for l in lines {
+                s.push_str(&format!("{}{l}\n", " ".repeat(left)));
+            }
+        }
+        s
+    }
+}
+
+fn table(out: &Output, findings: &[Finding]) -> String {
+    let rows = Rows::of(findings, 1);
+    let w = rows.widths();
+    let head = format!(
+        "{}  {}  {}  WHY",
+        pad(" #", w.no),
+        pad("CATEGORY", w.category),
+        pad("TEXT", w.quote)
+    );
+    out.dim(&head) + "\n" + &rows.render(out, w)
+}
+
+/// Findings of one finished model request. Nothing is known about those that follow, so the
+/// columns have fixed widths; numbers go on after the `before` findings shown so far.
+pub fn rows(out: &Output, findings: &[Finding], before: usize) -> String {
+    let w = Widths {
+        no: 2,
+        category: Category::MissingPart.as_str().len(),
+        quote: QUOTE_WIDTH,
+    };
+    Rows::of(findings, before + 1).render(out, w)
+}
+
+pub fn main_message(m: &MainMessage) -> String {
+    let quote = m.quote.split_whitespace().collect::<Vec<_>>().join(" ");
+    format!("Main message: “{}”\n", visible(&quote))
+}
+
+pub fn count(n: usize, one: &str) -> String {
     format!("{n} {one}{}", if n == 1 { "" } else { "s" })
 }
 

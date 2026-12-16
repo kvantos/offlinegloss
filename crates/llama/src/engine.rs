@@ -19,6 +19,7 @@ use llama_cpp_2::llama_batch::LlamaBatch;
 use llama_cpp_2::model::params::LlamaModelParams;
 use llama_cpp_2::model::{LlamaChatMessage, LlamaModel};
 use llama_cpp_2::sampling::LlamaSampler;
+use llama_cpp_2::token::LlamaToken;
 use offlinegloss_core::cancel::CancelFlag;
 use offlinegloss_core::llm::{
     GenEnd, GenInput, GenOutcome, GenRequest, LlmEngine, LlmError, ModelInfo, PromptFormat,
@@ -227,6 +228,7 @@ fn worker(opts: LoadOptions, cancel: CancelFlag, load_tx: Sender<LoadEvent>, job
     let template = chat_template(&model);
     let _ = load_tx.send(LoadEvent::Loaded(Ok(())));
     drop(load_tx);
+    let mut evaluated: Vec<LlamaToken> = Vec::new();
 
     for job in jobs {
         match job {
@@ -239,7 +241,15 @@ fn worker(opts: LoadOptions, cancel: CancelFlag, load_tx: Sender<LoadEvent>, job
                 cancel,
                 events,
             } => {
-                let r = generate(&model, &mut ctx, template.as_ref(), &req, &cancel, &events);
+                let r = generate(
+                    &model,
+                    &mut ctx,
+                    template.as_ref(),
+                    &req,
+                    &cancel,
+                    &events,
+                    &mut evaluated,
+                );
                 let _ = events.send(Event::Done(r));
             }
         }
@@ -343,6 +353,21 @@ fn take_utf8(buf: &mut Vec<u8>) -> Option<String> {
     Some(s)
 }
 
+/// How many tokens at the start of `prompt` are already in the context after `evaluated`
+/// (specs/008-writing-assistant research R5). Whole batches only: the rest is then decoded
+/// in the same batches as without reuse, so the results are the same. The last token is
+/// always decoded again, because its output is needed.
+fn reusable<T: PartialEq>(evaluated: &[T], prompt: &[T]) -> usize {
+    let common = evaluated
+        .iter()
+        .zip(&prompt[..prompt.len().saturating_sub(1)])
+        .take_while(|(a, b)| a == b)
+        .count();
+    common / PROMPT_BATCH * PROMPT_BATCH
+}
+
+/// `evaluated`: the prompt tokens the context holds from the last request; empty when that
+/// is not known.
 fn generate(
     model: &LlamaModel,
     ctx: &mut LlamaContext<'_>,
@@ -350,7 +375,9 @@ fn generate(
     req: &GenRequest,
     cancel: &CancelFlag,
     events: &Sender<Event>,
+    evaluated: &mut Vec<LlamaToken>,
 ) -> Result<GenOutcome, LlmError> {
+    let before = std::mem::take(evaluated);
     if let GenInput::Seq2Seq(text) = &req.input {
         return generate_seq2seq(model, ctx, text, req, cancel, events);
     }
@@ -377,17 +404,29 @@ fn generate(
         tokens: 0,
     };
 
-    ctx.clear_kv_cache();
+    let mut keep = reusable(&before, &tokens);
+    // Models with a recurrent state (Qwen3.5) cannot go back to an earlier place.
+    if keep > 0
+        && !matches!(
+            ctx.clear_kv_cache_seq(Some(0), Some(keep as u32), None),
+            Ok(true)
+        )
+    {
+        keep = 0;
+    }
+    if keep == 0 {
+        ctx.clear_kv_cache();
+    }
     let mut batch = LlamaBatch::new(PROMPT_BATCH, 1);
     let last = tokens.len() - 1;
-    for (b, chunk) in tokens.chunks(PROMPT_BATCH).enumerate() {
+    for (b, chunk) in tokens[keep..].chunks(PROMPT_BATCH).enumerate() {
         if cancel.is_cancelled() {
             out.end = GenEnd::Cancelled;
             return Ok(out);
         }
         batch.clear();
         for (k, t) in chunk.iter().enumerate() {
-            let i = b * PROMPT_BATCH + k;
+            let i = keep + b * PROMPT_BATCH + k;
             batch
                 .add(*t, i as i32, &[0], i == last)
                 .map_err(|e| decode_err(&e))?;
@@ -397,6 +436,7 @@ fn generate(
 
     let mut sampler = sampler(model, req)?;
     let mut pos = tokens.len() as i32;
+    *evaluated = tokens;
     let mut pending = Vec::new();
     loop {
         if cancel.is_cancelled() {
@@ -524,7 +564,27 @@ fn generate_seq2seq(
 
 #[cfg(test)]
 mod tests {
-    use super::take_utf8;
+    use super::{PROMPT_BATCH, reusable, take_utf8};
+
+    #[test]
+    fn only_whole_batches_of_the_common_beginning_are_kept() {
+        let b = PROMPT_BATCH;
+        let a: Vec<usize> = (0..3 * b).collect();
+        assert_eq!(reusable(&[], &a), 0);
+        assert_eq!(reusable(&a, &a[..0]), 0);
+        // Equal prompts: the last token is decoded again, with its batch.
+        assert_eq!(reusable(&a, &a), 2 * b);
+        let mut other = a.clone();
+        other[2 * b] = 0;
+        assert_eq!(reusable(&a, &other), 2 * b);
+        other[2 * b - 1] = 0;
+        assert_eq!(reusable(&a, &other), b);
+        other[0] = 9;
+        assert_eq!(reusable(&a, &other), 0);
+        // A longer prompt that goes on after the old one.
+        let longer: Vec<usize> = (0..4 * b).collect();
+        assert_eq!(reusable(&a[..b + 5], &longer), b);
+    }
 
     #[test]
     fn utf8_split_across_tokens() {

@@ -41,6 +41,36 @@ held-out texts. Qwen3.5 2B works but is weak at proposing intents: with it, `--i
 author in clean English. The 40-text set (FR-037) has to confirm the numbers. The report check for
 overlapping sections, the `email` and `reply` intents, and `contractions` were not tested.
 
+### Evaluation set v1 with the real checks (T036–T038, 2026-12-16)
+
+Gemma 4 E2B (Q4_K_M), same laptop, 42 texts (23 dev, 19 held out) and 20 grammar sentences.
+*Baseline*: prompts of the spike (v1). *Text first*: text before task (R5), dev texts only.
+*Final*: prompts v2, in the order of the spike, with worked examples for grammar.
+
+| | Baseline | Text first (dev) | **Final** |
+|---|---|---|---|
+| Missing parts found, dev / held out | 14/16 / 16/16 | 14/16 | **14/16 / 16/16** |
+| Complete texts with a false part, dev / held out | 2/10 / 1/6 | 1/10 | **1/10 / 1/6** |
+| Tone right, dev / held out | 22/23 / 15/19 | 21/23 | **22/23 / 15/19** |
+| Main message placed right, dev / held out | 19/20 / 14/17 | 20/22 | **19/20 / 14/17** |
+| Intent proposed right, dev / held out | 20/23 / 16/19 | 13/23 | **20/23 / 16/19** |
+| Grammar sentences: found / false, of 10 + 10 | 10 / 1 | not run | **10 / 1** |
+| Wrong corrections in the texts, dev / held out | 4 / 5 | 4 | **4 / 4** |
+| Usable answers | 180/180 | 95/95 | **180/180** |
+| Median per text, dev | 39 s | 36 s | 39 s |
+| 202-word email, intent proposed / given | 81 s / 76 s | not run | **67 s / 60 s** |
+
+The last row was timed alone, twice per version (66.4 and 67.8 s; 60.0 and 60.2 s). The baseline is
+slower than the 65 s of the spike; the cause was not looked into.
+
+- **SC-003 met**: 30 of 32 missing parts (94 %); 2 of 16 complete texts with a false part (13 %).
+- **SC-005 met**: 100 %.
+- **SC-004**: missed the first target of 60 s when the intent is proposed (67 s). The maintainer
+  accepted 67 s; the target is now 70 s.
+- Weak points: tone on held-out texts is 79 %; three of the four mistakes call a polite text
+  "demanding". Six of the 42 texts get a wrong grammar correction, some of them a changed tense.
+  Held-out texts were not used for tuning.
+
 ## R1. Where the code lives
 
 **Decision**: a `write` module in core with the text model, rules, prompts, checks and evaluation.
@@ -122,14 +152,14 @@ report texts; the spec is then amended.
 ## R5. Speed
 
 **Decision**: show results as they arrive (rules at once, parts after about 20 s, then tone, then
-grammar), and reuse the common beginning of consecutive prompts: the text comes directly after a
-shared system message, the task after it, so the engine keeps the evaluated tokens for the next
-request. The order changes the prompts of S1, so it is accepted only if the evaluation stays as good.
+grammar). The engine keeps the common beginning of consecutive prompts, in whole batches, so the
+tokens generated are the same as without it (checked with Gemma, `crates/llama/tests/reuse.rs`).
+The prompts keep the order of S1: task and examples first, text last.
 
-**Rationale**: about a third of the time goes into reading the same text again (5–6 s of each 10–15 s
-request with Gemma). If reuse does not bring SC-004 under 60 s, the intent request is merged into the
-rules (subject prefixes such as "Out of Office", asking forms) and the result is reported to the
-maintainer before the target is changed.
+**Rationale**: with the text first, the time to the first token fell from about 9 to 4.5 s per request,
+but the whole check only got 10 % faster, and the intent proposals fell from 20/23 to 13/23. So the
+order was not changed. In the order of S1 the reuse only helps between grammar requests. Worked
+examples for grammar brought more: the model repeats fewer correct sentences.
 
 **Alternatives considered**: skipping grammar by default (an option loses the most reliable check);
 a smaller model (2B: more false findings).

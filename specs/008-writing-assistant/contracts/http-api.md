@@ -46,8 +46,12 @@ model part. Limits and categories that are off are the server's settings.
 - **The model part failed:** with `rules` also requested, status 200 with the rule findings and
   `model.error` = `{"code","message"}`; with `["model"]` alone, the error response of 003.
 
-Streaming events: `findings` (`{summary, findings}`, rules only, always first and before waiting for
-the model), `meta`, `status`…, then `done` with the full result. `delta` is not used.
+Streaming events: `findings` with the rule findings (always first and before waiting for the model),
+`meta`, `status`…, one `findings` per finished model request, then `done` with the full result.
+`delta` is not used. `findings`: `{check, findings, …}`, where `check` is `rules`, `intent`,
+`parts`, `tone` or `grammar` (one event per five sentences) and `findings` has only the new ones.
+`rules` adds `summary`; `intent` adds `intent` and `intent_proposed`; `parts` adds `main_message`;
+`tone` adds `tone`. A request whose answer cannot be read has no event; it is in `skipped`.
 
 ## `POST /v1/write/wordings`
 

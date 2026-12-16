@@ -223,3 +223,16 @@ fn core_errors_map_to_stable_codes() {
         "engine_unavailable"
     );
 }
+
+/// 008: the `findings` event (specs/008-writing-assistant contracts/http-api.md).
+#[test]
+fn findings_event() {
+    let data = json!({"check": "parts", "findings": [
+        { "id": "m1", "category": "missing_part", "rule": "by_when", "origin": "model",
+          "priority": "high", "places": [], "reason": "No date.",
+          "suggestions": ["by [day, time, time zone]"] } ],
+      "main_message": { "quote": "Send it.", "start": 0, "end": 8, "early": true }});
+    let ev = StreamEvent::parse("findings", &data.to_string()).unwrap();
+    assert_eq!(ev.name(), "findings");
+    assert_eq!(serde_json::from_str::<Value>(&ev.data()).unwrap(), data);
+}
