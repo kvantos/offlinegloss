@@ -1,5 +1,6 @@
 //! The MCP tools (specs/003-home-server contracts/mcp-tools.md, research R8): `lookup`,
-//! `suggest`, `translate`, `explain` and `info`, served over stdio by `offlinegloss mcp` and
+//! `suggest`, `translate`, `explain`, `check_text`, `suggest_wordings` (specs/008-writing-assistant
+//! contracts/mcp-tools.md) and `info`, served over stdio by `offlinegloss mcp` and
 //! over streamable HTTP at `/mcp` by `offlinegloss serve`.
 //!
 //! Every tool answers with `structuredContent` = the HTTP API response for the same request
@@ -8,11 +9,13 @@
 //! [`Worker`], so they run one at a time like on the HTTP API (research R3); dictionary
 //! queries never wait for it.
 
+use std::future::Future;
 use std::time::{Duration, Instant};
 
 use offlinegloss_core::api::{
     ApiError, ErrorBody, ErrorCode, ExplainApiRequest, ExplainResult, LoadState, LookupParams,
-    ServerInfo, StreamEvent, SuggestResult, TranslateApiRequest, TranslateResult,
+    ServerInfo, StreamEvent, SuggestResult, TranslateApiRequest, TranslateResult, WordingsRequest,
+    WordingsResult,
 };
 use offlinegloss_core::dict::render::entry_to_text;
 use offlinegloss_core::dict::{EntryHit, LookupResult, MatchKind};
@@ -20,6 +23,9 @@ use offlinegloss_core::lang::Lang;
 use offlinegloss_core::llm::explain::{self, ExplanationBody};
 use offlinegloss_core::llm::translate;
 use offlinegloss_core::paths::Paths;
+use offlinegloss_core::write::{
+    CheckRequest, CheckResult, Part, WriteSettings, validate_text, wording,
+};
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{
@@ -30,9 +36,10 @@ use rmcp::service::RequestContext;
 use rmcp::{ErrorData as McpError, RoleServer, ServerHandler, tool, tool_handler, tool_router};
 use serde::Deserialize;
 use serde::Serialize;
+use tokio::sync::mpsc;
 
 use crate::ops;
-use crate::worker::{JobMessage, JobOutput, JobRequest, Worker, shutting_down_error};
+use crate::worker::{JobOutput, JobRequest, Worker};
 
 /// How often a long tool call reports progress at most.
 const PROGRESS_EVERY: Duration = Duration::from_millis(250);
@@ -83,20 +90,63 @@ pub struct ExplainArgs {
     pub model: Option<String>,
 }
 
+/// `check_text` arguments.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct CheckArgs {
+    /// The English text (at most 100,000 characters; 10,000 with `ai`). An email may start
+    /// with a line "Subject: …".
+    pub text: String,
+    /// What the text is for (default: proposed by the model when `ai` is true).
+    #[schemars(extend("enum" = ["email", "request", "introduction", "announcement", "apology", "reply", "out_of_office", "report"]))]
+    pub intent: Option<String>,
+    /// Who reads it (default: the user's setting).
+    #[schemars(extend("enum" = ["co_worker", "manager", "external", "general"]))]
+    pub audience: Option<String>,
+    /// Limits of an email or of a document (default: from the intent or the text).
+    #[schemars(extend("enum" = ["email", "document"]))]
+    pub profile: Option<String>,
+    /// The main message comes late on purpose, as in bad news.
+    pub indirect: Option<bool>,
+    /// Also check missing parts, the main message, tone and grammar with the user's language
+    /// model. Slow: up to a minute or more. Without it the answer is instant.
+    pub ai: Option<bool>,
+    /// An installed model id to use with `ai` instead of the configured one.
+    pub model: Option<String>,
+}
+
+/// `suggest_wordings` arguments.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct WordingsArgs {
+    /// The whole English text (at most 10,000 characters).
+    pub text: String,
+    /// The exact words to replace, copied from the text. The wordings replace the whole
+    /// sentence around them.
+    pub quote: String,
+    /// What is wrong with them (at most 300 characters).
+    pub problem: Option<String>,
+    /// Who reads the text (default: the user's setting).
+    #[schemars(extend("enum" = ["co_worker", "manager", "external", "general"]))]
+    pub audience: Option<String>,
+    /// An installed model id to use instead of the configured one.
+    pub model: Option<String>,
+}
+
 /// The tool server: one per MCP session, all sharing one [`Worker`].
 #[derive(Clone)]
 pub struct Tools {
     worker: Worker,
     paths: Paths,
+    write: WriteSettings,
     tool_router: ToolRouter<Self>,
 }
 
 #[tool_router]
 impl Tools {
-    pub fn new(worker: Worker, paths: Paths) -> Self {
+    pub fn new(worker: Worker, paths: Paths, write: WriteSettings) -> Self {
         Self {
             worker,
             paths,
+            write,
             tool_router: Self::tool_router(),
         }
     }
@@ -155,7 +205,7 @@ impl Tools {
         Ok(answer(
             r.map(|o| match o {
                 JobOutput::Translate(t) => t,
-                JobOutput::Explain(_) => unreachable!("a translate job answers with a translation"),
+                _ => unreachable!("a translate job answers with a translation"),
             }),
             translate_text,
         ))
@@ -181,11 +231,66 @@ impl Tools {
         Ok(answer(
             r.map(|o| match o {
                 JobOutput::Explain(e) => *e,
-                JobOutput::Translate(_) => {
-                    unreachable!("an explain job answers with an explanation")
-                }
+                _ => unreachable!("an explain job answers with an explanation"),
             }),
             explain_text,
+        ))
+    }
+
+    #[tool(
+        description = "Checks the user's own English text and explains what could be better: \
+                       long or hard sentences, simpler words, fillers, passive, vague and harsh \
+                       words, spelling and, with ai=true, missing parts, the main message, tone \
+                       and grammar. It gives advice for the user to decide on; do not apply it \
+                       without asking. Instant without ai.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn check_text(
+        &self,
+        Parameters(a): Parameters<CheckArgs>,
+        ctx: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, McpError> {
+        let req = match check_request(a) {
+            Ok(r) => r,
+            Err(e) => return Ok(failure(e)),
+        };
+        let (paths, write) = (self.paths.clone(), self.write.clone());
+        let r = self
+            .watched(&ctx, |events| async move {
+                ops::WriteCheck::start(paths, write, req)
+                    .await?
+                    .run(&self.worker, None, move |e| {
+                        let _ = events.send(e);
+                    })
+                    .await
+            })
+            .await;
+        Ok(answer(r, check_text))
+    }
+
+    #[tool(
+        description = "Suggests up to three other wordings for one sentence of the user's own \
+                       English text, with the user's own language model. Facts that only the user \
+                       knows appear as [placeholders]. They are suggestions for the user to \
+                       choose from; do not apply them without asking. Slow: seconds.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn suggest_wordings(
+        &self,
+        Parameters(a): Parameters<WordingsArgs>,
+        ctx: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, McpError> {
+        let req = match self.wordings_request(a) {
+            Ok(r) => r,
+            Err(e) => return Ok(failure(e)),
+        };
+        let r = self.generate(JobRequest::Wordings(req), &ctx).await;
+        Ok(answer(
+            r.map(|o| match o {
+                JobOutput::Wordings(w) => *w,
+                _ => unreachable!("a wordings job answers with wordings"),
+            }),
+            wordings_text,
         ))
     }
 
@@ -209,50 +314,84 @@ impl ServerHandler for Tools {
             ))
             .with_instructions(
                 "OfflineGloss: the user's offline dictionaries (Chinese, English, Russian) and \
-                 their own language model for translations and word explanations. Use lookup \
-                 and suggest freely; translate and explain take seconds.",
+                 their own language model for translations and word explanations, and advice on \
+                 the user's own English texts. Use lookup, suggest and check_text freely; \
+                 translate, explain, suggest_wordings and check_text with ai take seconds or \
+                 longer.",
             )
     }
 }
 
 impl Tools {
     /// Runs a generation on the worker: waits for the model like an HTTP request (then
-    /// `busy`), reports progress when the host gave a progress token, and stops when the
-    /// host cancels the call.
+    /// `busy`).
     async fn generate(
         &self,
         job: JobRequest,
         ctx: &RequestContext<RoleServer>,
     ) -> Result<JobOutput, ApiError> {
-        let cancelled = || ApiError::new(ErrorCode::Cancelled, "cancelled by the client");
-        let mut handle = tokio::select! {
-            h = self.worker.submit(job) => h?,
-            () = ctx.ct.cancelled() => return Err(cancelled()),
-        };
-        let token = ctx.meta.get_progress_token();
+        self.watched(ctx, |events| async move {
+            let on_event = move |e| {
+                let _ = events.send(e);
+            };
+            self.worker.submit(job).await?.finish(on_event).await
+        })
+        .await
+    }
+
+    /// Waits for `work`, reports the events it sends as progress when the host gave a
+    /// progress token, and drops it when the host cancels the call, which cancels its job
+    /// (research R3).
+    async fn watched<T, F>(
+        &self,
+        ctx: &RequestContext<RoleServer>,
+        work: impl FnOnce(mpsc::UnboundedSender<StreamEvent>) -> F,
+    ) -> Result<T, ApiError>
+    where
+        F: Future<Output = Result<T, ApiError>>,
+    {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let work = work(tx);
+        tokio::pin!(work);
         let mut progress = Progress::default();
         loop {
-            // Dropping the handle on cancellation cancels the job (research R3).
-            let m = tokio::select! {
-                m = handle.next() => m,
-                () = ctx.ct.cancelled() => return Err(cancelled()),
-            };
-            match m {
-                Some(JobMessage::Event(ev)) => {
-                    if let (Some(token), Some(message)) = (&token, progress.on(&ev)) {
-                        let _ = ctx
-                            .peer
-                            .notify_progress(
-                                ProgressNotificationParam::new(token.clone(), progress.steps)
-                                    .with_message(message),
-                            )
-                            .await;
-                    }
+            tokio::select! {
+                biased;
+                () = ctx.ct.cancelled() => {
+                    return Err(ApiError::new(ErrorCode::Cancelled, "cancelled by the client"));
                 }
-                Some(JobMessage::Done(r)) => return r,
-                None => return Err(shutting_down_error()),
+                Some(ev) = rx.recv() => progress.report(ctx, &ev).await,
+                r = &mut work => {
+                    while let Ok(ev) = rx.try_recv() {
+                        progress.report(ctx, &ev).await;
+                    }
+                    return r;
+                }
             }
         }
+    }
+
+    fn wordings_request(&self, a: WordingsArgs) -> Result<WordingsRequest, ApiError> {
+        validate_text(&a.text).map_err(|e| prefixed("text", &e))?;
+        let place = wording::find_quote(&a.text, &a.quote).ok_or_else(|| {
+            ApiError::new(
+                ErrorCode::InvalidInput,
+                "quote: these words are not in the text; copy them exactly",
+            )
+        })?;
+        let req = WordingsRequest {
+            start: place.start,
+            end: place.end,
+            problem: a.problem,
+            needs_fact: false,
+            // The model may run on a server with other settings.
+            audience: Some(parsed("audience", a.audience)?.unwrap_or(self.write.audience)),
+            model: a.model,
+            stream: false,
+            text: a.text,
+        };
+        ops::check_wordings(&req)?;
+        Ok(req)
     }
 }
 
@@ -267,6 +406,15 @@ struct Progress {
 }
 
 impl Progress {
+    async fn report(&mut self, ctx: &RequestContext<RoleServer>, ev: &StreamEvent) {
+        if let Some(token) = ctx.meta.get_progress_token()
+            && let Some(message) = self.on(ev)
+        {
+            let p = ProgressNotificationParam::new(token, self.steps).with_message(message);
+            let _ = ctx.peer.notify_progress(p).await;
+        }
+    }
+
     fn on(&mut self, ev: &StreamEvent) -> Option<String> {
         let message = match ev {
             StreamEvent::Status(s) => match (s.state, s.progress) {
@@ -351,6 +499,36 @@ fn explain_request(a: ExplainArgs) -> Result<ExplainApiRequest, ApiError> {
     explain::validate(&req.word, req.context.as_deref())
         .map_err(|e| offlinegloss_core::api::core_api_error(&e))?;
     Ok(req)
+}
+
+/// An optional argument with fixed values.
+fn parsed<T: std::str::FromStr<Err = String>>(
+    field: &str,
+    v: Option<String>,
+) -> Result<Option<T>, ApiError> {
+    v.filter(|s| !s.is_empty())
+        .map(|s| {
+            s.parse()
+                .map_err(|e| ApiError::new(ErrorCode::InvalidInput, format!("{field}: {e}")))
+        })
+        .transpose()
+}
+
+fn check_request(a: CheckArgs) -> Result<CheckRequest, ApiError> {
+    validate_text(&a.text).map_err(|e| prefixed("text", &e))?;
+    let mut parts = vec![Part::Rules];
+    if a.ai.unwrap_or_default() {
+        parts.push(Part::Model);
+    }
+    Ok(CheckRequest {
+        intent: parsed("intent", a.intent)?,
+        audience: parsed("audience", a.audience)?,
+        profile: parsed("profile", a.profile)?,
+        indirect: a.indirect.unwrap_or_default(),
+        parts,
+        model: a.model,
+        ..CheckRequest::new(a.text)
+    })
 }
 
 /// A core validation error with the argument it is about in front.
@@ -490,6 +668,58 @@ fn explain_text(r: &ExplainResult) -> String {
     out.trim_end().to_owned()
 }
 
+/// The numbered findings and the summary line.
+fn check_text(r: &CheckResult) -> String {
+    let mut out = String::new();
+    for (i, f) in r.findings.iter().enumerate() {
+        out.push_str(&format!("{}. {}", i + 1, f.category.label()));
+        if let Some(p) = f.places.first() {
+            let more = match f.places.len() {
+                1 => String::new(),
+                n => format!(" (+{} more)", n - 1),
+            };
+            let quote = p.quote.split_whitespace().collect::<Vec<_>>().join(" ");
+            out.push_str(&format!(" “{quote}”{more}"));
+        }
+        out.push_str(&format!(": {}", f.reason));
+        if !f.suggestions.is_empty() {
+            out.push_str(&format!(" Suggestions: {}", f.suggestions.join(" | ")));
+        }
+        out.push('\n');
+    }
+    if out.is_empty() {
+        out.push_str("Nothing found.\n");
+    }
+    for s in &r.summary.skipped {
+        out.push_str(&format!("Not checked: {} ({})\n", s.check, s.reason));
+    }
+    if let Some(e) = r.model.as_ref().and_then(|m| m.error.as_ref()) {
+        out.push_str(&format!("The AI check failed: {}\n", e.message));
+    }
+    let s = &r.summary;
+    out.push_str(&format!(
+        "\nFindings: {} · sentences: {} · words: {} · grade: {:.0} · profile: {}",
+        r.findings.len(),
+        s.sentences,
+        s.words,
+        s.grade,
+        r.profile.as_str()
+    ));
+    if !s.off.is_empty() {
+        let off: Vec<String> = s.off.iter().map(|c| c.label()).collect();
+        out.push_str(&format!(" · off: {}", off.join(", ")));
+    }
+    out
+}
+
+fn wordings_text(w: &WordingsResult) -> String {
+    if w.suggestions.is_empty() {
+        "No better wording found.".to_owned()
+    } else {
+        w.suggestions.join("\n")
+    }
+}
+
 fn info_text(i: &ServerInfo) -> String {
     let b = &i.backend;
     let list = |v: Vec<String>| {
@@ -532,10 +762,11 @@ pub async fn serve_stdio(
     backend: std::sync::Arc<dyn offlinegloss_core::backend::Backend>,
     paths: Paths,
     worker: crate::WorkerConfig,
+    write: WriteSettings,
 ) -> Result<(), String> {
     use rmcp::ServiceExt;
     let worker = Worker::start(backend, worker);
-    let tools = Tools::new(worker.clone(), paths);
+    let tools = Tools::new(worker.clone(), paths, write);
     let result = match tools.serve(rmcp::transport::stdio()).await {
         Ok(service) => service
             .waiting()

@@ -1,4 +1,4 @@
-//! One interface for translate and explain, whoever runs them (specs/003-home-server
+//! One interface for translate, explain and the writing check, whoever runs them (specs/003-home-server
 //! research R2): [`LocalBackend`] runs the machine's own models; the server crate adds an
 //! Ollama backend and the remote crate a client of an OfflineGloss server. The CLI, the
 //! server's HTTP handlers and the MCP tools all call a [`Backend`]; prompts and output
@@ -55,28 +55,19 @@ pub trait Backend: Send + Sync {
     /// per finished request.
     fn write_analyze(
         &self,
-        _req: &CheckRequest,
-        _cancel: &CancelFlag,
-        _on_event: &mut dyn FnMut(StreamEvent),
-    ) -> Result<(Analysis, ModelRun), LlmError> {
-        Err(LlmError::EngineUnavailable(
-            "the AI writing check is not offered there; add --local to use this machine's model"
-                .into(),
-        ))
-    }
+        req: &CheckRequest,
+        cancel: &CancelFlag,
+        on_event: &mut dyn FnMut(StreamEvent),
+    ) -> Result<(Analysis, ModelRun), LlmError>;
 
     /// Other wordings for one place of a text (specs/008-writing-assistant research R7).
     /// `on_event` gets `meta` and `status`.
     fn write_wordings(
         &self,
-        _req: &WordingsRequest,
-        _cancel: &CancelFlag,
-        _on_event: &mut dyn FnMut(StreamEvent),
-    ) -> Result<WordingsResult, LlmError> {
-        Err(LlmError::EngineUnavailable(
-            "wordings are not offered there; add --local to use this machine's model".into(),
-        ))
-    }
+        req: &WordingsRequest,
+        cancel: &CancelFlag,
+        on_event: &mut dyn FnMut(StreamEvent),
+    ) -> Result<WordingsResult, LlmError>;
 
     /// Releases the model when it has not been used for `model.idle_unload_secs`. The core
     /// has no timer: the owner's loop calls this (the server's worker, `translate -i`).

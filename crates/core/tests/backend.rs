@@ -490,7 +490,14 @@ fn info_lists_models_with_roles_and_dictionaries() {
             .iter()
             .map(|o| o.as_str())
             .collect::<Vec<_>>(),
-        ["lookup", "suggest", "translate", "explain"]
+        [
+            "lookup",
+            "suggest",
+            "translate",
+            "explain",
+            "write_check",
+            "write_wordings"
+        ]
     );
 }
 
@@ -567,6 +574,7 @@ fn write_wordings_result() {
         needs_fact: false,
         audience: None,
         model: None,
+        stream: false,
     };
     let run = |req: &WordingsRequest| backend.write_wordings(req, &CancelFlag::new(), &mut |_| {});
     assert_eq!(

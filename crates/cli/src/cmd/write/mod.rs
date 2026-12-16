@@ -11,7 +11,6 @@ use offlinegloss_core::api::{
 };
 use offlinegloss_core::userdata::write_marks::{self, Marks};
 use offlinegloss_core::write::review::hide;
-use offlinegloss_core::write::text::CharMap;
 use offlinegloss_core::write::{
     self, Analysis, Audience, Category, CheckRequest, CheckResult, Finding, Intent, ModelError,
     ModelRun, Part, Place, Profile, Speller, analyze, check_rules, rules::spelling, wording,
@@ -337,6 +336,8 @@ fn check(ctx: &Ctx, args: &CheckArgs) -> CliResult {
 
     // The rule findings are there whatever happens now (FR-020, FR-021).
     req.parts = vec![Part::Model];
+    req.profile = Some(result.profile);
+    req.audience = Some(result.audience);
     let hide = Hide {
         marks: &marks,
         email: result.profile == Profile::Email,
@@ -426,6 +427,8 @@ fn model_part(
     let mut header: Option<String> = None;
     let mut spinner: Option<Spinner> = None;
     let mut shown = before;
+    // A server has settings of its own.
+    let off = &ctx.settings.write.off;
     let result = backend
         .backend()
         .write_analyze(req, &interrupt.cancel, &mut |ev| {
@@ -447,6 +450,8 @@ fn model_part(
                     if let Some(h) = header.take() {
                         crate::outln!("\n{}", ctx.out.dim(&h));
                     }
+                    let e = f.as_mut();
+                    write::leave_out(off, &mut e.findings, &mut e.main_message, &mut e.tone);
                     let n = dismissed.apply(&req.text, &mut f.findings);
                     crate::out!("{}", step(ctx, &f, shown, n));
                     shown += f.findings.len();
@@ -462,6 +467,8 @@ fn model_part(
         s.stop();
     }
     let (mut analysis, run) = result?;
+    let a = &mut analysis;
+    write::leave_out(off, &mut a.findings, &mut a.main_message, &mut a.tone);
     let hidden = dismissed.apply(&req.text, &mut analysis.findings);
     Ok((analysis, run, hidden))
 }
@@ -504,17 +511,8 @@ fn find_place(
 ) -> CliResult<(Place, Option<String>, bool)> {
     let not_found = |m: String| CliError::Core(CoreError::NotFound(m));
     if let Some(quote) = &args.quote {
-        let span = analyze::Quotes::new(text)
-            .find(quote)
-            .into_iter()
-            .next()
+        let place = wording::find_quote(text, quote)
             .ok_or_else(|| not_found(format!("these words are not in the text: {quote}")))?;
-        let map = CharMap::new(text);
-        let place = Place {
-            start: map.char_at(span.start),
-            end: map.char_at(span.end),
-            quote: text[span].to_owned(),
-        };
         return Ok((place, args.problem.clone(), false));
     }
     let n = args.finding.unwrap_or_default();
@@ -565,8 +563,9 @@ fn wordings(ctx: &Ctx, args: &WordingsArgs) -> CliResult {
         end: place.end,
         problem,
         needs_fact,
-        audience: args.kind.audience,
+        audience: audience(ctx, &args.kind),
         model: args.engine.model.clone(),
+        stream: false,
         text,
     };
     // Wrong input is refused before a model is chosen or a server asked.
@@ -627,6 +626,11 @@ fn ask_wordings(
         s.stop();
     }
     Ok(result?)
+}
+
+/// The reader, also for a server with another `write.audience`.
+fn audience(ctx: &Ctx, kind: &KindArgs) -> Option<Audience> {
+    Some(kind.audience.unwrap_or(ctx.settings.write.audience))
 }
 
 /// Whether the model works now; while it loads, its own progress is shown.

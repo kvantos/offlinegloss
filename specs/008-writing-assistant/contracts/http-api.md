@@ -57,13 +57,13 @@ Streaming events: `findings` with the rule findings (always first and before wai
 
 ```json
 { "text": "Could you please review the contract?", "start": 0, "end": 37,
-  "problem": "It does not say by when.", "needs_fact": true, "audience": "manager", "model": null }
+  "problem": "It does not say by when.", "needs_fact": true, "audience": "manager", "model": null, "stream": false }
 ```
 
 `text` 1–10,000 characters; `start`/`end` must lie in the text and cover at most 1,000 characters,
 otherwise `invalid_input`. `problem` up to 300 characters, optional.
 `needs_fact` (default false): the place lacks a fact that only the writer knows, so suggestions without
-a placeholder for it are left out.
+a placeholder for it are left out. Streaming events: `meta`, `status`…, `done`.
 
 ```json
 { "place": { "start": 0, "end": 37, "quote": "Could you please review the contract?" },
@@ -80,4 +80,4 @@ replacement for the whole `place`. No operation rewrites a whole text
 
 A 003 client reads the new operation names as unknown and works unchanged (`tests/compat.rs`). A
 008 client checks `info.operations`; on a 003 server it says the server does not offer the writing
-check and which version does, and keeps its local rule findings.
+check, asks to update it, and keeps its local rule findings.

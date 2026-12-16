@@ -14,6 +14,7 @@ use offlinegloss_core::CoreError;
 use offlinegloss_core::api::{
     BackendInfo, DeltaEvent, DictionaryEvent, EngineInfo, ExplainApiRequest, ExplainResult,
     MetaEvent, ModelRole, Operation, StreamEvent, TranslateApiRequest, TranslateResult,
+    WordingsRequest, WordingsResult,
 };
 use offlinegloss_core::backend::{self, Backend};
 use offlinegloss_core::cancel::CancelFlag;
@@ -26,6 +27,7 @@ use offlinegloss_core::llm::{
 use offlinegloss_core::paths::Paths;
 use offlinegloss_core::settings::Settings;
 use offlinegloss_core::sysmem::DeviceClass;
+use offlinegloss_core::write::{self, Analysis, CheckRequest, ModelRun, analyze, wording};
 use serde_json::{Value, json};
 
 /// `model_reason` of a request that did not name a model.
@@ -502,6 +504,65 @@ impl Backend for OllamaBackend {
             explanation,
             model_reason: reason.to_owned(),
             notes: Vec::new(),
+        })
+    }
+
+    /// Uses the model for explanations, like the local engine.
+    fn write_analyze(
+        &self,
+        req: &CheckRequest,
+        cancel: &CancelFlag,
+        on_event: &mut dyn FnMut(StreamEvent),
+    ) -> Result<(Analysis, ModelRun), LlmError> {
+        write::validate_text(&req.text)?;
+        analyze::validate_length(&req.text)?;
+        let (model, reason) = self.choose(req.model.as_deref(), &self.model)?;
+        on_event(Self::meta(model, reason, None));
+        let engine = OllamaEngine::new(self.client.clone(), model);
+        let started = Instant::now();
+        let analysis = analyze::analyze(&engine, req, &self.settings.write, cancel, &mut |step| {
+            on_event(backend::findings_event(step))
+        })?;
+        let run = ModelRun {
+            id: model.to_owned(),
+            reason: reason.to_owned(),
+            notes: Vec::new(),
+            ms: started.elapsed().as_millis() as u64,
+            error: None,
+        };
+        Ok((analysis, run))
+    }
+
+    fn write_wordings(
+        &self,
+        req: &WordingsRequest,
+        cancel: &CancelFlag,
+        on_event: &mut dyn FnMut(StreamEvent),
+    ) -> Result<WordingsResult, LlmError> {
+        let place = wording::place(&req.text, req.start, req.end)?;
+        if let Some(p) = &req.problem {
+            wording::validate_problem(p)?;
+        }
+        let (model, reason) = self.choose(req.model.as_deref(), &self.model)?;
+        on_event(Self::meta(model, reason, None));
+        let engine = OllamaEngine::new(self.client.clone(), model);
+        let started = Instant::now();
+        let found = wording::wordings(
+            &engine,
+            &req.text,
+            &place,
+            req.problem.as_deref(),
+            req.needs_fact,
+            req.audience.unwrap_or(self.settings.write.audience),
+            cancel,
+        )?;
+        Ok(WordingsResult {
+            place,
+            suggestions: found.suggestions,
+            model: model.to_owned(),
+            model_reason: reason.to_owned(),
+            notes: Vec::new(),
+            ms: started.elapsed().as_millis() as u64,
         })
     }
 }

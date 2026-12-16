@@ -623,6 +623,42 @@ pub fn eval_script() -> Script {
     }
 }
 
+/// An email for the writing check (008), and the model's answers to it: a phrase of each
+/// request's system message, and the reply.
+pub const WRITE_TEXT: &str = "Hi Anna,\n\nWe utilize the new contract. Could you please \
+                              check it? She have waited for long.\n\nBest regards,\nTom";
+pub const WRITE_ANSWERS: [(&str, &str); 5] = [
+    ("What kind of text is this?", "request"),
+    (
+        "You check a text",
+        r#"{"what":"Could you please check it?","who":"Anna","by_when":"","thanks":"","main_message":"Could you please check it?"}"#,
+    ),
+    (
+        "You judge the tone",
+        r#"{"words":"","tone":"fits","reason":"Polite and short."}"#,
+    ),
+    (
+        "You check English grammar",
+        r#"[{"n":3,"corrected":"She has waited for long."}]"#,
+    ),
+    (
+        "You help a writer",
+        r#"{"wordings":["We use the new contract."]}"#,
+    ),
+];
+
+/// [`WRITE_ANSWERS`] as rules of a script.
+pub fn write_rules() -> Vec<ScriptedRule> {
+    WRITE_ANSWERS
+        .iter()
+        .map(|(contains, text)| ScriptedRule {
+            contains: (*contains).into(),
+            seq2seq: false,
+            turn: ScriptedTurn::text(&[text]),
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

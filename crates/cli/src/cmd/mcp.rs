@@ -16,16 +16,17 @@ pub struct McpArgs {
     pub remote: RemoteArgs,
 }
 
-/// Serves until stdin closes, then exits 0. Translations and explanations use the same
-/// backend as `translate` (this machine, or `remote.url` unless `--local`); lookups always
-/// use this machine's dictionaries. Messages go to stderr only.
+/// Serves until stdin closes, then exits 0. Whatever needs a model uses the same
+/// backend as `translate` (this machine, or `remote.url` unless `--local`); lookups and the
+/// rules of the writing check always run here. Messages go to stderr only.
 pub fn run(ctx: &Ctx, args: &McpArgs) -> CliResult {
+    ctx.settings.write.validate()?;
     let selected = engine::select_with(ctx, &EngineArgs::default(), &args.remote, || {
         let catalog = offlinegloss_remote::catalog_fetch::local_model_catalog(&ctx.paths).catalog;
         offlinegloss_server::local_backend(ctx.paths.clone(), ctx.settings.clone(), catalog)
     })?;
     if let Some(server) = selected.server() {
-        crate::errln!("offlinegloss mcp: translations and explanations run on {server}");
+        crate::errln!("offlinegloss mcp: the language model runs on {server}");
     }
     let worker = WorkerConfig {
         queue_wait: Duration::from_secs(ctx.settings.server.queue_wait_secs),
@@ -39,6 +40,7 @@ pub fn run(ctx: &Ctx, args: &McpArgs) -> CliResult {
         selected.into_shared(),
         ctx.paths.clone(),
         worker,
+        ctx.settings.write.clone(),
     ))
     .map_err(|e| CliError::Data(format!("MCP: {e}")))?;
     Ok(exit::OK)

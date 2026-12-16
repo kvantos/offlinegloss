@@ -185,20 +185,20 @@ requests. `R1`–`R10` and `S1` are sections of research.md. "Design inputs" is
 
 ### Tests (write first)
 
-- [ ] T053 [P] [US6] Route tests in `crates/server/tests/routes.rs` and `crates/server/tests/stream.rs`: shapes, limits and `invalid_input` cases; failed model part with and without `rules`; event order with `findings` first; wording positions (contracts/http-api.md)
-- [ ] T054 [P] [US6] Worker and privacy tests in `crates/server/tests/worker.rs` and `crates/server/tests/privacy.rs`: rule checks answer while a generation runs; a client that leaves stops all requests of an analysis; no checked text in files or log (FR-031, FR-035)
-- [ ] T055 [P] [US6] Contract test in `crates/remote/tests/contract.rs`: `write_analyze` and `write_wordings` give the same results as `LocalBackend`; a 003 server gives "does not offer" with the version; new v1 fixtures and the unchanged 003 ones in `crates/server/tests/compat.rs` (SC-008)
-- [ ] T056 [P] [US6] MCP tests in `crates/cli/tests/mcp.rs` and `crates/server/tests/mcp_http.rs`: both tools, `quote` not in the text, instant answer without a model; no tool and no API operation returns a rewritten whole text (contracts/mcp-tools.md; FR-025, FR-034)
-- [ ] T057 [P] [US6] CLI tests in `crates/cli/tests/server_client.rs`: rules run locally, only the model part uses the server, and without `--ai` nothing is sent to it; unreachable or older server keeps the rule findings; CLI, API and MCP give the same rule findings for all evaluation texts (FR-032, FR-036, SC-008)
+- [X] T053 [P] [US6] Route tests in `crates/server/tests/routes.rs` and `crates/server/tests/stream.rs`: shapes, limits and `invalid_input` cases; failed model part with and without `rules`; event order with `findings` first; wording positions (contracts/http-api.md)
+- [X] T054 [P] [US6] Worker and privacy tests in `crates/server/tests/worker.rs` and `crates/server/tests/privacy.rs`: rule checks answer while a generation runs; a client that leaves stops all requests of an analysis; no checked text in files or log (FR-031, FR-035)
+- [X] T055 [P] [US6] Contract test in `crates/remote/tests/contract.rs`: `write_analyze` and `write_wordings` give the same results as `LocalBackend`; a 003 server gives "does not offer" with the version; new v1 fixtures and the unchanged 003 ones in `crates/server/tests/compat.rs` (SC-008)
+- [X] T056 [P] [US6] MCP tests in `crates/cli/tests/mcp.rs` and `crates/server/tests/mcp_http.rs`: both tools, `quote` not in the text, instant answer without a model; no tool and no API operation returns a rewritten whole text (contracts/mcp-tools.md; FR-025, FR-034)
+- [X] T057 [P] [US6] CLI tests in `crates/cli/tests/server_client.rs`: rules run locally, only the model part uses the server, and without `--ai` nothing is sent to it; unreachable or older server keeps the rule findings; CLI, API and MCP give the same rule findings for all evaluation texts (FR-032, FR-036, SC-008)
 
 ### Implementation
 
-- [ ] T058 [US6] `write_check` and `write_wordings` in `crates/core/src/api.rs` (`Operation`), `crates/server/src/ops.rs` and `crates/server/src/routes.rs`; rules in a blocking task without the generation permit; one analysis is one job in `crates/server/src/worker.rs` (R8; data-model.md §1 CheckRequest.text, §1 CheckRequest.parts)
-- [ ] T059 [P] [US6] Both operations in `crates/remote/src/backend.rs`
-- [ ] T060 [P] [US6] Both operations with JSON Schema output in `crates/server/src/ollama.rs`, with tests in `crates/server/tests/ollama.rs` (R4)
-- [ ] T061 [US6] `check_text` and `suggest_wordings` in `crates/server/src/mcp.rs` (contracts/mcp-tools.md)
-- [ ] T062 [US6] Server use and fallback messages in `crates/cli/src/cmd/write.rs` (FR-036)
-- [ ] T063 [US6] The two operations in `docs/api.md` with examples in the tested format (FR-033)
+- [X] T058 [US6] `write_check` and `write_wordings` in `crates/core/src/api.rs` (`Operation`), `crates/server/src/ops.rs` and `crates/server/src/routes.rs`; rules in a blocking task without the generation permit; one analysis is one job in `crates/server/src/worker.rs` (R8; data-model.md §1 CheckRequest.text, §1 CheckRequest.parts)
+- [X] T059 [P] [US6] Both operations in `crates/remote/src/backend.rs`
+- [X] T060 [P] [US6] Both operations with JSON Schema output in `crates/server/src/ollama.rs`, with tests in `crates/server/tests/ollama.rs` (R4)
+- [X] T061 [US6] `check_text` and `suggest_wordings` in `crates/server/src/mcp.rs` (contracts/mcp-tools.md)
+- [X] T062 [US6] Server use and fallback messages in `crates/cli/src/cmd/write.rs` (FR-036)
+- [X] T063 [US6] The two operations in `docs/api.md` with examples in the tested format (FR-033)
 
 **Checkpoint**: the GUI (004) has its contract.
 

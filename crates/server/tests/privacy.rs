@@ -91,6 +91,26 @@ async fn no_request_text_in_files_or_log() {
         .unwrap();
     assert_eq!(r.status(), 404);
 
+    // 008: writing check and wordings, with and without the model.
+    let text = "We utilize the Qzvtext7731 for the Qzvquery7734 very soon.";
+    for parts in [json!(["rules"]), json!(["rules", "model"])] {
+        let r = c
+            .post(s.url("/v1/write/check"))
+            .json(&json!({"text": text, "parts": parts, "stream": true}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 200);
+        assert!(r.text().await.unwrap().contains("event: done"));
+    }
+    let r = c
+        .post(s.url("/v1/write/wordings"))
+        .json(&json!({"text": text, "start": 0, "end": 2, "problem": "Qzvctx7733"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+
     let mut all = Vec::new();
     files(e.data.dir.path(), &mut all);
     assert!(all.iter().any(|p| p.ends_with("user.db")), "{all:?}");
@@ -105,7 +125,7 @@ async fn no_request_text_in_files_or_log() {
         }
     }
     let log = e.log_lines();
-    assert_eq!(log.len(), 8, "{log:?}");
+    assert_eq!(log.len(), 11, "{log:?}");
     for line in &log {
         for m in MARKERS {
             assert!(!line.contains(m), "{line}");

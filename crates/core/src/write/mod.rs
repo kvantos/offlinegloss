@@ -15,7 +15,7 @@ pub mod wording;
 
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::lang::{Lang, LetterCounts};
 use crate::{CoreError, Result};
@@ -195,8 +195,10 @@ pub struct Summary {
     pub sentences: usize,
     pub words: usize,
     /// Flesch–Kincaid grade over the text, one decimal.
+    #[serde(serialize_with = "one_decimal")]
     pub grade: f32,
     pub reading_secs: u32,
+    #[serde(deserialize_with = "known_counts")]
     pub by_category: BTreeMap<Category, usize>,
     pub off: Vec<Category>,
     pub skipped: Vec<Skipped>,
@@ -242,10 +244,62 @@ pub struct CheckResult {
     pub intent_proposed: bool,
     pub audience: Audience,
     pub summary: Summary,
+    #[serde(deserialize_with = "known_findings")]
     pub findings: Vec<Finding>,
     pub main_message: Option<MainMessage>,
     pub tone: Option<Tone>,
     pub model: Option<ModelRun>,
+}
+
+/// As `f32`, 1.1 would become 1.100000023841858 in a JSON value.
+fn one_decimal<S: serde::Serializer>(v: &f32, s: S) -> std::result::Result<S::Ok, S::Error> {
+    s.serialize_f64((f64::from(*v) * 10.0).round() / 10.0)
+}
+
+/// Reads findings from a server that may be newer: those of a category this version does not
+/// know are left out instead of making the whole answer unreadable (additive rule, 003
+/// FR-014).
+pub(crate) fn known_findings<'de, D: Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Vec<Finding>, D::Error> {
+    let all = Vec::<serde_json::Value>::deserialize(d)?;
+    all.into_iter()
+        .filter(|f| {
+            f["category"]
+                .as_str()
+                .is_none_or(|c| c.parse::<Category>().is_ok())
+        })
+        .map(|f| serde_json::from_value(f).map_err(serde::de::Error::custom))
+        .collect()
+}
+
+/// As [`known_findings`], for the counts.
+fn known_counts<'de, D: Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<BTreeMap<Category, usize>, D::Error> {
+    let all = BTreeMap::<String, usize>::deserialize(d)?;
+    Ok(all
+        .into_iter()
+        .filter_map(|(c, n)| Some((c.parse().ok()?, n)))
+        .collect())
+}
+
+/// Takes out what belongs to categories that are off. The model part may come from a server
+/// with other settings.
+pub fn leave_out(
+    off: &[Category],
+    findings: &mut Vec<Finding>,
+    main_message: &mut Option<MainMessage>,
+    tone: &mut Option<Tone>,
+) {
+    let is_off = |c| off.contains(&c);
+    findings.retain(|f| !is_off(f.category));
+    if is_off(Category::MissingPart) && is_off(Category::MainMessage) {
+        *main_message = None;
+    }
+    if is_off(Category::Tone) {
+        *tone = None;
+    }
 }
 
 fn by_category(findings: &[Finding]) -> BTreeMap<Category, usize> {
@@ -291,6 +345,42 @@ pub fn validate_text(text: &str) -> Result<()> {
     Ok(())
 }
 
+/// The result of a check before anything was checked: the kind of text and its figures. For
+/// a check with the model only.
+pub fn empty_result(req: &CheckRequest, settings: &WriteSettings) -> Result<CheckResult> {
+    validate_text(&req.text)?;
+    let profile = settings.profile_for(req.profile, req.intent, &req.text);
+    let doc = Document::parse(&req.text, profile == Profile::Email);
+    Ok(result_of(&doc, profile, req, settings))
+}
+
+fn result_of(
+    doc: &Document,
+    profile: Profile,
+    req: &CheckRequest,
+    settings: &WriteSettings,
+) -> CheckResult {
+    let stats = doc.stats();
+    CheckResult {
+        profile,
+        intent: req.intent,
+        intent_proposed: false,
+        audience: req.audience.unwrap_or(settings.audience),
+        summary: Summary {
+            sentences: stats.sentences,
+            words: stats.words,
+            grade: stats.grade,
+            reading_secs: stats.reading_secs,
+            off: settings.off.clone(),
+            ..Summary::default()
+        },
+        findings: Vec::new(),
+        main_message: None,
+        tone: None,
+        model: None,
+    }
+}
+
 /// Runs the rules over `req.text`. Needs no model and no network; the same text, settings
 /// and dictionaries give the same result (FR-007).
 pub fn check_rules(
@@ -302,7 +392,6 @@ pub fn check_rules(
     let text = req.text.as_str();
     let profile = settings.profile_for(req.profile, req.intent, text);
     let doc = Document::parse(text, profile == Profile::Email);
-    let off = settings.off.clone();
 
     let cx = rules::Context {
         doc: &doc,
@@ -311,36 +400,18 @@ pub fn check_rules(
         lang: en::rules(),
     };
     let (mut raw, skipped) = rules::run(&cx, speller)?;
-    raw.retain(|f| !off.contains(&f.category));
+    raw.retain(|f| !settings.off.contains(&f.category));
     rules::resolve_overlaps(&mut raw);
     rules::sort(&mut raw);
 
     let map = CharMap::new(text);
-    let findings: Vec<Finding> = raw
+    let mut result = result_of(&doc, profile, req, settings);
+    result.findings = raw
         .into_iter()
         .enumerate()
         .map(|(i, f)| f.finding(format!("r{}", i + 1), Origin::Rule, text, &map))
         .collect();
-
-    let stats = doc.stats();
-    Ok(CheckResult {
-        profile,
-        intent: req.intent,
-        intent_proposed: false,
-        audience: req.audience.unwrap_or(settings.audience),
-        summary: Summary {
-            sentences: stats.sentences,
-            words: stats.words,
-            grade: stats.grade,
-            reading_secs: stats.reading_secs,
-            by_category: by_category(&findings),
-            off,
-            skipped,
-            hidden: None,
-        },
-        findings,
-        main_message: None,
-        tone: None,
-        model: None,
-    })
+    result.summary.by_category = by_category(&result.findings);
+    result.summary.skipped = skipped;
+    Ok(result)
 }

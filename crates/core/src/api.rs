@@ -30,6 +30,8 @@ pub enum Operation {
     Suggest,
     Translate,
     Explain,
+    WriteCheck,
+    WriteWordings,
     /// An operation of a newer server this build does not know.
     #[serde(other)]
     Other,
@@ -37,11 +39,13 @@ pub enum Operation {
 
 impl Operation {
     /// Every operation of this version, in display order.
-    pub const ALL: [Operation; 4] = [
+    pub const ALL: [Operation; 6] = [
         Operation::Lookup,
         Operation::Suggest,
         Operation::Translate,
         Operation::Explain,
+        Operation::WriteCheck,
+        Operation::WriteWordings,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -50,6 +54,8 @@ impl Operation {
             Operation::Suggest => "suggest",
             Operation::Translate => "translate",
             Operation::Explain => "explain",
+            Operation::WriteCheck => "write_check",
+            Operation::WriteWordings => "write_wordings",
             Operation::Other => "other",
         }
     }
@@ -209,6 +215,8 @@ pub struct WordingsRequest {
     pub audience: Option<Audience>,
     #[serde(default)]
     pub model: Option<String>,
+    #[serde(default)]
+    pub stream: bool,
 }
 
 /// Its answer (= `write wordings --json`).
@@ -275,6 +283,7 @@ pub struct FindingsEvent {
     /// `rules`, `intent`, `parts`, `tone` or `grammar` (one event per batch of sentences).
     pub check: String,
     /// Only new findings, never those of earlier events.
+    #[serde(deserialize_with = "crate::write::known_findings")]
     pub findings: Vec<Finding>,
     /// With `rules`.
     #[serde(default, skip_serializing_if = "Option::is_none")]

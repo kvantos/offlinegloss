@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use offlinegloss_core::api::{
-    ErrorCode, ExplainApiRequest, Operation, StreamEvent, TranslateApiRequest,
+    ErrorCode, ExplainApiRequest, Operation, StreamEvent, TranslateApiRequest, WordingsRequest,
 };
 use offlinegloss_core::backend::{Backend, LocalBackend, LocalOptions};
 use offlinegloss_core::cancel::CancelFlag;
@@ -20,8 +20,10 @@ use offlinegloss_core::llm::catalog::ModelCatalog;
 use offlinegloss_core::settings::Settings;
 use offlinegloss_core::test_util::TestData;
 use offlinegloss_core::test_util::llm::{
-    Script, ScriptedLoader, ScriptedRule, ScriptedTurn, install_test_model, model_catalog_json,
+    Script, ScriptedLoader, ScriptedRule, ScriptedTurn, WRITE_ANSWERS, WRITE_TEXT,
+    install_test_model, model_catalog_json, write_rules,
 };
+use offlinegloss_core::write::CheckRequest;
 use offlinegloss_remote::RemoteBackend;
 use offlinegloss_remote::backend::is_unreachable;
 use offlinegloss_server::ollama::OllamaBackend;
@@ -34,12 +36,14 @@ const TOKEN: &str = "contract-token-0123456789-abcdefghijklmnop";
 const EXPLANATION: &str = r#"{"lemma":"книга","pos":"noun","pronunciation":null,"meaning_in_context":null,"senses":["book"],"examples":[],"notes":null}"#;
 
 fn script() -> Script {
+    let mut rules = vec![ScriptedRule {
+        contains: "книгами".into(),
+        seq2seq: false,
+        turn: ScriptedTurn::text(&[EXPLANATION]),
+    }];
+    rules.extend(write_rules());
     Script {
-        rules: vec![ScriptedRule {
-            contains: "книгами".into(),
-            seq2seq: false,
-            turn: ScriptedTurn::text(&[EXPLANATION]),
-        }],
+        rules,
         fallback: Some(ScriptedTurn::text(&["我在", "读书。"])),
         ..Script::default()
     }
@@ -89,13 +93,9 @@ impl Data {
                     Pace::Quick => Reply::text(&["我在", "读书。"]),
                     Pace::Slow => Reply::slow(&slow, 20),
                 };
-                let fake = model.then(|| {
-                    FakeOllama::start(
-                        &["gen"],
-                        vec![("книгами", Reply::text(&[EXPLANATION]))],
-                        fallback,
-                    )
-                });
+                let mut rules = vec![("книгами", Reply::text(&[EXPLANATION]))];
+                rules.extend(WRITE_ANSWERS.iter().map(|(k, a)| (*k, Reply::text(&[a]))));
+                let fake = model.then(|| FakeOllama::start(&["gen"], rules, fallback));
                 let url = fake
                     .as_ref()
                     .map_or_else(fake_ollama::down_url, |f| f.url.clone());
@@ -155,6 +155,7 @@ impl Running {
                 poll: Duration::from_millis(50),
             },
             log: RequestLog::Capture(log.clone()),
+            write: Default::default(),
         };
         let thread = std::thread::spawn(move || {
             let rt = tokio::runtime::Runtime::new().unwrap();
@@ -213,6 +214,20 @@ fn explain_req() -> ExplainApiRequest {
         context: Some("Он пришёл домой с книгами.".into()),
         lang: Some(Lang::En),
         from: None,
+        model: None,
+        stream: false,
+    }
+}
+
+fn wordings_req() -> WordingsRequest {
+    let start = WRITE_TEXT.find("utilize").unwrap();
+    WordingsRequest {
+        text: WRITE_TEXT.into(),
+        start,
+        end: start + 7,
+        problem: Some("A simpler word.".into()),
+        needs_fact: false,
+        audience: None,
         model: None,
         stream: false,
     }
@@ -284,6 +299,32 @@ fn same_results_and_events(engine: Engine) {
     assert_eq!(le, re);
     assert!(matches!(re[0], StreamEvent::Dictionary(_)));
     assert!(r.explanation.backed_by_dictionary);
+
+    // 008: the writing check. The answers of the model stay on the server.
+    let run = |b: &dyn Backend| {
+        let mut events = Vec::new();
+        let req = CheckRequest::new(WRITE_TEXT);
+        let (mut a, mut m) = b
+            .write_analyze(&req, &CancelFlag::new(), &mut |e| events.push(e))
+            .unwrap();
+        a.answers.clear();
+        m.ms = 0;
+        (a, m, events)
+    };
+    let (l, r) = (run(local.as_ref()), run(&remote));
+    assert!(!r.0.findings.is_empty() && r.2.len() >= 5);
+    assert_eq!(l, r);
+    let run = |b: &dyn Backend| {
+        let mut events = Vec::new();
+        let mut w = b
+            .write_wordings(&wordings_req(), &CancelFlag::new(), &mut |e| events.push(e))
+            .unwrap();
+        w.ms = 0;
+        (w, events)
+    };
+    let (l, r) = (run(local.as_ref()), run(&remote));
+    assert_eq!(r.0.suggestions, ["We use the new contract."]);
+    assert_eq!(l, r);
 
     let mut info = remote.info().unwrap();
     let mut want = local.info().unwrap();
@@ -515,5 +556,19 @@ fn an_older_server_names_the_missing_operation() {
             )
         );
         assert!(!is_unreachable(&e));
+        let never = CancelFlag::new();
+        let check = remote
+            .write_analyze(&CheckRequest::new(WRITE_TEXT), &never, &mut |_| {})
+            .unwrap_err();
+        let wordings = remote
+            .write_wordings(&wordings_req(), &never, &mut |_| {})
+            .unwrap_err();
+        for (e, what) in [
+            (check, "the AI writing check"),
+            (wordings, "other wordings"),
+        ] {
+            let want = format!("(OfflineGloss 0.0.9) does not offer {what}; update");
+            assert!(e.to_string().contains(&want), "{e}");
+        }
     }
 }

@@ -6,7 +6,7 @@ mod common;
 use std::time::{Duration, Instant};
 
 use common::*;
-use offlinegloss_core::test_util::llm::{Script, ScriptedRule, ScriptedTurn};
+use offlinegloss_core::test_util::llm::{Script, ScriptedRule, ScriptedTurn, WRITE_TEXT};
 use offlinegloss_server::WorkerConfig;
 use serde_json::json;
 
@@ -255,4 +255,90 @@ async fn shutdown_ends_a_stream_with_an_error_event_and_returns() {
         .send()
         .await;
     assert!(r.is_err());
+}
+
+// ------------------------------------------------------------------ 008: writing check
+
+/// Starts a streamed check and returns once `until` arrived.
+async fn start_check(s: &Running, parts: serde_json::Value, until: &str) -> reqwest::Response {
+    let mut res = Running::client()
+        .post(s.url("/v1/write/check"))
+        .json(&json!({"text": WRITE_TEXT, "parts": parts, "stream": true}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), 200);
+    let mut seen = String::new();
+    while !seen.contains(until) {
+        let chunk = tokio::time::timeout(Duration::from_secs(5), res.chunk())
+            .await
+            .expect("in time")
+            .unwrap()
+            .expect("stream open");
+        seen.push_str(&String::from_utf8_lossy(&chunk));
+    }
+    res
+}
+
+/// FR-035: the rules do not wait for a running generation, not even in a check that also
+/// asks the model.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn rules_are_checked_while_a_generation_runs() {
+    let e = Env::new(slow_rule_script());
+    let s = e.spawn(waits(1_000)).await;
+    let _running = start_stream(&s, SLOW).await;
+    let t = Instant::now();
+    let r = Running::client()
+        .post(s.url("/v1/write/check"))
+        .json(&json!({"text": WRITE_TEXT}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    start_check(&s, json!(["rules", "model"]), "\"check\":\"rules\"").await;
+    assert!(
+        t.elapsed() < Duration::from_millis(900),
+        "{:?}",
+        t.elapsed()
+    );
+
+    // Nobody free within the queue wait: `busy` is part of the result, or the answer when
+    // only the model was asked.
+    let ask = |parts: serde_json::Value| {
+        Running::client()
+            .post(s.url("/v1/write/check"))
+            .json(&json!({"text": WRITE_TEXT, "parts": parts, "stream": parts.as_array().unwrap().len() == 1}))
+            .send()
+    };
+    let r = ask(json!(["rules", "model"])).await.unwrap();
+    assert_eq!(r.status(), 200);
+    let v: serde_json::Value = r.json().await.unwrap();
+    assert_eq!(v["model"]["error"]["code"], "busy");
+    let r = ask(json!(["model"])).await.unwrap();
+    assert_eq!(r.status(), 503);
+    assert_eq!(r.headers()["retry-after"], "5");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn leaving_stops_all_requests_of_an_analysis() {
+    let e = Env::new(slow_write_script());
+    let s = e.spawn(waits(10_000)).await;
+    for parts in [json!(["model"]), json!(["rules", "model"])] {
+        let res = start_check(&s, parts.clone(), "\"check\":\"tone\"").await;
+        let t = Instant::now();
+        drop(res);
+        let (status, _) = quick_translate(&s).await;
+        assert_eq!(status, 200);
+        assert!(
+            t.elapsed() < Duration::from_secs(2),
+            "{parts}: {:?}",
+            t.elapsed()
+        );
+    }
+    let log = e.log_lines();
+    let left = log
+        .iter()
+        .filter(|l| l.contains(" write_check 499 "))
+        .count();
+    assert_eq!(left, 2, "{log:?}");
 }

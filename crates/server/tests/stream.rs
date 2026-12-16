@@ -4,6 +4,7 @@ mod common;
 
 use axum::http::{StatusCode, header};
 use common::*;
+use offlinegloss_core::test_util::llm::WRITE_TEXT;
 use serde_json::json;
 
 fn translate(stream: bool) -> axum::http::Request<axum::body::Body> {
@@ -156,5 +157,89 @@ async fn a_finished_stream_is_logged_once_with_the_model() {
     assert!(
         lines[0].contains(" translate 200 ") && lines[0].ends_with(" gen"),
         "{lines:?}"
+    );
+}
+
+// ------------------------------------------------------------------ 008: writing check
+
+fn check(parts: serde_json::Value) -> axum::http::Request<axum::body::Body> {
+    post(
+        "/v1/write/check",
+        &json!({"text": WRITE_TEXT, "parts": parts, "stream": true}),
+    )
+}
+
+#[tokio::test]
+async fn write_check_stream_starts_with_the_rules() {
+    let e = Env::new(write_script());
+    let router = e.router();
+    let ev = send(&router, check(json!(["rules", "model"])))
+        .await
+        .events();
+    let model = [
+        "meta",
+        "status",
+        "findings:intent",
+        "findings:parts",
+        "findings:tone",
+        "findings:grammar",
+        "done",
+    ];
+    let names = check_events(&ev);
+    assert_eq!(names[0], "findings:rules");
+    assert_eq!(names[1..], model);
+    assert!(ev[0].1["summary"]["sentences"].is_u64());
+    let done = &ev.last().unwrap().1;
+    // The events together have every finding once, in the order of the result.
+    let sent: Vec<_> = ev
+        .iter()
+        .filter(|(n, _)| n == "findings")
+        .flat_map(|(_, d)| d["findings"].as_array().unwrap().clone())
+        .collect();
+    assert_eq!(done["findings"], json!(sent));
+    let mut plain = send(
+        &router,
+        post(
+            "/v1/write/check",
+            &json!({"text": WRITE_TEXT, "parts": ["rules", "model"]}),
+        ),
+    )
+    .await
+    .json();
+    plain["model"]["ms"] = done["model"]["ms"].clone();
+    assert_eq!(&plain, done);
+
+    // The model is loaded now, and the rules were not asked for.
+    let ev = send(&router, check(json!(["model"]))).await.events();
+    assert_eq!(check_events(&ev)[..2], ["meta", "findings:intent"]);
+    let ev = send(&router, check(json!(["rules"]))).await.events();
+    assert_eq!(check_events(&ev), ["findings:rules", "done"]);
+    assert_eq!(e.log_lines().len(), 4, "{:?}", e.log_lines());
+}
+
+#[tokio::test]
+async fn write_check_stream_without_a_model() {
+    let e = Env::without_model(script());
+    let router = e.router();
+    let ev = send(&router, check(json!(["rules", "model"])))
+        .await
+        .events();
+    assert_eq!(check_events(&ev), ["findings:rules", "done"]);
+    assert_eq!(ev[1].1["model"]["error"]["code"], "model_needed");
+    let ev = send(&router, check(json!(["model"]))).await.events();
+    assert_eq!(check_events(&ev), ["error"]);
+}
+
+#[tokio::test]
+async fn wordings_stream() {
+    let e = Env::new(write_script());
+    let body = json!({"text": WRITE_TEXT, "start": 13, "end": 20, "stream": true});
+    let ev = send(&e.router(), post("/v1/write/wordings", &body))
+        .await
+        .events();
+    assert_eq!(event_names(&ev), ["meta", "status", "done"]);
+    assert_eq!(
+        ev.last().unwrap().1["suggestions"][0],
+        "We use the new contract."
     );
 }

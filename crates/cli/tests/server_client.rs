@@ -8,7 +8,9 @@ use std::time::{Duration, Instant};
 
 use common::{Env, Served, client, configure, finish, free_port, interrupt, read_until};
 use offlinegloss_core::settings::Settings;
-use offlinegloss_core::test_util::llm::{Script, ScriptedRule, ScriptedTurn};
+use offlinegloss_core::test_util::llm::{
+    Script, ScriptedRule, ScriptedTurn, WRITE_TEXT, write_rules,
+};
 
 const EXPLANATION: &str = r#"{"lemma":"книга","pos":"noun","pronunciation":null,"meaning_in_context":null,"senses":["book"],"examples":[],"notes":null}"#;
 
@@ -353,4 +355,114 @@ fn server_check_unreachable_and_wrong_token() {
 
     let (code, _, err) = c.run(&["server", "check"]);
     assert_eq!(code, 2, "no server configured: {err}");
+}
+
+// ------------------------------------------------------------------ 008 T057: write
+
+fn write_script() -> Script {
+    Script {
+        rules: write_rules(),
+        ..script()
+    }
+}
+
+#[test]
+fn only_the_model_part_uses_the_server() {
+    let mut s = Served::start(&write_script(), &[]);
+    let c = client(Some(&s));
+    // This machine's settings count, whatever the server's are.
+    for (key, value) in [("write.off", "grammar"), ("write.audience", "manager")] {
+        assert_eq!(c.run(&["config", "set", key, value]).0, 0);
+    }
+    let (_, plain) = c.json(&["write", "check", WRITE_TEXT]);
+    let (code, out, err) = c.run(&["write", "check", WRITE_TEXT, "--ai"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        out.contains(&format!("── AI check (gen @ {}) ──", s.host())),
+        "{out}"
+    );
+    assert!(
+        out.contains("missing part") && out.contains("off: grammar"),
+        "{out}"
+    );
+    assert!(
+        !out.contains("She has waited"),
+        "grammar is off here: {out}"
+    );
+    s.lines.wait_for("write_check 200");
+
+    let (code, v) = c.json(&["write", "check", WRITE_TEXT, "--ai"]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["audience"], "manager");
+    assert_eq!(v["model"]["id"], "gen");
+    let rules = plain["findings"].as_array().unwrap();
+    let all = v["findings"].as_array().unwrap();
+    assert_eq!(&all[..rules.len()], &rules[..], "the local rule findings");
+    assert!(all[rules.len()..].iter().all(|f| f["origin"] == "model"));
+    assert!(all.iter().all(|f| f["category"] != "grammar"));
+
+    let (code, out, err) = c.run(&["write", "wordings", WRITE_TEXT, "--quote", "utilize"]);
+    assert_eq!(
+        (code, out.as_str()),
+        (0, "We use the new contract.\n"),
+        "{err}"
+    );
+    s.lines.wait_for("write_wordings 200");
+}
+
+/// FR-032: without `--ai` nothing connects to the configured server.
+#[test]
+fn rules_do_not_contact_the_server() {
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    l.set_nonblocking(true).unwrap();
+    let c = client(None);
+    configure(
+        &c,
+        &format!("http://{}", l.local_addr().unwrap()),
+        Some("t"),
+    );
+    let (code, out, _) = c.run(&["write", "check", WRITE_TEXT]);
+    assert_eq!(code, 0);
+    assert!(out.contains("utilize"));
+    assert_eq!(
+        l.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+}
+
+/// FR-036: the findings of the rules stay, and the message says what to do.
+#[test]
+fn a_missing_server_keeps_the_rule_findings() {
+    let c = client(None);
+    configure(&c, &dead_url(), Some("t"));
+    let (code, out, err) = c.run(&["write", "check", WRITE_TEXT, "--ai"]);
+    assert_eq!(code, 6, "{err}");
+    assert!(out.contains("utilize"), "{out}");
+    let want = "is unreachable; the AI check needs the server or a local model (use --local)";
+    assert!(err.contains(want), "{err}");
+    let (code, v) = c.json(&["write", "check", WRITE_TEXT, "--ai"]);
+    assert_eq!(code, 6);
+    assert_eq!(v["model"]["error"]["code"], "engine_unavailable");
+    assert!(!v["findings"].as_array().unwrap().is_empty());
+}
+
+/// SC-008: the same rule findings from the CLI, the API and the MCP tool's source for every
+/// evaluation text (the tool equals the API: `mcp_http.rs`).
+#[test]
+fn cli_and_api_find_the_same() {
+    let s = Served::start(&write_script(), &[]);
+    let texts = offlinegloss_core::write::eval::eval_set().texts;
+    assert!(texts.len() >= 40);
+    for t in texts {
+        let (code, cli) = s
+            .env
+            .json(&["write", "check", &t.text, "--intent", t.intent.as_str()]);
+        assert_eq!(code, 0, "{}", t.id);
+        let body = serde_json::json!({"text": t.text, "intent": t.intent}).to_string();
+        let path = "/v1/write/check";
+        let (status, api) = common::http(s.port, "POST", path, Some(&s.token), Some(&body));
+        assert_eq!(status, 200, "{}: {api}", t.id);
+        let api: serde_json::Value = serde_json::from_str(&api).unwrap();
+        assert_eq!(cli["findings"], api["findings"], "{}", t.id);
+    }
 }

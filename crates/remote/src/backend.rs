@@ -12,12 +12,14 @@ use std::time::Duration;
 
 use offlinegloss_core::api::{
     ApiError, BackendInfo, ErrorBody, ErrorCode, ExplainApiRequest, ExplainResult, Health,
-    Operation, ServerInfo, StreamEvent, TranslateApiRequest, TranslateResult,
+    Operation, ServerInfo, StreamEvent, TranslateApiRequest, TranslateResult, WordingsRequest,
+    WordingsResult,
 };
 use offlinegloss_core::backend::Backend;
 use offlinegloss_core::cancel::CancelFlag;
 use offlinegloss_core::llm::LlmError;
 use offlinegloss_core::settings::{MAX_QUEUE_WAIT_SECS, check_http_url};
+use offlinegloss_core::write::{Analysis, CheckRequest, CheckResult, ModelRun, Part, Skipped};
 use serde::de::DeserializeOwned;
 
 use crate::RemoteError;
@@ -212,6 +214,8 @@ impl RemoteBackend {
                 match op {
                     Operation::Translate => "translating",
                     Operation::Explain => "explaining",
+                    Operation::WriteCheck => "the AI check",
+                    Operation::WriteWordings => "other wordings",
                     _ => "this",
                 }
             )),
@@ -246,7 +250,11 @@ impl RemoteBackend {
                 "the server at {} (OfflineGloss {version}) does not offer {}; update \
                  OfflineGloss on the server",
                 self.base,
-                op.as_str()
+                match op {
+                    Operation::WriteCheck => "the AI writing check",
+                    Operation::WriteWordings => "other wordings",
+                    op => op.as_str(),
+                }
             ),
         ))
     }
@@ -320,6 +328,71 @@ impl Backend for RemoteBackend {
         self.stream("/v1/explain", &body, cancel, on_event)
             .map_err(|e| self.llm_error(e, Operation::Explain))
     }
+
+    /// Asks for the model part only: the rules run where the text is (FR-036).
+    fn write_analyze(
+        &self,
+        req: &CheckRequest,
+        cancel: &CancelFlag,
+        on_event: &mut dyn FnMut(StreamEvent),
+    ) -> Result<(Analysis, ModelRun), LlmError> {
+        let body = CheckRequest {
+            parts: vec![Part::Model],
+            stream: true,
+            ..req.clone()
+        };
+        self.stream::<serde_json::Value>("/v1/write/check", &body, cancel, on_event)
+            .and_then(analysis)
+            .map_err(|e| self.llm_error(e, Operation::WriteCheck))
+    }
+
+    fn write_wordings(
+        &self,
+        req: &WordingsRequest,
+        cancel: &CancelFlag,
+        on_event: &mut dyn FnMut(StreamEvent),
+    ) -> Result<WordingsResult, LlmError> {
+        let body = WordingsRequest {
+            stream: true,
+            ..req.clone()
+        };
+        self.stream("/v1/write/wordings", &body, cancel, on_event)
+            .map_err(|e| self.llm_error(e, Operation::WriteWordings))
+    }
+}
+
+/// The model part in the answer of `/v1/write/check`.
+fn analysis(answer: serde_json::Value) -> Result<(Analysis, ModelRun), ClientError> {
+    let sent = answer["findings"].as_array().map_or(0, Vec::len);
+    let r: CheckResult = serde_json::from_value(answer)
+        .map_err(|e| ClientError::Protocol(format!("unexpected answer: {e}")))?;
+    let (Some(intent), Some(model)) = (r.intent, r.model) else {
+        return Err(ClientError::Protocol(
+            "unexpected answer: no result of the model".into(),
+        ));
+    };
+    let mut skipped = r.summary.skipped;
+    let unknown = sent - r.findings.len();
+    if unknown > 0 {
+        skipped.push(Skipped {
+            check: "other".into(),
+            reason: format!(
+                "the server sent {unknown} finding(s) of a kind this version does not know; \
+                 update OfflineGloss here"
+            ),
+        });
+    }
+    let analysis = Analysis {
+        intent,
+        intent_proposed: r.intent_proposed,
+        audience: r.audience,
+        main_message: r.main_message,
+        tone: r.tone,
+        findings: r.findings,
+        skipped,
+        answers: Vec::new(),
+    };
+    Ok((analysis, model))
 }
 
 enum Msg {

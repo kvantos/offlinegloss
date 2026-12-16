@@ -371,6 +371,9 @@ offlinegloss translate "Я читаю книгу." --to zh          # runs on th
 offlinegloss translate --local "Я читаю книгу." --to zh  # this machine's model
 ```
 
+- `write check` and `write review` always check the rules on this machine; only with `--ai`, and
+  for `write wordings`, is the text sent to the server. This machine's `write.*` settings count.
+  Server unreachable or too old: the rule findings stay, a message says what is missing (exit 6).
 - With `remote.url` set, `translate` and `explain` run on the server; the header shows it
   (`ru → zh · gemma-4-e2b-q4km @ 192.168.1.20:7737`) and `--json` output has `"server"`.
   `--server <URL>` and `--token <T>` use another server for one command, `--local` this
@@ -396,8 +399,9 @@ offlinegloss mcp [--server <URL>] [--token <T>] [--local]
 ```
 
 Runs an MCP server over stdin/stdout for an AI assistant (Claude Code, GitHub Copilot, …) to
-start: tools `lookup`, `suggest`, `translate`, `explain` and `info`. It uses this machine's
-dictionaries, and translates and explains like `translate` does (on `remote.url` when set).
+start: tools `lookup`, `suggest`, `translate`, `explain`, `check_text`, `suggest_wordings` and
+`info`. It uses this machine's dictionaries and writing rules, and a model like `translate` does
+(on `remote.url` when set).
 stdout carries only the protocol; messages go to stderr. A running `serve` offers the same
 tools at `http://<server>:7737/mcp`, behind the token. Setup for each assistant:
 [server.md](server.md#ai-assistants-mcp).
@@ -450,7 +454,7 @@ offlinegloss config set <KEY> <VALUE>      # empty value resets catalog_url / da
 | `server.ollama_url` | Ollama's address | `http://127.0.0.1:11434` |
 | `server.ollama_model` | Ollama model (needed with `ollama`) | none |
 | `server.ollama_translate_model` | Ollama model for translations | `server.ollama_model` |
-| `remote.url` | server for `translate`, `explain` and `mcp` (`http(s)://host:port`) | none |
+| `remote.url` | server for `translate`, `explain`, `write … --ai`, `write wordings` and `mcp` (`http(s)://host:port`) | none |
 | `remote.token` | that server's token; `config get` shows `(set)`, `--reveal` the token | none |
 | `write.profile` | usual kind of text: `auto`, `email` or `document` | `auto` |
 | `write.audience` | usual reader: `co-worker`, `manager`, `external` or `general` | `general` |

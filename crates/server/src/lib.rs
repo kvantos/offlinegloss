@@ -25,6 +25,7 @@ use offlinegloss_core::llm::catalog::ModelCatalog;
 use offlinegloss_core::llm::fmt_bytes;
 use offlinegloss_core::paths::Paths;
 use offlinegloss_core::settings::{ServerEngine, Settings};
+use offlinegloss_core::write::WriteSettings;
 use tokio::net::TcpListener;
 
 pub use log::RequestLog;
@@ -42,6 +43,8 @@ pub struct ServerConfig {
     pub auth: Auth,
     pub worker: WorkerConfig,
     pub log: RequestLog,
+    /// `[write]`: limits and categories of the writing check.
+    pub write: WriteSettings,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -86,6 +89,7 @@ impl Server {
             paths,
             auth: config.auth,
             log: config.log,
+            write: config.write,
         };
         Ok(Self { listeners, state })
     }

@@ -69,6 +69,18 @@ pub fn place(text: &str, start: usize, end: usize) -> Result<Place> {
     })
 }
 
+/// The first place with the words of `quote`, as they are in the text; `None` when they are
+/// not there.
+pub fn find_quote(text: &str, quote: &str) -> Option<Place> {
+    let span = analyze::Quotes::new(text).find(quote).into_iter().next()?;
+    let map = CharMap::new(text);
+    Some(Place {
+        start: map.char_at(span.start),
+        end: map.char_at(span.end),
+        quote: text[span].to_owned(),
+    })
+}
+
 pub fn validate_problem(problem: &str) -> Result<()> {
     let chars = problem.chars().count();
     if chars > MAX_PROBLEM_CHARS {

@@ -14,11 +14,13 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use offlinegloss_core::api::{
     API_VERSION, ApiError, ErrorBody, ErrorCode, ExplainApiRequest, Health, LookupParams,
-    MAX_BODY_BYTES, ServerInfo, SuggestParams, SuggestResult, TranslateApiRequest, core_api_error,
+    MAX_BODY_BYTES, ServerInfo, SuggestParams, SuggestResult, TranslateApiRequest, WordingsRequest,
+    core_api_error,
 };
 use offlinegloss_core::dict::LookupResult;
 use offlinegloss_core::llm::{explain, translate};
 use offlinegloss_core::paths::Paths;
+use offlinegloss_core::write::{CheckRequest, Part, WriteSettings};
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
 use serde::de::DeserializeOwned;
@@ -27,7 +29,7 @@ use crate::log::{LogEntry, LoggedByBody, RequestLog, RequestStart, operation};
 use crate::ops;
 use crate::sse;
 use crate::token::constant_time_eq;
-use crate::worker::{JobOutput, JobRequest, Worker};
+use crate::worker::{JobRequest, Worker};
 
 pub use crate::ops::{DEFAULT_LIMIT, MAX_LIMIT, MAX_QUERY_CHARS};
 
@@ -47,6 +49,8 @@ pub struct AppState {
     pub paths: Paths,
     pub auth: Auth,
     pub log: RequestLog,
+    /// Limits and categories of the writing check.
+    pub write: WriteSettings,
 }
 
 /// The v1 router.
@@ -58,6 +62,8 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/dict/suggest", get(suggest_handler))
         .route("/v1/translate", post(translate_handler))
         .route("/v1/explain", post(explain_handler))
+        .route("/v1/write/check", post(write_check_handler))
+        .route("/v1/write/wordings", post(wordings_handler))
         .route_service("/mcp", mcp_service(&state))
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
@@ -112,9 +118,19 @@ fn invalid(message: impl Into<String>) -> Failure {
 /// other path: the token, and 403 for any `Origin`. Its own `Host` check is off because
 /// `protect` applies the server's rules (R6); its `Origin` check stays on as a second guard.
 fn mcp_service(state: &AppState) -> StreamableHttpService<crate::mcp::Tools, LocalSessionManager> {
-    let (worker, paths) = (state.worker.clone(), state.paths.clone());
+    let (worker, paths, write) = (
+        state.worker.clone(),
+        state.paths.clone(),
+        state.write.clone(),
+    );
     StreamableHttpService::new(
-        move || Ok(crate::mcp::Tools::new(worker.clone(), paths.clone())),
+        move || {
+            Ok(crate::mcp::Tools::new(
+                worker.clone(),
+                paths.clone(),
+                write.clone(),
+            ))
+        },
         Arc::new(LocalSessionManager::default()),
         StreamableHttpServerConfig::default()
             .disable_allowed_hosts()
@@ -317,6 +333,57 @@ async fn explain_handler(
     generate(st, start, JobRequest::Explain(req), stream).await
 }
 
+async fn wordings_handler(
+    State(st): State<AppState>,
+    Extension(start): Extension<RequestStart>,
+    headers: HeaderMap,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Response, Failure> {
+    let req: WordingsRequest = json_body(&headers, body)?;
+    ops::check_wordings(&req)?;
+    let stream = req.stream || sse::accepts_event_stream(&headers);
+    generate(st, start, JobRequest::Wordings(req), stream).await
+}
+
+/// `POST /v1/write/check`: answers at once with the rules alone. A `busy` model is a plain
+/// 503 only when nothing but the model part was asked for.
+async fn write_check_handler(
+    State(st): State<AppState>,
+    Extension(start): Extension<RequestStart>,
+    headers: HeaderMap,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Response, Failure> {
+    let req: CheckRequest = json_body(&headers, body)?;
+    let stream = req.stream || sse::accepts_event_stream(&headers);
+    let mut entry = LogEntry::new(st.log.clone(), start.op, start.started);
+    let answer = async {
+        let check = ops::WriteCheck::start(st.paths, st.write, req).await?;
+        if !stream {
+            return Ok(Err(check.run(&st.worker, None, |_| {}).await?));
+        }
+        let job = match check.has(Part::Rules) {
+            true => None,
+            false => Some(check.submit(&st.worker).await?),
+        };
+        Ok(Ok((check, job)))
+    }
+    .await;
+    let mut res = match answer {
+        Ok(Ok((check, job))) => sse::write_check(check, st.worker, job, entry),
+        Ok(Err(result)) => {
+            entry.finish(200, sse::model_of(&result));
+            axum::Json(result).into_response()
+        }
+        Err(e) => {
+            let e: ApiError = e;
+            entry.finish(e.code.http_status(), None);
+            Failure(e).into_response()
+        }
+    };
+    res.extensions_mut().insert(LoggedByBody);
+    Ok(res)
+}
+
 /// Queues a generation and answers with its result or its event stream. A `busy` answer
 /// comes before any stream starts, as a plain 503 with `Retry-After`. Logs the request
 /// itself, as `499` when the client leaves first.
@@ -344,10 +411,8 @@ async fn generate(
     let res = match handle.finish(|_| {}).await {
         Ok(out) => {
             entry.finish(200, Some(out.model()));
-            match &out {
-                JobOutput::Translate(t) => axum::Json(t).into_response(),
-                JobOutput::Explain(e) => axum::Json(e).into_response(),
-            }
+            let json = HeaderValue::from_static("application/json");
+            ([(header::CONTENT_TYPE, json)], out.to_json()).into_response()
         }
         Err(e) => {
             entry.finish(e.code.http_status(), None);

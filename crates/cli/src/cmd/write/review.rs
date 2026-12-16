@@ -167,6 +167,7 @@ pub fn run(ctx: &Ctx, args: &ReviewArgs) -> CliResult {
     super::hidden_note(result.summary.hidden, args.show_hidden);
     // The kind of text does not change while it is edited.
     req.profile = Some(result.profile);
+    req.audience = Some(result.audience);
     let email = result.profile == Profile::Email;
     let mut found = result.findings;
 
@@ -357,8 +358,9 @@ impl Session<'_> {
             end: place.end,
             problem: Some(problem_of(f, place)),
             needs_fact: f.category == Category::Vague,
-            audience: self.args.kind.audience,
+            audience: super::audience(self.ctx, &self.args.kind),
             model: self.args.engine.model.clone(),
+            stream: false,
         };
         let result = analyze::validate_length(&req.text)
             .map_err(CliError::from)

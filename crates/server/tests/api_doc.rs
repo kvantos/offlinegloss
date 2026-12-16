@@ -14,7 +14,7 @@ mod common;
 use axum::body::Body;
 use axum::http::{Method, Request, header};
 use common::*;
-use offlinegloss_core::test_util::llm::{Script, ScriptedRule, ScriptedTurn};
+use offlinegloss_core::test_util::llm::{Script, ScriptedRule, ScriptedTurn, write_rules};
 use serde_json::Value;
 
 /// Keys whose documented values must match exactly; other values only by type.
@@ -49,12 +49,14 @@ const DOC: &str = include_str!("../../../docs/api.md");
 const EXPLANATION: &str = r#"{"lemma":"книга","pos":"noun","pronunciation":"кни́гами","meaning_in_context":"books (instrumental: 'with books')","senses":["book"],"examples":[{"source":"Я читаю книгу.","translation":"I am reading a book."}],"notes":"Instrumental plural of книга."}"#;
 
 fn doc_script() -> Script {
+    let mut rules = vec![ScriptedRule {
+        contains: "книгами".into(),
+        seq2seq: false,
+        turn: ScriptedTurn::text(&[EXPLANATION]),
+    }];
+    rules.extend(write_rules());
     Script {
-        rules: vec![ScriptedRule {
-            contains: "книгами".into(),
-            seq2seq: false,
-            turn: ScriptedTurn::text(&[EXPLANATION]),
-        }],
+        rules,
         fallback: Some(ScriptedTurn::text(&["我在", "读书。"])),
         ..Script::default()
     }

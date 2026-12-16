@@ -77,6 +77,7 @@ fn engine_settings(ctx: &Ctx, args: &ServeArgs) -> Result<settings::Settings, Cl
 
 pub fn run(ctx: &Ctx, args: &ServeArgs) -> CliResult {
     let all = engine_settings(ctx, args)?;
+    all.write.validate()?;
     let s = &all.server;
     let listen = settings::parse_listen(if args.listen.is_empty() {
         &s.listen
@@ -111,6 +112,7 @@ pub fn run(ctx: &Ctx, args: &ServeArgs) -> CliResult {
         } else {
             RequestLog::Stderr
         },
+        write: all.write.clone(),
     };
 
     let rt = tokio::runtime::Builder::new_multi_thread()

@@ -1,16 +1,20 @@
-//! Lookup, suggest and info as the HTTP API and the MCP tools both answer them
+//! Lookup, suggest, info and the writing check as the HTTP API and the MCP tools both answer them
 //! (contracts/http-api.md, mcp-tools.md): one place for their checks and results, so the
 //! two cannot drift (FR-023).
 
 use offlinegloss_core::api::{
-    API_VERSION, ApiError, ErrorCode, LookupParams, ServerInfo, SuggestParams, SuggestResult,
-    core_api_error,
+    API_VERSION, ApiError, ErrorCode, FindingsEvent, LookupParams, ServerInfo, StreamEvent,
+    SuggestParams, SuggestResult, WordingsRequest, core_api_error,
 };
 use offlinegloss_core::dict::{LookupQuery, LookupResult, lookup, registry};
 use offlinegloss_core::paths::Paths;
 use offlinegloss_core::userdata::db::UserDb;
+use offlinegloss_core::write::{
+    self, CheckRequest, CheckResult, ModelError, ModelRun, Part, Speller, WriteSettings, analyze,
+    wording,
+};
 
-use crate::worker::Worker;
+use crate::worker::{JobHandle, JobOutput, JobRequest, Worker};
 
 /// Longest `q` of lookup and suggest, in characters.
 pub const MAX_QUERY_CHARS: usize = 200;
@@ -90,4 +94,121 @@ pub async fn info(worker: &Worker) -> Result<ServerInfo, ApiError> {
         api_version: API_VERSION,
         backend,
     })
+}
+
+// ------------------------------------------------------------------ writing check
+
+/// A writing check whose rules are done: `POST /v1/write/check`, the `check_text` tool. The
+/// rules need neither a model nor the generation permit (specs/008-writing-assistant
+/// FR-035).
+pub struct WriteCheck {
+    req: CheckRequest,
+    result: CheckResult,
+}
+
+impl WriteCheck {
+    /// Checks the input and runs the rules, if asked for, on a blocking thread.
+    pub async fn start(
+        paths: Paths,
+        settings: WriteSettings,
+        mut req: CheckRequest,
+    ) -> Result<Self, ApiError> {
+        if req.parts.is_empty() {
+            return Err(invalid("parts must name \"rules\", \"model\" or both"));
+        }
+        write::validate_text(&req.text).map_err(|e| core_api_error(&e))?;
+        if req.parts.contains(&Part::Model) {
+            analyze::validate_length(&req.text).map_err(|e| core_api_error(&e))?;
+        }
+        tokio::task::spawn_blocking(move || {
+            let result = if req.parts.contains(&Part::Rules) {
+                let speller = Speller::open(&UserDb::open(&paths.user_db())?, &paths)?;
+                write::check_rules(&req, &settings, &speller)
+            } else {
+                write::empty_result(&req, &settings)
+            }?;
+            // The model may run on a server with other settings (`mcp --server`).
+            req.profile = Some(result.profile);
+            req.audience = Some(result.audience);
+            Ok(Self { req, result })
+        })
+        .await
+        .map_err(|_| ApiError::new(ErrorCode::Internal, "the check failed"))?
+        .map_err(|e| core_api_error(&e))
+    }
+
+    pub fn has(&self, part: Part) -> bool {
+        self.req.parts.contains(&part)
+    }
+
+    /// Waits for the model and starts its part.
+    pub async fn submit(&self, worker: &Worker) -> Result<JobHandle, ApiError> {
+        worker.submit(JobRequest::Analyze(self.req.clone())).await
+    }
+
+    /// Sends the rule findings, then runs the model part (`job` when it was submitted
+    /// before). When that fails, the rule findings are still the answer (FR-020).
+    pub async fn run(
+        mut self,
+        worker: &Worker,
+        job: Option<JobHandle>,
+        mut on_event: impl FnMut(StreamEvent),
+    ) -> Result<CheckResult, ApiError> {
+        if self.has(Part::Rules) {
+            on_event(StreamEvent::Findings(Box::new(FindingsEvent {
+                check: "rules".into(),
+                findings: self.result.findings.clone(),
+                summary: Some(self.result.summary.clone()),
+                ..FindingsEvent::default()
+            })));
+        }
+        if !self.has(Part::Model) {
+            return Ok(self.result);
+        }
+        let off = self.result.summary.off.clone();
+        let outcome = async {
+            let job = match job {
+                Some(j) => j,
+                None => self.submit(worker).await?,
+            };
+            job.finish(|mut e| {
+                if let StreamEvent::Findings(f) = &mut e {
+                    let f = f.as_mut();
+                    write::leave_out(&off, &mut f.findings, &mut f.main_message, &mut f.tone);
+                }
+                on_event(e);
+            })
+            .await
+        }
+        .await;
+        match outcome {
+            Ok(JobOutput::Analyze(a)) => {
+                let (mut a, run) = *a;
+                write::leave_out(&off, &mut a.findings, &mut a.main_message, &mut a.tone);
+                self.result.add_analysis(a, run);
+            }
+            Ok(_) => unreachable!("an analyze job answers with an analysis"),
+            Err(e) if self.has(Part::Rules) => {
+                self.result.model = Some(ModelRun {
+                    id: self.req.model.unwrap_or_default(),
+                    reason: String::new(),
+                    notes: Vec::new(),
+                    ms: 0,
+                    error: Some(ModelError {
+                        code: e.code.as_str().to_owned(),
+                        message: e.message,
+                    }),
+                });
+            }
+            Err(e) => return Err(e),
+        }
+        Ok(self.result)
+    }
+}
+
+/// Checks the input of `POST /v1/write/wordings` before it waits for the model.
+pub fn check_wordings(req: &WordingsRequest) -> Result<(), ApiError> {
+    wording::place(&req.text, req.start, req.end)
+        .and_then(|_| wording::validate_problem(req.problem.as_deref().unwrap_or_default()))
+        .map_err(|e| core_api_error(&e))
 }
