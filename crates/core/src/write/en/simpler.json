@@ -1,0 +1,984 @@
+[
+ {
+  "from": "utilize",
+  "to": [
+   "use"
+  ]
+ },
+ {
+  "from": "utilizes",
+  "to": [
+   "uses"
+  ]
+ },
+ {
+  "from": "utilized",
+  "to": [
+   "used"
+  ]
+ },
+ {
+  "from": "utilizing",
+  "to": [
+   "using"
+  ]
+ },
+ {
+  "from": "utilise",
+  "to": [
+   "use"
+  ]
+ },
+ {
+  "from": "utilises",
+  "to": [
+   "uses"
+  ]
+ },
+ {
+  "from": "utilised",
+  "to": [
+   "used"
+  ]
+ },
+ {
+  "from": "utilising",
+  "to": [
+   "using"
+  ]
+ },
+ {
+  "from": "utilization",
+  "to": [
+   "use"
+  ]
+ },
+ {
+  "from": "utilisation",
+  "to": [
+   "use"
+  ]
+ },
+ {
+  "from": "commence",
+  "to": [
+   "start"
+  ]
+ },
+ {
+  "from": "commences",
+  "to": [
+   "starts"
+  ]
+ },
+ {
+  "from": "commenced",
+  "to": [
+   "started"
+  ]
+ },
+ {
+  "from": "commencing",
+  "to": [
+   "starting"
+  ]
+ },
+ {
+  "from": "terminate",
+  "to": [
+   "end"
+  ]
+ },
+ {
+  "from": "terminates",
+  "to": [
+   "ends"
+  ]
+ },
+ {
+  "from": "terminated",
+  "to": [
+   "ended"
+  ]
+ },
+ {
+  "from": "terminating",
+  "to": [
+   "ending"
+  ]
+ },
+ {
+  "from": "endeavour",
+  "to": [
+   "try"
+  ]
+ },
+ {
+  "from": "endeavor",
+  "to": [
+   "try"
+  ]
+ },
+ {
+  "from": "ascertain",
+  "to": [
+   "find out"
+  ]
+ },
+ {
+  "from": "ascertained",
+  "to": [
+   "found out"
+  ]
+ },
+ {
+  "from": "facilitate",
+  "to": [
+   "help"
+  ]
+ },
+ {
+  "from": "facilitates",
+  "to": [
+   "helps"
+  ]
+ },
+ {
+  "from": "facilitated",
+  "to": [
+   "helped"
+  ]
+ },
+ {
+  "from": "facilitating",
+  "to": [
+   "helping"
+  ]
+ },
+ {
+  "from": "demonstrate",
+  "to": [
+   "show"
+  ]
+ },
+ {
+  "from": "demonstrates",
+  "to": [
+   "shows"
+  ]
+ },
+ {
+  "from": "demonstrated",
+  "to": [
+   "showed"
+  ]
+ },
+ {
+  "from": "assist",
+  "to": [
+   "help"
+  ]
+ },
+ {
+  "from": "assists",
+  "to": [
+   "helps"
+  ]
+ },
+ {
+  "from": "assisted",
+  "to": [
+   "helped"
+  ]
+ },
+ {
+  "from": "assistance",
+  "to": [
+   "help"
+  ]
+ },
+ {
+  "from": "obtain",
+  "to": [
+   "get"
+  ]
+ },
+ {
+  "from": "obtains",
+  "to": [
+   "gets"
+  ]
+ },
+ {
+  "from": "obtained",
+  "to": [
+   "got"
+  ]
+ },
+ {
+  "from": "obtaining",
+  "to": [
+   "getting"
+  ]
+ },
+ {
+  "from": "purchase",
+  "to": [
+   "buy"
+  ]
+ },
+ {
+  "from": "purchased",
+  "to": [
+   "bought"
+  ]
+ },
+ {
+  "from": "initiate",
+  "to": [
+   "start"
+  ]
+ },
+ {
+  "from": "initiates",
+  "to": [
+   "starts"
+  ]
+ },
+ {
+  "from": "initiated",
+  "to": [
+   "started"
+  ]
+ },
+ {
+  "from": "necessitate",
+  "to": [
+   "need"
+  ]
+ },
+ {
+  "from": "necessitates",
+  "to": [
+   "needs"
+  ]
+ },
+ {
+  "from": "necessitated",
+  "to": [
+   "needed"
+  ]
+ },
+ {
+  "from": "expedite",
+  "to": [
+   "speed up"
+  ]
+ },
+ {
+  "from": "expedites",
+  "to": [
+   "speeds up"
+  ]
+ },
+ {
+  "from": "expedited",
+  "to": [
+   "sped up"
+  ]
+ },
+ {
+  "from": "elucidate",
+  "to": [
+   "explain"
+  ]
+ },
+ {
+  "from": "disseminate",
+  "to": [
+   "share"
+  ]
+ },
+ {
+  "from": "disseminated",
+  "to": [
+   "shared"
+  ]
+ },
+ {
+  "from": "accomplish",
+  "to": [
+   "do"
+  ]
+ },
+ {
+  "from": "accomplished",
+  "to": [
+   "did"
+  ]
+ },
+ {
+  "from": "remunerate",
+  "to": [
+   "pay"
+  ]
+ },
+ {
+  "from": "remuneration",
+  "to": [
+   "pay"
+  ]
+ },
+ {
+  "from": "methodology",
+  "to": [
+   "method"
+  ]
+ },
+ {
+  "from": "approximately",
+  "to": [
+   "about"
+  ]
+ },
+ {
+  "from": "subsequently",
+  "to": [
+   "later"
+  ]
+ },
+ {
+  "from": "subsequent to",
+  "to": [
+   "after"
+  ]
+ },
+ {
+  "from": "prior to",
+  "to": [
+   "before"
+  ]
+ },
+ {
+  "from": "previous to",
+  "to": [
+   "before"
+  ]
+ },
+ {
+  "from": "sufficient",
+  "to": [
+   "enough"
+  ]
+ },
+ {
+  "from": "insufficient",
+  "to": [
+   "not enough"
+  ]
+ },
+ {
+  "from": "numerous",
+  "to": [
+   "many"
+  ]
+ },
+ {
+  "from": "additional",
+  "to": [
+   "more",
+   "extra"
+  ]
+ },
+ {
+  "from": "optimum",
+  "to": [
+   "best"
+  ]
+ },
+ {
+  "from": "whilst",
+  "to": [
+   "while"
+  ]
+ },
+ {
+  "from": "amongst",
+  "to": [
+   "among"
+  ]
+ },
+ {
+  "from": "aforementioned",
+  "to": [
+   "this"
+  ]
+ },
+ {
+  "from": "henceforth",
+  "to": [
+   "from now on"
+  ]
+ },
+ {
+  "from": "notwithstanding",
+  "to": [
+   "despite"
+  ]
+ },
+ {
+  "from": "herewith",
+  "to": [
+   "here"
+  ]
+ },
+ {
+  "from": "regarding",
+  "to": [
+   "about"
+  ]
+ },
+ {
+  "from": "concerning the",
+  "to": [
+   "about the"
+  ]
+ },
+ {
+  "from": "pertaining to",
+  "to": [
+   "about"
+  ]
+ },
+ {
+  "from": "in order to",
+  "to": [
+   "to"
+  ]
+ },
+ {
+  "from": "so as to",
+  "to": [
+   "to"
+  ]
+ },
+ {
+  "from": "due to the fact that",
+  "to": [
+   "because"
+  ]
+ },
+ {
+  "from": "owing to the fact that",
+  "to": [
+   "because"
+  ]
+ },
+ {
+  "from": "in view of the fact that",
+  "to": [
+   "because"
+  ]
+ },
+ {
+  "from": "in spite of the fact that",
+  "to": [
+   "although"
+  ]
+ },
+ {
+  "from": "despite the fact that",
+  "to": [
+   "although"
+  ]
+ },
+ {
+  "from": "in the event that",
+  "to": [
+   "if"
+  ]
+ },
+ {
+  "from": "in case of the event that",
+  "to": [
+   "if"
+  ]
+ },
+ {
+  "from": "at this point in time",
+  "to": [
+   "now"
+  ]
+ },
+ {
+  "from": "at the present time",
+  "to": [
+   "now"
+  ]
+ },
+ {
+  "from": "at that point in time",
+  "to": [
+   "then"
+  ]
+ },
+ {
+  "from": "in the near future",
+  "to": [
+   "on [date]",
+   "in [month]"
+  ]
+ },
+ {
+  "from": "until such time as",
+  "to": [
+   "until"
+  ]
+ },
+ {
+  "from": "for the purpose of",
+  "to": [
+   "for",
+   "to"
+  ]
+ },
+ {
+  "from": "for the reason that",
+  "to": [
+   "because"
+  ]
+ },
+ {
+  "from": "with regard to",
+  "to": [
+   "about"
+  ]
+ },
+ {
+  "from": "with regards to",
+  "to": [
+   "about"
+  ]
+ },
+ {
+  "from": "with respect to",
+  "to": [
+   "about"
+  ]
+ },
+ {
+  "from": "in regard to",
+  "to": [
+   "about"
+  ]
+ },
+ {
+  "from": "in relation to",
+  "to": [
+   "about"
+  ]
+ },
+ {
+  "from": "in reference to",
+  "to": [
+   "about"
+  ]
+ },
+ {
+  "from": "with reference to",
+  "to": [
+   "about"
+  ]
+ },
+ {
+  "from": "on the subject of",
+  "to": [
+   "about"
+  ]
+ },
+ {
+  "from": "by means of",
+  "to": [
+   "by",
+   "with"
+  ]
+ },
+ {
+  "from": "in the process of",
+  "to": []
+ },
+ {
+  "from": "on a daily basis",
+  "to": [
+   "daily"
+  ]
+ },
+ {
+  "from": "on a weekly basis",
+  "to": [
+   "weekly"
+  ]
+ },
+ {
+  "from": "on a monthly basis",
+  "to": [
+   "monthly"
+  ]
+ },
+ {
+  "from": "on a regular basis",
+  "to": [
+   "regularly"
+  ]
+ },
+ {
+  "from": "a large number of",
+  "to": [
+   "many"
+  ]
+ },
+ {
+  "from": "a great number of",
+  "to": [
+   "many"
+  ]
+ },
+ {
+  "from": "a small number of",
+  "to": [
+   "a few"
+  ]
+ },
+ {
+  "from": "a number of",
+  "to": [
+   "several"
+  ]
+ },
+ {
+  "from": "the majority of",
+  "to": [
+   "most"
+  ]
+ },
+ {
+  "from": "the vast majority of",
+  "to": [
+   "most"
+  ]
+ },
+ {
+  "from": "a majority of",
+  "to": [
+   "most"
+  ]
+ },
+ {
+  "from": "in close proximity to",
+  "to": [
+   "near"
+  ]
+ },
+ {
+  "from": "has the ability to",
+  "to": [
+   "can"
+  ]
+ },
+ {
+  "from": "have the ability to",
+  "to": [
+   "can"
+  ]
+ },
+ {
+  "from": "is able to",
+  "to": [
+   "can"
+  ]
+ },
+ {
+  "from": "are able to",
+  "to": [
+   "can"
+  ]
+ },
+ {
+  "from": "was able to",
+  "to": [
+   "could"
+  ]
+ },
+ {
+  "from": "were able to",
+  "to": [
+   "could"
+  ]
+ },
+ {
+  "from": "is in a position to",
+  "to": [
+   "can"
+  ]
+ },
+ {
+  "from": "are in a position to",
+  "to": [
+   "can"
+  ]
+ },
+ {
+  "from": "make a decision",
+  "to": [
+   "decide"
+  ]
+ },
+ {
+  "from": "made a decision",
+  "to": [
+   "decided"
+  ]
+ },
+ {
+  "from": "make use of",
+  "to": [
+   "use"
+  ]
+ },
+ {
+  "from": "makes use of",
+  "to": [
+   "uses"
+  ]
+ },
+ {
+  "from": "made use of",
+  "to": [
+   "used"
+  ]
+ },
+ {
+  "from": "take into consideration",
+  "to": [
+   "consider"
+  ]
+ },
+ {
+  "from": "take into account",
+  "to": [
+   "consider"
+  ]
+ },
+ {
+  "from": "give consideration to",
+  "to": [
+   "consider"
+  ]
+ },
+ {
+  "from": "come to the conclusion",
+  "to": [
+   "conclude"
+  ]
+ },
+ {
+  "from": "came to the conclusion",
+  "to": [
+   "concluded"
+  ]
+ },
+ {
+  "from": "carry out an analysis of",
+  "to": [
+   "analyze"
+  ]
+ },
+ {
+  "from": "conduct an investigation of",
+  "to": [
+   "investigate"
+  ]
+ },
+ {
+  "from": "perform an analysis of",
+  "to": [
+   "analyze"
+  ]
+ },
+ {
+  "from": "provide assistance to",
+  "to": [
+   "help"
+  ]
+ },
+ {
+  "from": "each and every",
+  "to": [
+   "every"
+  ]
+ },
+ {
+  "from": "first and foremost",
+  "to": [
+   "first"
+  ]
+ },
+ {
+  "from": "end result",
+  "to": [
+   "result"
+  ]
+ },
+ {
+  "from": "final outcome",
+  "to": [
+   "outcome"
+  ]
+ },
+ {
+  "from": "past history",
+  "to": [
+   "history"
+  ]
+ },
+ {
+  "from": "future plans",
+  "to": [
+   "plans"
+  ]
+ },
+ {
+  "from": "advance planning",
+  "to": [
+   "planning"
+  ]
+ },
+ {
+  "from": "completely eliminate",
+  "to": [
+   "eliminate"
+  ]
+ },
+ {
+  "from": "absolutely essential",
+  "to": [
+   "essential"
+  ]
+ },
+ {
+  "from": "very important",
+  "to": [
+   "critical",
+   "important"
+  ]
+ },
+ {
+  "from": "very often",
+  "to": [
+   "often",
+   "frequently"
+  ]
+ },
+ {
+  "from": "very big",
+  "to": [
+   "huge"
+  ]
+ },
+ {
+  "from": "very large",
+  "to": [
+   "huge"
+  ]
+ },
+ {
+  "from": "very small",
+  "to": [
+   "tiny"
+  ]
+ },
+ {
+  "from": "very good",
+  "to": [
+   "excellent"
+  ]
+ },
+ {
+  "from": "very bad",
+  "to": [
+   "poor"
+  ]
+ },
+ {
+  "from": "very tired",
+  "to": [
+   "exhausted"
+  ]
+ },
+ {
+  "from": "very difficult",
+  "to": [
+   "hard"
+  ]
+ },
+ {
+  "from": "very easy",
+  "to": [
+   "simple"
+  ]
+ },
+ {
+  "from": "very quickly",
+  "to": [
+   "fast"
+  ]
+ },
+ {
+  "from": "very fast",
+  "to": [
+   "quick"
+  ]
+ },
+ {
+  "from": "very happy",
+  "to": [
+   "glad"
+  ]
+ },
+ {
+  "from": "very interesting",
+  "to": [
+   "exciting"
+  ]
+ },
+ {
+  "from": "very slow",
+  "to": [
+   "sluggish"
+  ]
+ },
+ {
+  "from": "in a timely manner",
+  "to": [
+   "on time"
+  ]
+ },
+ {
+  "from": "at your earliest convenience",
+  "to": [
+   "by [date]"
+  ]
+ },
+ {
+  "from": "please be advised that",
+  "to": []
+ },
+ {
+  "from": "it should be noted that",
+  "to": []
+ },
+ {
+  "from": "it is important to note that",
+  "to": []
+ }
+]

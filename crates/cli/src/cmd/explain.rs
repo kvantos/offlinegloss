@@ -1,10 +1,8 @@
 //! `explain` (specs/002-local-llm contracts/cli.md `explain`).
 
-use std::io::{IsTerminal, Write};
-use std::time::Duration;
+use std::io::Write;
 
 use clap::Args;
-use indicatif::{ProgressBar, ProgressStyle};
 use offlinegloss_core::api::{ExplainApiRequest, LoadState, StreamEvent};
 use offlinegloss_core::dict::{EntryHit, LookupQuery};
 use offlinegloss_core::lang::Lang;
@@ -15,7 +13,7 @@ use offlinegloss_core::userdata::ai_history::{AiKind, NewAiItem};
 
 use super::Ctx;
 use super::lookup::print_hits;
-use crate::engine::{self, EngineArgs, Interrupt, RemoteArgs};
+use crate::engine::{self, EngineArgs, Interrupt, RemoteArgs, Spinner};
 use crate::output::{CliError, CliResult, exit};
 
 fn parse_lang(s: &str) -> Result<Lang, String> {
@@ -78,7 +76,7 @@ pub fn run(ctx: &Ctx, args: &ExplainArgs) -> CliResult {
                         if !json {
                             crate::outln!("{}", ctx.out.dim(&h));
                         }
-                        spinner = Some(Spinner::start(ctx));
+                        spinner = Some(Spinner::start(ctx, "Explaining…"));
                     } else {
                         header = Some(h);
                     }
@@ -92,7 +90,7 @@ pub fn run(ctx: &Ctx, args: &ExplainArgs) -> CliResult {
                     if let Some(h) = header.take().filter(|_| !json) {
                         crate::outln!("{}", ctx.out.dim(&h));
                     }
-                    spinner = Some(Spinner::start(ctx));
+                    spinner = Some(Spinner::start(ctx, "Explaining…"));
                 }
                 _ => {}
             }
@@ -205,29 +203,5 @@ pub(crate) fn print_explanation(ctx: &Ctx, x: &Explanation) {
     }
     if !x.backed_by_dictionary {
         crate::outln!("{}", out.dim("(not backed by a dictionary)"));
-    }
-}
-
-/// Spinner on stderr while the explanation is generated (terminals only).
-struct Spinner(Option<ProgressBar>);
-
-impl Spinner {
-    fn start(ctx: &Ctx) -> Self {
-        if ctx.out.json || !std::io::stderr().is_terminal() {
-            return Self(None);
-        }
-        let b = ProgressBar::new_spinner();
-        b.set_style(
-            ProgressStyle::with_template("{spinner} {msg} {elapsed}").expect("valid template"),
-        );
-        b.set_message("Explaining…");
-        b.enable_steady_tick(Duration::from_millis(120));
-        Self(Some(b))
-    }
-
-    fn stop(&self) {
-        if let Some(b) = &self.0 {
-            b.finish_and_clear();
-        }
     }
 }

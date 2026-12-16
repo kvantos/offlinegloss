@@ -13,6 +13,7 @@ use crate::dict::EntryHit;
 use crate::lang::Lang;
 use crate::llm::LlmError;
 use crate::llm::explain::Explanation;
+use crate::write::{Audience, Finding, Intent, MainMessage, Place, Summary, Tone};
 
 /// The API version this build speaks (`/v1`).
 pub const API_VERSION: u32 = 1;
@@ -29,6 +30,8 @@ pub enum Operation {
     Suggest,
     Translate,
     Explain,
+    WriteCheck,
+    WriteWordings,
     /// An operation of a newer server this build does not know.
     #[serde(other)]
     Other,
@@ -36,11 +39,13 @@ pub enum Operation {
 
 impl Operation {
     /// Every operation of this version, in display order.
-    pub const ALL: [Operation; 4] = [
+    pub const ALL: [Operation; 6] = [
         Operation::Lookup,
         Operation::Suggest,
         Operation::Translate,
         Operation::Explain,
+        Operation::WriteCheck,
+        Operation::WriteWordings,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -49,6 +54,8 @@ impl Operation {
             Operation::Suggest => "suggest",
             Operation::Translate => "translate",
             Operation::Explain => "explain",
+            Operation::WriteCheck => "write_check",
+            Operation::WriteWordings => "write_wordings",
             Operation::Other => "other",
         }
     }
@@ -190,6 +197,42 @@ pub struct ExplainResult {
     pub notes: Vec<String>,
 }
 
+/// `POST /v1/write/wordings` (specs/008-writing-assistant contracts/http-api.md).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WordingsRequest {
+    pub text: String,
+    /// Characters from 0, `end` exclusive.
+    pub start: usize,
+    pub end: usize,
+    /// What is wrong with the place.
+    #[serde(default)]
+    pub problem: Option<String>,
+    /// The place lacks a fact that only the writer knows: wordings without a placeholder
+    /// for it are left out.
+    #[serde(default)]
+    pub needs_fact: bool,
+    #[serde(default)]
+    pub audience: Option<Audience>,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub stream: bool,
+}
+
+/// Its answer (= `write wordings --json`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WordingsResult {
+    /// What a suggestion replaces: the place of the request, widened to whole sentences.
+    pub place: Place,
+    /// At most three; empty when there is no better wording.
+    pub suggestions: Vec<String>,
+    pub model: String,
+    pub model_reason: String,
+    #[serde(default)]
+    pub notes: Vec<String>,
+    pub ms: u64,
+}
+
 /// State in a `status` event.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -233,15 +276,42 @@ pub struct DeltaEvent {
     pub text: String,
 }
 
-/// Events of a streamed translate or explain before the final result (research R4).
+/// `findings` event of a writing check (specs/008-writing-assistant contracts/http-api.md):
+/// the rule findings first, then what each finished model request adds.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct FindingsEvent {
+    /// `rules`, `intent`, `parts`, `tone` or `grammar` (one event per batch of sentences).
+    pub check: String,
+    /// Only new findings, never those of earlier events.
+    #[serde(deserialize_with = "crate::write::known_findings")]
+    pub findings: Vec<Finding>,
+    /// With `rules`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<Summary>,
+    /// With `intent`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intent: Option<Intent>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intent_proposed: Option<bool>,
+    /// With `parts`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub main_message: Option<MainMessage>,
+    /// With `tone`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tone: Option<Tone>,
+}
+
+/// Events of a streamed request before the final result (research R4).
 /// Order: `dictionary` (explain), `meta`, `status`… (when a model loads), `delta`…
-/// (translate). The stream then ends with `done` (the result) or `error`.
+/// (translate). A writing check sends `findings` (rules), `meta`, `status`…, `findings`…
+/// (specs/008-writing-assistant). The stream then ends with `done` (the result) or `error`.
 #[derive(Debug, Clone, PartialEq)]
 pub enum StreamEvent {
     Status(StatusEvent),
     Meta(MetaEvent),
     Dictionary(DictionaryEvent),
     Delta(DeltaEvent),
+    Findings(Box<FindingsEvent>),
 }
 
 impl StreamEvent {
@@ -252,6 +322,7 @@ impl StreamEvent {
             StreamEvent::Meta(_) => "meta",
             StreamEvent::Dictionary(_) => "dictionary",
             StreamEvent::Delta(_) => "delta",
+            StreamEvent::Findings(_) => "findings",
         }
     }
 
@@ -262,6 +333,7 @@ impl StreamEvent {
             StreamEvent::Meta(e) => serde_json::to_string(e),
             StreamEvent::Dictionary(e) => serde_json::to_string(e),
             StreamEvent::Delta(e) => serde_json::to_string(e),
+            StreamEvent::Findings(e) => serde_json::to_string(e),
         };
         v.expect("event serializes")
     }
@@ -274,6 +346,7 @@ impl StreamEvent {
             "meta" => StreamEvent::Meta(serde_json::from_str(data).ok()?),
             "dictionary" => StreamEvent::Dictionary(serde_json::from_str(data).ok()?),
             "delta" => StreamEvent::Delta(serde_json::from_str(data).ok()?),
+            "findings" => StreamEvent::Findings(serde_json::from_str(data).ok()?),
             _ => return None,
         })
     }

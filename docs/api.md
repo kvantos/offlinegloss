@@ -1,14 +1,16 @@
 # OfflineGloss HTTP API v1
 
-`offlinegloss serve` offers dictionary lookup, translation and word explanations to other
-programs on this machine or your home network: the OfflineGloss CLI on another computer,
+`offlinegloss serve` offers dictionary lookup, translation, word explanations and a check of
+English texts to other programs on this machine or your home network: the OfflineGloss CLI on another computer,
 apps, scripts. This page describes every endpoint with examples. The examples are run by
 the test suite against a real server (`crates/server/tests/api_doc.rs`), so they show what
 the server actually answers. Model names, dictionary contents, timings and versions in your
 answers will differ.
 
 The authoritative contract is
-[specs/003-home-server/contracts/http-api.md](../specs/003-home-server/contracts/http-api.md).
+[specs/003-home-server/contracts/http-api.md](../specs/003-home-server/contracts/http-api.md),
+for the writing check
+[specs/008-writing-assistant/contracts/http-api.md](../specs/008-writing-assistant/contracts/http-api.md).
 For AI agents (Claude, GitHub Copilot, other MCP hosts), use the MCP tools instead of this API
 (`offlinegloss mcp`).
 
@@ -37,10 +39,12 @@ the server's network address instead.
 - **JSON.** Bodies are JSON in UTF-8. POST requests must send
   `Content-Type: application/json`, otherwise the answer is `400 invalid_input`.
 - **Limits.** A request body may be at most 256 KiB (`413 payload_too_large`). Text limits:
-  `text` up to 10,000 characters, `word` up to 100, `context` up to 1,000, `q` up to 200.
-- **One generation at a time.** The server runs one translation or explanation at a time.
+  `text` up to 10,000 characters (100,000 for a writing check without the model), `word` up to 100, `context` up to 1,000, `q` up to 200.
+- **One generation at a time.** The server runs one translation, explanation or writing check
+  with the model at a time.
   Other generation requests wait up to `server.queue_wait_secs` (default 10 seconds), then get
-  `503 busy` with `Retry-After: 5`. Dictionary requests never wait.
+  `503 busy` with `Retry-After: 5`. Dictionary requests and the rules of the writing
+  check never wait.
 - **Cancelling.** Closing the connection stops the generation within a second.
 - **Privacy.** The server keeps and logs no request text. Its log has one line per request
   with the time, operation, status, duration and model.
@@ -84,7 +88,7 @@ curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:7737/v1/info
     { "id": "cc-cedict", "name": "CC-CEDICT Chinese–English", "langs": ["zh", "en"],
       "license": "CC BY-SA 4.0", "entries": 125552 }
   ],
-  "operations": ["lookup", "suggest", "translate", "explain"]
+  "operations": ["lookup", "suggest", "translate", "explain", "write_check", "write_wordings"]
 }
 ```
 
@@ -341,6 +345,134 @@ data: {"state":"loaded","model":"gemma-4-e2b-q4km"}
 event: done
 data: {"word":"книгами","context":null,"lang":"en","from":"ru","model":"gemma-4-e2b-q4km","model_reason":"active","notes":[],"dictionary":[{"…":"…"}],"backed_by_dictionary":true,"explanation":{"lemma":"книга","…":"…"}}
 ```
+
+## `POST /v1/write/check`
+
+Says what could be better in an English text, with a reason for each finding. Nothing is
+rewritten: your app shows the findings and the writer decides.
+
+| Field | Meaning |
+|---|---|
+| `text` | the text, 1–100,000 characters; 1–10,000 with the model part (required) |
+| `parts` | `["rules"]` (default): instant, no model; `["rules", "model"]`: also missing parts, the main message, tone, grammar and repeated sections of a report; `["model"]`: only those |
+| `intent` | `email`, `request`, `introduction`, `announcement`, `apology`, `reply`, `out_of_office` or `report`; the model proposes one when left out |
+| `audience` | who reads it: `co_worker`, `manager`, `external` or `general`; default the server's `write.audience` |
+| `profile` | limits of an `email` or a `document`; default from the intent, the server's `write.profile` or the text |
+| `indirect` | `true`: the main message comes late on purpose |
+| `model` | a general model installed on the server |
+| `stream` | `true` for an event stream |
+
+The server's `write.*` settings decide the limits and which categories are off.
+
+<!-- example: write-check -->
+```sh
+curl -s -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"text": "We utilize it."}' http://127.0.0.1:7737/v1/write/check
+```
+
+```json
+{
+  "profile": "document",
+  "intent": null,
+  "intent_proposed": false,
+  "audience": "general",
+  "summary": { "sentences": 1, "words": 3, "grade": 5.2, "reading_secs": 1,
+               "by_category": { "simpler_word": 1, "…": "…" }, "off": [], "skipped": [] },
+  "findings": [
+    { "id": "r1", "category": "simpler_word", "rule": "simpler_word", "origin": "rule",
+      "priority": "normal", "places": [{ "start": 3, "end": 10, "quote": "utilize" }],
+      "reason": "A shorter word reads faster.", "suggestions": ["use"] }
+  ],
+  "main_message": null,
+  "tone": null,
+  "model": null
+}
+```
+
+- `places` are counted in characters (Unicode code points) from 0, `end` exclusive, in the
+  text as you sent it. JavaScript, Java and others count UTF-16 units, so use `quote` to find
+  the place there when the text has emoji. An empty list means the whole text.
+- `origin` is `rule` or `model`, `priority` is `high`, `normal` or `low`. Show a `category` you
+  do not know by its name.
+- `suggestions`: replacements for the place, or phrases to add when there is no place.
+- `skipped` lists checks that did not run and why, for example spelling without an
+  English–English dictionary.
+
+With the model part, `model` says which model ran. If that part fails, the answer is still
+200 with the rule findings, and `model.error` has the `code` and `message`. Only when you ask for
+`["model"]` alone is it an error response.
+
+A streamed check sends the rule findings at once, then each result of the model:
+
+| Event | Data | When |
+|---|---|---|
+| `findings` | `{"check": "rules", "findings", "summary"}` | first, before waiting for the model |
+| `meta`, `status` | as for translations | the model is chosen and loaded |
+| `findings` | `{"check", "findings", …}` with only the new findings | after each request to the model: `intent` (with `intent`, `intent_proposed`), `parts` (with `main_message`), `tone` (with `tone`), `overlap` (repeated sections, only for a `report` with several headings), `grammar` (every five sentences) |
+| `done` | the full answer, as without streaming | last event |
+
+<!-- example: write-check-stream -->
+```sh
+curl -s -N -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"text": "Hi Anna,\n\nWe utilize the new contract. Could you please check it? She have waited for long.\n\nBest regards,\nTom", "parts": ["model"], "stream": true}' \
+  http://127.0.0.1:7737/v1/write/check
+```
+
+```text
+event: meta
+data: {"model":"gemma-4-e2b-q4km","model_reason":"active","notes":[],"detected_from":null}
+
+event: status
+data: {"state":"loading","model":"gemma-4-e2b-q4km","progress":0.0}
+
+event: status
+data: {"state":"loaded","model":"gemma-4-e2b-q4km"}
+
+event: findings
+data: {"check":"intent","findings":[],"intent":"request","intent_proposed":true}
+
+event: findings
+data: {"check":"parts","findings":[{"id":"m1","category":"missing_part","rule":"by_when","origin":"model","priority":"high","places":[],"reason":"The text does not say by when you need it.","suggestions":["by [day, time, time zone]"]}],"main_message":{"quote":"Could you please check it?","start":39,"end":65,"early":true}}
+
+event: findings
+data: {"check":"tone","findings":[],"tone":{"fits":true,"reason":"Polite and short."}}
+
+event: findings
+data: {"check":"grammar","findings":[{"id":"m3","category":"grammar","rule":"sentence","origin":"model","priority":"high","places":[{"start":66,"end":91,"quote":"She have waited for long."}],"reason":"\"have\" should be \"has\".","suggestions":["She has waited for long."]}]}
+
+event: done
+data: {"profile":"document","intent":"request","intent_proposed":true,"audience":"general","summary":{"…":"…"},"findings":[{"…":"…"}],"main_message":{"…":"…"},"tone":{"fits":true,"reason":"Polite and short."},"model":{"id":"gemma-4-e2b-q4km","reason":"active","notes":[],"ms":21400,"error":null}}
+```
+
+## `POST /v1/write/wordings`
+
+Up to three other wordings for one place of a text, from the server's model.
+
+| Field | Meaning |
+|---|---|
+| `text` | the whole text, 1–10,000 characters (required) |
+| `start`, `end` | the place, in characters as above; at most 1,000 characters in one paragraph (required) |
+| `problem` | what is wrong there, up to 300 characters, for example the `reason` of a finding |
+| `needs_fact` | `true`: a fact is missing that only the writer knows; only wordings with a placeholder such as `[date]` are returned. Use it for `vague` findings |
+| `audience`, `model`, `stream` | as above; the events are `meta`, `status` and `done` |
+
+<!-- example: write-wordings -->
+```sh
+curl -s -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"text": "Hi Anna,\n\nWe utilize the new contract. Could you please check it? She have waited for long.\n\nBest regards,\nTom", "start": 13, "end": 20, "problem": "A shorter word reads faster."}' \
+  http://127.0.0.1:7737/v1/write/wordings
+```
+
+```json
+{
+  "place": { "start": 10, "end": 38, "quote": "We utilize the new contract." },
+  "suggestions": ["We use the new contract."],
+  "model": "gemma-4-e2b-q4km", "model_reason": "active", "notes": [], "ms": 6200
+}
+```
+
+A suggestion replaces the whole `place` of the answer, which is your place widened to whole
+sentences. `suggestions` is empty when the model has no better wording.
 
 ## Errors
 

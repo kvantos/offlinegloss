@@ -18,11 +18,12 @@ use std::time::{Duration, Instant};
 
 use offlinegloss_core::api::{
     ApiError, BackendInfo, ErrorCode, ExplainApiRequest, ExplainResult, StreamEvent,
-    TranslateApiRequest, TranslateResult, api_error,
+    TranslateApiRequest, TranslateResult, WordingsRequest, WordingsResult, api_error,
 };
 use offlinegloss_core::backend::Backend;
 use offlinegloss_core::cancel::CancelFlag;
 use offlinegloss_core::llm::LlmError;
+use offlinegloss_core::write::{Analysis, CheckRequest, ModelRun};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
 
 /// Seconds a client is told to wait after `busy` (research R3).
@@ -54,6 +55,10 @@ impl Default for WorkerConfig {
 pub enum JobRequest {
     Translate(TranslateApiRequest),
     Explain(ExplainApiRequest),
+    /// The model part of a writing check: one job, also when it asks the model several
+    /// times (specs/008-writing-assistant research R8).
+    Analyze(CheckRequest),
+    Wordings(WordingsRequest),
 }
 
 /// The result of a finished job.
@@ -61,6 +66,8 @@ pub enum JobRequest {
 pub enum JobOutput {
     Translate(TranslateResult),
     Explain(Box<ExplainResult>),
+    Analyze(Box<(Analysis, ModelRun)>),
+    Wordings(Box<WordingsResult>),
 }
 
 impl JobOutput {
@@ -69,13 +76,18 @@ impl JobOutput {
         match self {
             JobOutput::Translate(t) => &t.model,
             JobOutput::Explain(e) => &e.explanation.model_id,
+            JobOutput::Analyze(a) => &a.1.id,
+            JobOutput::Wordings(w) => &w.model,
         }
     }
 
-    pub fn to_json(&self) -> serde_json::Value {
+    /// The response body.
+    pub fn to_json(&self) -> String {
         match self {
-            JobOutput::Translate(t) => serde_json::to_value(t),
-            JobOutput::Explain(e) => serde_json::to_value(e),
+            JobOutput::Translate(t) => serde_json::to_string(t),
+            JobOutput::Explain(e) => serde_json::to_string(e),
+            JobOutput::Wordings(w) => serde_json::to_string(w),
+            JobOutput::Analyze(_) => unreachable!("ops::WriteCheck makes the response"),
         }
         .expect("results serialize")
     }
@@ -317,6 +329,12 @@ fn run_job(s: &Shared, job: Job) {
         JobRequest::Explain(r) => backend
             .explain(r, &cancel, &mut on_event)
             .map(|e| JobOutput::Explain(Box::new(e))),
+        JobRequest::Analyze(r) => backend
+            .write_analyze(r, &cancel, &mut on_event)
+            .map(|a| JobOutput::Analyze(Box::new(a))),
+        JobRequest::Wordings(r) => backend
+            .write_wordings(r, &cancel, &mut on_event)
+            .map(|w| JobOutput::Wordings(Box::new(w))),
     }));
     *s.running.lock().unwrap_or_else(|e| e.into_inner()) = None;
     let result = match result {

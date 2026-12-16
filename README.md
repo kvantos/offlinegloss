@@ -14,13 +14,15 @@ Privacy-first offline dictionary and translator for **Chinese, English and Russi
   (`tushuguan`, `tu2 shu1 guan3`), prefix suggestions when nothing matches.
 - **Your own dictionaries**: import StarDict files (`.ifo` + `.idx` + `.dict`/`.dict.dz`).
 - **History and favorites** stored locally; history can be turned off.
+- **Writing check** for your own English texts: long sentences, simpler words, spelling, missing
+  parts and tone, each with the reason. It suggests; you decide.
 - **Home server**: one machine with enough memory translates for your other devices, offers an
   [HTTP API](docs/api.md) to your scripts and apps, and gives AI assistants (Claude Code,
-  GitHub Copilot) the dictionaries and translation as MCP tools. Ollama can be its engine.
+  GitHub Copilot) the dictionaries, translation and writing check as MCP tools. Ollama can be its engine.
 
-Status: features 001 (dictionary lookup), 002 (local AI translation and explanations) and 003
-(home server, HTTP API and MCP) are implemented, on the command line. The desktop GUI and the
-Android app follow — see [docs/roadmap.md](docs/roadmap.md).
+Status: dictionary lookup (001), local AI translation and explanations (002), home server, HTTP API
+and MCP (003), the choice of models (007) and the writing check (008) are implemented, on the command
+line. The desktop GUI and the Android app follow — see [docs/roadmap.md](docs/roadmap.md).
 
 ## Quick start
 
@@ -80,6 +82,20 @@ offlinegloss config set history.enabled false
 
 Add `--json` to any command for scripting (stable output, see [docs/cli.md](docs/cli.md)).
 
+### Check your own English text
+
+```sh
+offlinegloss write check --file mail.txt
+offlinegloss write review --file mail.txt   # decide on each finding, then save
+```
+
+Marks long sentences, passive voice, simpler words, spelling, a missing greeting or closing, each with
+the reason. It works offline without a model and never changes your text. With `--ai`, your local model
+also looks for missing parts (a request without a date), a late main message, tone, grammar and
+sections of a report that repeat each other; `offlinegloss write wordings` asks it for other wordings of
+one sentence. A small model misses things and is sometimes wrong, so read its findings as questions
+([details](docs/cli.md#checking-your-own-english-text)).
+
 ## Home server and AI assistants
 
 Run the model on one machine and use it from the others:
@@ -94,7 +110,7 @@ offlinegloss translate "Я читаю книгу." --to zh   # runs on the serve
 ```
 
 Lookups stay local on each client. Let an AI assistant use OfflineGloss as MCP tools
-(`lookup`, `suggest`, `translate`, `explain`, `info`):
+(`lookup`, `suggest`, `translate`, `explain`, `check_text`, `suggest_wordings`, `info`):
 
 ```sh
 claude mcp add offlinegloss -- offlinegloss mcp
@@ -128,13 +144,14 @@ MCP tools, Ollama engine), `crates/cli` (the `offlinegloss` command),
 
 Everything is stored in one data directory (override with `--data-dir` or
 `OFFLINEGLOSS_DATA_DIR`): the dictionaries, the downloaded models (`models/`), and `user.db`
-with your dictionary and model lists, history and favorites. Default location: `~/.local/share/offlinegloss` on Linux,
+with your dictionary and model lists, history and favorites, your own words for the spelling check, and
+keyed hashes of the writing findings you dismissed. The texts you check are never stored. Default location: `~/.local/share/offlinegloss` on Linux,
 `~/Library/Application Support/offlinegloss` on macOS. Settings are in
 `config.toml` in the platform config directory (`OFFLINEGLOSS_CONFIG` to override).
 No telemetry; the download client sends no user or device information beyond a generic
-`offlinegloss/<version>` user agent. `translate`, `explain` and `eval` never open a network
-connection unless you set a home server (`remote.url`): then translations and explanations go
-to that server only, and it keeps no history and logs no text. Otherwise the text you give
+`offlinegloss/<version>` user agent. `translate`, `explain`, `write` and `eval` never open a network
+connection unless you set a home server (`remote.url`): then translations, explanations and the AI
+part of the writing check go to that server only, and it keeps no history and logs no text. Otherwise the text you give
 them stays on your device (the test suite checks both).
 
 Installed size of the catalog dictionaries (December 2026 sources; download in brackets):

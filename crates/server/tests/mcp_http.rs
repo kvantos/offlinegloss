@@ -172,7 +172,18 @@ async fn same_tools_and_results_as_the_api() {
         .map(|t| t["name"].as_str().unwrap())
         .collect();
     names.sort_unstable();
-    assert_eq!(names, ["explain", "info", "lookup", "suggest", "translate"]);
+    assert_eq!(
+        names,
+        [
+            "check_text",
+            "explain",
+            "info",
+            "lookup",
+            "suggest",
+            "suggest_wordings",
+            "translate"
+        ]
+    );
 
     let r = s.call("lookup", json!({"q": "книгами"})).await;
     let expected: Value = api
@@ -264,4 +275,52 @@ async fn open_sessions_do_not_hold_up_shutdown() {
         .unwrap();
     assert!(started.elapsed() < std::time::Duration::from_secs(2));
     drop(stream);
+}
+
+/// 008 T056: the writing tools give the API's results.
+#[tokio::test(flavor = "multi_thread")]
+async fn writing_tools_equal_the_api() {
+    use offlinegloss_core::test_util::llm::WRITE_TEXT;
+    let env = Env::new(common::write_script());
+    let running = env.spawn(quick()).await;
+    let mut s = Session::open(&running).await;
+    let post = |path: &str, body: Value| {
+        let req = Running::client().post(running.url(path)).json(&body);
+        async move { req.send().await.unwrap().json::<Value>().await.unwrap() }
+    };
+    for ai in [false, true] {
+        let mut got = s
+            .call("check_text", json!({"text": WRITE_TEXT, "ai": ai}))
+            .await["structuredContent"]
+            .clone();
+        let parts = if ai {
+            json!(["rules", "model"])
+        } else {
+            json!(["rules"])
+        };
+        let mut want = post(
+            "/v1/write/check",
+            json!({"text": WRITE_TEXT, "parts": parts}),
+        )
+        .await;
+        if ai {
+            (got["model"]["ms"], want["model"]["ms"]) = (0.into(), 0.into());
+        }
+        assert_eq!(got, want);
+    }
+    let mut got = s
+        .call(
+            "suggest_wordings",
+            json!({"text": WRITE_TEXT, "quote": "utilize"}),
+        )
+        .await["structuredContent"]
+        .clone();
+    let start = WRITE_TEXT.find("utilize").unwrap();
+    let mut want = post(
+        "/v1/write/wordings",
+        json!({"text": WRITE_TEXT, "start": start, "end": start + 7}),
+    )
+    .await;
+    (got["ms"], want["ms"]) = (0.into(), 0.into());
+    assert_eq!(got, want);
 }

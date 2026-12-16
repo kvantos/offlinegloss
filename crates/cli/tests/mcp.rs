@@ -197,8 +197,16 @@ fn tools_and_schemas() {
     let list = h.request("tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().unwrap();
     let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names.len(), 5, "{names:?}");
-    for n in ["lookup", "suggest", "translate", "explain", "info"] {
+    assert_eq!(names.len(), 7, "{names:?}");
+    for n in [
+        "lookup",
+        "suggest",
+        "translate",
+        "explain",
+        "check_text",
+        "suggest_wordings",
+        "info",
+    ] {
         assert!(names.contains(&n), "{names:?}");
     }
     let tool = |n: &str| tools.iter().find(|t| t["name"] == n).unwrap().clone();
@@ -237,6 +245,13 @@ fn tools_and_schemas() {
     required.sort_unstable();
     assert_eq!(required, ["text", "to"]);
     assert_eq!(tool("explain")["inputSchema"]["required"], json!(["word"]));
+    let check = tool("check_text");
+    assert_eq!(check["inputSchema"]["required"], json!(["text"]));
+    let description = check["description"].as_str().unwrap();
+    assert!(
+        description.contains("do not apply it without asking"),
+        "{description}"
+    );
     assert_eq!(h.close(), 0, "exits 0 when stdin closes");
 }
 
@@ -453,4 +468,56 @@ fn stdout_carries_only_the_protocol() {
     assert!(!is_error(&r), "{r}");
     let code = h.close();
     assert_eq!(code, 0);
+}
+
+/// 008 T056: instant without a model; the words to replace must be in the text.
+#[test]
+fn writing_tools_without_a_model() {
+    let env = Env::with_dicts();
+    let mut h = Host::start(&env, &[]);
+    let r = h.call("check_text", json!({"text": "We utilize it."}));
+    assert!(!is_error(&r), "{r}");
+    assert!(
+        text(&r).starts_with("1. simpler word “utilize”: "),
+        "{}",
+        text(&r)
+    );
+    assert!(text(&r).contains("Suggestions: use"), "{}", text(&r));
+    assert!(text(&r).contains("sentences: 1"), "{}", text(&r));
+    assert!(structured(&r).get("text").is_none());
+
+    // The model part fails, the findings stay.
+    let r = h.call("check_text", json!({"text": "We utilize it.", "ai": true}));
+    assert!(!is_error(&r), "{r}");
+    assert_eq!(structured(&r)["model"]["error"]["code"], "model_needed");
+    assert!(text(&r).contains("The AI check failed: "), "{}", text(&r));
+
+    for (tool, args, field) in [
+        ("check_text", json!({"text": ""}), "text:"),
+        (
+            "check_text",
+            json!({"text": "We left.", "intent": "memo"}),
+            "intent:",
+        ),
+        (
+            "suggest_wordings",
+            json!({"text": "We left.", "quote": "banana"}),
+            "quote:",
+        ),
+    ] {
+        let r = h.call(tool, args);
+        assert_eq!(error_code(&r), "invalid_input");
+        assert!(text(&r).contains(field), "{r}");
+    }
+    let r = h.call(
+        "suggest_wordings",
+        json!({"text": "We left.", "quote": "left"}),
+    );
+    assert_eq!(error_code(&r), "model_needed");
+    // The settings of this machine count.
+    drop(h);
+    env.run(&["config", "set", "write.off", "simpler_word"]);
+    let mut h = Host::start(&env, &[]);
+    let r = h.call("check_text", json!({"text": "We utilize it."}));
+    assert!(text(&r).contains("off: simpler word"), "{}", text(&r));
 }

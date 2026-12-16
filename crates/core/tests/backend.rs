@@ -5,7 +5,8 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use offlinegloss_core::api::{
-    ErrorCode, ExplainApiRequest, LoadState, StreamEvent, TranslateApiRequest, api_error,
+    ErrorCode, ExplainApiRequest, LoadState, StreamEvent, TranslateApiRequest, WordingsRequest,
+    api_error,
 };
 use offlinegloss_core::backend::{Backend, LocalBackend, LocalOptions, MemoryNotice};
 use offlinegloss_core::cancel::CancelFlag;
@@ -22,6 +23,7 @@ use offlinegloss_core::test_util::llm::{
     Script, ScriptedEngine, ScriptedLoader, ScriptedRule, ScriptedTurn, install_test_model,
     model_catalog_json, publish_test_model,
 };
+use offlinegloss_core::write::{CheckRequest, Intent};
 
 const EXPLANATION: &str = r#"{"lemma":"книга","pos":"noun","pronunciation":null,"meaning_in_context":null,"senses":["book"],"examples":[],"notes":null}"#;
 
@@ -488,6 +490,113 @@ fn info_lists_models_with_roles_and_dictionaries() {
             .iter()
             .map(|o| o.as_str())
             .collect::<Vec<_>>(),
-        ["lookup", "suggest", "translate", "explain"]
+        [
+            "lookup",
+            "suggest",
+            "translate",
+            "explain",
+            "write_check",
+            "write_wordings"
+        ]
+    );
+}
+
+/// 008: one analysis loads the model for explanations once and reports every finished
+/// request (specs/008-writing-assistant research R8, FR-022).
+#[test]
+fn write_analyze_events_and_model() {
+    let env = Env::new();
+    env.install("gen");
+    let turns = [
+        r#"{"action":"","main_message":"the printer is ready"}"#,
+        r#"{"words":"","tone":"fits","reason":"Clear."}"#,
+        "[]",
+    ];
+    let loader = ScriptedLoader::new(Script::turns(
+        turns.iter().map(|t| ScriptedTurn::text(&[t])).collect(),
+    ));
+    let backend = env.backend(&loader);
+    let req = CheckRequest {
+        intent: Some(Intent::Email),
+        ..CheckRequest::new("Hi all,\n\nthe printer is ready.\n\nRita")
+    };
+    let mut events = Vec::new();
+    let (analysis, run) = backend
+        .write_analyze(&req, &CancelFlag::new(), &mut |e| {
+            let check = match &e {
+                StreamEvent::Findings(f) => f.check.clone(),
+                _ => String::new(),
+            };
+            events.push(format!("{}:{check}", e.name()));
+        })
+        .unwrap();
+    assert_eq!(analysis.findings.len(), 1);
+    assert_eq!((run.id.as_str(), run.reason.as_str()), ("gen", "active"));
+    assert_eq!(events[0], "meta:");
+    assert!(events[1].starts_with("status"));
+    let findings: Vec<_> = events.iter().filter(|e| e.starts_with("f")).collect();
+    assert_eq!(
+        findings,
+        [
+            "findings:intent",
+            "findings:parts",
+            "findings:tone",
+            "findings:grammar"
+        ]
+    );
+    assert_eq!(loader.loads(), ["gen"]);
+
+    // Too long a text loads nothing.
+    let loader = ScriptedLoader::new(Script::default());
+    let req = CheckRequest::new("We left. ".repeat(1_200));
+    let e = env
+        .backend(&loader)
+        .write_analyze(&req, &CancelFlag::new(), &mut |_| {})
+        .unwrap_err();
+    assert_eq!(api_error(&e).code, ErrorCode::InvalidInput);
+    assert!(loader.loads().is_empty());
+}
+
+/// 008 US3: the place is widened and checked before a model is loaded.
+#[test]
+fn write_wordings_result() {
+    let env = Env::new();
+    env.install("gen");
+    let loader = ScriptedLoader::new(Script::turns(vec![ScriptedTurn::text(&[
+        r#"{"wordings":["We use it."]}"#,
+    ])]));
+    let backend = env.backend(&loader);
+    let mut req = WordingsRequest {
+        text: "We utilize it. Bye.".into(),
+        start: 3,
+        end: 40,
+        problem: None,
+        needs_fact: false,
+        audience: None,
+        model: None,
+        stream: false,
+    };
+    let run = |req: &WordingsRequest| backend.write_wordings(req, &CancelFlag::new(), &mut |_| {});
+    assert_eq!(
+        api_error(&run(&req).unwrap_err()).code,
+        ErrorCode::InvalidInput
+    );
+    req.end = 10;
+    req.problem = Some("x".repeat(301));
+    assert_eq!(
+        api_error(&run(&req).unwrap_err()).code,
+        ErrorCode::InvalidInput
+    );
+    assert!(loader.loads().is_empty());
+    req.problem = None;
+    let r = run(&req).unwrap();
+    assert_eq!(r.suggestions, ["We use it."]);
+    assert_eq!(
+        (r.place.start, r.place.end, r.place.quote.as_str()),
+        (0, 14, "We utilize it.")
+    );
+    assert_eq!(
+        (r.model.as_str(), r.model_reason.as_str()),
+        ("gen", "active")
     );
 }

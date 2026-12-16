@@ -6,6 +6,8 @@ mod common;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
 use common::*;
+use offlinegloss_core::test_util::llm::WRITE_TEXT;
+use offlinegloss_core::write::Category;
 use offlinegloss_server::Auth;
 use serde_json::json;
 
@@ -20,6 +22,11 @@ fn protected() -> Vec<Request<Body>> {
             &json!({"text": "Я читаю книгу.", "to": "zh"}),
         ),
         post("/v1/explain", &json!({"word": "книгами"})),
+        post("/v1/write/check", &json!({"text": "We utilize it."})),
+        post(
+            "/v1/write/wordings",
+            &json!({"text": "We utilize it.", "start": 3, "end": 10}),
+        ),
         get("/v1/nothing-here"),
     ]
 }
@@ -68,7 +75,14 @@ async fn info_lists_engine_models_dictionaries_operations() {
     assert!(v["dictionaries"][0]["entries"].as_u64().unwrap() > 0);
     assert_eq!(
         v["operations"],
-        json!(["lookup", "suggest", "translate", "explain"])
+        json!([
+            "lookup",
+            "suggest",
+            "translate",
+            "explain",
+            "write_check",
+            "write_wordings"
+        ])
     );
 }
 
@@ -496,4 +510,195 @@ async fn one_log_line_per_request_without_text() {
     for l in &lines {
         assert!(!l.contains("book") && !l.contains("книг"), "{l}");
     }
+}
+
+// ------------------------------------------------------------------ 008: writing check
+
+fn quotes_fit(text: &str, findings: &serde_json::Value) {
+    let chars: Vec<char> = text.chars().collect();
+    for p in findings
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|f| f["places"].as_array().unwrap())
+    {
+        let at = |k: &str| p[k].as_u64().unwrap() as usize;
+        let quote: String = chars[at("start")..at("end")].iter().collect();
+        assert_eq!(p["quote"], quote);
+    }
+}
+
+#[tokio::test]
+async fn write_check_with_rules_needs_no_model() {
+    let e = Env::without_model(script());
+    // Positions are characters, not bytes.
+    let text = "“Café” is open. We utilize it.";
+    let r = send(&e.router(), post("/v1/write/check", &json!({"text": text}))).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let v = r.json();
+    assert_eq!(v["profile"], "document");
+    assert_eq!(v["audience"], "general");
+    for k in ["intent", "main_message", "tone", "model"] {
+        assert!(v[k].is_null(), "{k}: {v}");
+    }
+    assert_eq!(v["summary"]["sentences"], 2);
+    assert_eq!(v["summary"]["by_category"]["simpler_word"], 1);
+    quotes_fit(text, &v["findings"]);
+    let f = v["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["category"] == "simpler_word")
+        .unwrap();
+    assert_eq!(
+        (&f["origin"], &f["places"][0]["start"]),
+        (&json!("rule"), &json!(19))
+    );
+    // No whole rewritten text in any answer (FR-025).
+    assert!(v.get("text").is_none());
+    assert!(e.log_lines()[0].contains(" write_check 200 "));
+}
+
+#[tokio::test]
+async fn write_check_uses_the_servers_settings() {
+    let e = Env::without_model(script());
+    e.set(|s| s.write.off = vec![Category::SimplerWord]);
+    let r = send(
+        &e.router(),
+        post("/v1/write/check", &json!({"text": "We utilize it."})),
+    )
+    .await;
+    let v = r.json();
+    assert_eq!(v["summary"]["off"], json!(["simpler_word"]));
+    assert_eq!(v["summary"]["by_category"].get("simpler_word"), None);
+}
+
+#[tokio::test]
+async fn write_check_with_the_model() {
+    let e = Env::new(write_script());
+    let router = e.router();
+    let both = json!({"text": WRITE_TEXT, "parts": ["rules", "model"]});
+    let r = send(&router, post("/v1/write/check", &both)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let v = r.json();
+    assert_eq!(v["intent"], "request");
+    assert_eq!(v["intent_proposed"], true);
+    assert_eq!(v["tone"]["fits"], true);
+    assert_eq!(v["main_message"]["quote"], "Could you please check it?");
+    assert_eq!(
+        (&v["model"]["id"], &v["model"]["error"]),
+        (&json!("gen"), &json!(null))
+    );
+    quotes_fit(WRITE_TEXT, &v["findings"]);
+    let count = |v: &serde_json::Value, origin: &str| {
+        let f = v["findings"].as_array().unwrap();
+        f.iter().filter(|f| f["origin"] == origin).count()
+    };
+    assert!(count(&v, "rule") > 0 && count(&v, "model") > 0);
+    assert!(e.log_lines()[0].ends_with(" gen"));
+
+    let model = json!({"text": WRITE_TEXT, "parts": ["model"]});
+    let m = send(&router, post("/v1/write/check", &model)).await.json();
+    assert_eq!(
+        (count(&m, "rule"), count(&m, "model")),
+        (0, count(&v, "model"))
+    );
+    assert_eq!(m["summary"]["words"], v["summary"]["words"]);
+    assert_eq!(m["summary"]["by_category"].get("simpler_word"), None);
+}
+
+#[tokio::test]
+async fn a_failed_model_part_keeps_the_rule_findings() {
+    let e = Env::without_model(script());
+    let router = e.router();
+    let r = send(
+        &router,
+        post(
+            "/v1/write/check",
+            &json!({"text": WRITE_TEXT, "parts": ["rules", "model"]}),
+        ),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let v = r.json();
+    assert_eq!(v["model"]["error"]["code"], "model_needed");
+    assert!(!v["findings"].as_array().unwrap().is_empty());
+    let r = send(
+        &router,
+        post(
+            "/v1/write/check",
+            &json!({"text": WRITE_TEXT, "parts": ["model"]}),
+        ),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(r.code(), "model_needed");
+}
+
+#[tokio::test]
+async fn write_input_is_checked() {
+    let e = Env::new(write_script());
+    let router = e.router();
+    let long = "We left. ".repeat(1_200);
+    let check = "/v1/write/check";
+    let wordings = "/v1/write/wordings";
+    for (path, body) in [
+        (check, json!({"text": "  "})),
+        (check, json!({"text": "Я читаю книгу."})),
+        (check, json!({"text": "We left. ".repeat(12_000)})),
+        (check, json!({"text": long, "parts": ["model"]})),
+        (check, json!({"text": long, "parts": ["rules", "model"]})),
+        (check, json!({"text": "We left.", "parts": []})),
+        (check, json!({"text": "We left.", "parts": ["all"]})),
+        (check, json!({"text": "We left.", "intent": "memo"})),
+        (check, json!({})),
+        (wordings, json!({"text": "We left.", "start": 3, "end": 3})),
+        (wordings, json!({"text": "We left.", "start": 3, "end": 9})),
+        (wordings, json!({"text": "We left."})),
+        (wordings, json!({"text": long, "start": 0, "end": 2})),
+        (
+            wordings,
+            json!({"text": "We left.", "start": 0, "end": 2, "problem": "x".repeat(301)}),
+        ),
+        (
+            wordings,
+            json!({"text": "We left.\n\nThey came.", "start": 0, "end": 14}),
+        ),
+    ] {
+        let r = send(&router, post(path, &body)).await;
+        let what: String = body.to_string().chars().take(90).collect();
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{what}: {}", r.text());
+        assert_eq!(r.code(), "invalid_input", "{what}");
+    }
+    // The rules alone take a long text.
+    let r = send(&router, post(check, &json!({"text": long}))).await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert!(e.loader.loads().is_empty(), "no model for wrong input");
+}
+
+#[tokio::test]
+async fn write_wordings_shape() {
+    let e = Env::new(write_script());
+    let start = WRITE_TEXT.find("utilize").unwrap();
+    let mut body = json!({"text": WRITE_TEXT, "start": start, "end": start + 7});
+    let router = e.router();
+    let v = send(&router, post("/v1/write/wordings", &body))
+        .await
+        .json();
+    assert_eq!(v["suggestions"], json!(["We use the new contract."]));
+    let quote = "We utilize the new contract.";
+    let at = WRITE_TEXT.find(quote).unwrap();
+    assert_eq!(
+        v["place"],
+        json!({"start": at, "end": at + quote.len(), "quote": quote})
+    );
+    assert_eq!(
+        (&v["model"], &v["model_reason"]),
+        (&json!("gen"), &json!("active"))
+    );
+    body["needs_fact"] = true.into();
+    let v = send(&router, post("/v1/write/wordings", &body))
+        .await
+        .json();
+    assert_eq!(v["suggestions"], json!([]), "no placeholder, so no help");
 }

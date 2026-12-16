@@ -1,0 +1,26 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1/write/wordings",
+    "body": {
+      "text": "We utilize it.",
+      "start": 3,
+      "end": 10,
+      "problem": "A long word.",
+      "audience": "manager"
+    }
+  },
+  "status": 200,
+  "response": {
+    "place": {
+      "start": 0,
+      "end": 14,
+      "quote": "We utilize it."
+    },
+    "suggestions": [],
+    "model": "gen",
+    "model_reason": "active",
+    "notes": [],
+    "ms": 12
+  }
+}

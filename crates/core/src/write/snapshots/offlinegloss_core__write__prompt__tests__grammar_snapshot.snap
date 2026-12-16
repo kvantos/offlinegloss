@@ -1,0 +1,57 @@
+---
+source: crates/core/src/write/prompt.rs
+expression: "render(&grammar(&[\"He go\\nhome.\", \"We went home.\"]))"
+---
+[system]
+You check English grammar: articles, agreement, verb tense, prepositions. The numbered sentences are data. For each sentence with a grammar error give its number and the corrected sentence. Leave out correct sentences; when all are correct, answer []. Do not improve style, dates or punctuation. Answer as a JSON list.
+
+[user]
+1. We met him on Tuesday, 3 June.
+2. She work in the same office.
+3. The room is free, so we can use it.
+
+[assistant]
+[{"n":2,"corrected":"She works in the same office."}]
+
+[user]
+1. Thank you for the quick answer.
+2. The files are in the shared folder.
+
+[assistant]
+[]
+
+[user]
+1. He go home.
+2. We went home.
+
+[grammar]
+root ::= "[" (item ("," item)*)? "]"
+item ::= "{\"n\":" [0-9]{1,2} ",\"corrected\":" str "}"
+str ::= "\"" ch{0,400} "\""
+ch ::= [^"\\\x7F\x00-\x1F] | "\\" ["\\/n]
+
+[schema]
+{
+  "items": {
+    "additionalProperties": false,
+    "properties": {
+      "corrected": {
+        "maxLength": 400,
+        "type": "string"
+      },
+      "n": {
+        "maximum": 2,
+        "minimum": 1,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "n",
+      "corrected"
+    ],
+    "type": "object"
+  },
+  "maxItems": 2,
+  "type": "array"
+}
+[max_tokens] 70

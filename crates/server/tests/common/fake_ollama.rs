@@ -64,8 +64,8 @@ pub struct FakeOllama {
 }
 
 impl FakeOllama {
-    /// A fake that has `models`; a chat request whose last user message contains a rule's
-    /// text gets that rule's reply, any other the `fallback`.
+    /// A fake that has `models`; a chat request whose last user or system message contains
+    /// a rule's text gets that rule's reply, any other the `fallback`.
     pub fn start(models: &[&str], rules: Vec<(&str, Reply)>, fallback: Reply) -> Self {
         let state = Arc::new(State {
             models: models.iter().map(|m| (*m).to_owned()).collect(),
@@ -164,16 +164,19 @@ async fn chat(
         )
             .into_response();
     }
-    let last_user = body["messages"]
-        .as_array()
-        .and_then(|m| m.iter().rev().find(|m| m["role"] == "user"))
-        .and_then(|m| m["content"].as_str())
-        .unwrap_or_default()
-        .to_owned();
+    let last = |role: &str| {
+        body["messages"]
+            .as_array()
+            .and_then(|m| m.iter().rev().find(|m| m["role"] == role))
+            .and_then(|m| m["content"].as_str())
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let (last_user, system) = (last("user"), last("system"));
     let reply = s
         .rules
         .iter()
-        .find(|(k, _)| last_user.contains(k.as_str()))
+        .find(|(k, _)| last_user.contains(k.as_str()) || system.contains(k.as_str()))
         .map(|(_, r)| r.clone())
         .unwrap_or_else(|| s.fallback.clone());
     let (parts, delay_ms, end) = match reply {

@@ -38,7 +38,7 @@ fn health_and_info_examples() {
       ],
       "operations": ["lookup", "suggest", "translate", "explain"]
     }));
-    assert_eq!(info.backend.operations, Operation::ALL);
+    assert_eq!(info.backend.operations, Operation::ALL[..4]);
 
     let ollama: EngineInfo = round_trip(json!({"kind": "ollama", "url": "http://127.0.0.1:11434"}));
     assert_eq!(ollama.url.as_deref(), Some("http://127.0.0.1:11434"));
@@ -130,7 +130,7 @@ fn unknown_fields_codes_and_operations_are_read() {
     .unwrap();
     assert!(r.notes.is_empty());
     let ops: Vec<Operation> =
-        serde_json::from_value(json!(["lookup", "write_check", "explain"])).unwrap();
+        serde_json::from_value(json!(["lookup", "future_thing", "explain"])).unwrap();
     assert_eq!(
         ops,
         [Operation::Lookup, Operation::Other, Operation::Explain]
@@ -222,4 +222,38 @@ fn core_errors_map_to_stable_codes() {
         LlmError::EngineUnavailable("x".into()).code(),
         "engine_unavailable"
     );
+}
+
+/// 008: the `findings` event (specs/008-writing-assistant contracts/http-api.md).
+#[test]
+fn findings_event() {
+    let data = json!({"check": "parts", "findings": [
+        { "id": "m1", "category": "missing_part", "rule": "by_when", "origin": "model",
+          "priority": "high", "places": [], "reason": "No date.",
+          "suggestions": ["by [day, time, time zone]"] } ],
+      "main_message": { "quote": "Send it.", "start": 0, "end": 8, "early": true }});
+    let ev = StreamEvent::parse("findings", &data.to_string()).unwrap();
+    assert_eq!(ev.name(), "findings");
+    assert_eq!(serde_json::from_str::<Value>(&ev.data()).unwrap(), data);
+}
+
+/// 008: findings of a kind this version does not know do not make an answer unreadable.
+#[test]
+fn unknown_categories_of_a_newer_server_are_left_out() {
+    use offlinegloss_core::write::{Category, CheckRequest, CheckResult, Speller, check_rules};
+    let req = CheckRequest::new("We utilize it.");
+    let r = check_rules(&req, &Default::default(), &Speller::default()).unwrap();
+    let mut v = serde_json::to_value(&r).unwrap();
+    let mut new = v["findings"][0].clone();
+    new["category"] = "rhythm".into();
+    v["findings"].as_array_mut().unwrap().push(new);
+    v["summary"]["by_category"]["rhythm"] = 1.into();
+    let back: CheckResult = serde_json::from_value(v.clone()).unwrap();
+    assert_eq!(back, r);
+    assert_eq!(back.findings[0].category, Category::SimplerWord);
+    let event = serde_json::json!({"check": "rules", "findings": v["findings"]});
+    let Some(StreamEvent::Findings(f)) = StreamEvent::parse("findings", &event.to_string()) else {
+        panic!("not read");
+    };
+    assert_eq!(f.findings, r.findings);
 }

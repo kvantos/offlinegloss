@@ -1,0 +1,105 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1/write/check",
+    "body": {
+      "text": "We utilize it.",
+      "intent": "report",
+      "audience": "manager",
+      "profile": "document",
+      "indirect": false,
+      "parts": [
+        "rules",
+        "model"
+      ],
+      "model": "none-such",
+      "stream": true
+    }
+  },
+  "status": 200,
+  "events": [
+    [
+      "findings",
+      {
+        "check": "rules",
+        "findings": [
+          {
+            "id": "r1",
+            "category": "simpler_word",
+            "rule": "simpler_word",
+            "origin": "rule",
+            "priority": "normal",
+            "places": [
+              {
+                "start": 3,
+                "end": 10,
+                "quote": "utilize"
+              }
+            ],
+            "reason": "A simpler word does the same work.",
+            "suggestions": [
+              "use"
+            ]
+          }
+        ],
+        "summary": {
+          "sentences": 1,
+          "words": 3,
+          "grade": 5.2,
+          "reading_secs": 1,
+          "by_category": {
+            "simpler_word": 1
+          },
+          "off": [],
+          "skipped": []
+        }
+      }
+    ],
+    [
+      "done",
+      {
+        "findings": [
+          {
+            "id": "r1",
+            "category": "simpler_word",
+            "rule": "simpler_word",
+            "origin": "rule",
+            "priority": "normal",
+            "places": [
+              {
+                "start": 3,
+                "end": 10,
+                "quote": "utilize"
+              }
+            ],
+            "reason": "A simpler word does the same work.",
+            "suggestions": [
+              "use"
+            ]
+          }
+        ],
+        "summary": {
+          "sentences": 1,
+          "words": 3,
+          "grade": 5.2,
+          "reading_secs": 1,
+          "by_category": {
+            "simpler_word": 1
+          },
+          "off": [],
+          "skipped": []
+        },
+        "model": {
+          "id": "none-such",
+          "reason": "",
+          "notes": [],
+          "ms": 0,
+          "error": {
+            "code": "not_found",
+            "message": "x"
+          }
+        }
+      }
+    ]
+  ]
+}

@@ -177,11 +177,21 @@ fn ctrl_c_while_waiting_for_input_exits_at_once() {
     write_stdin(&mut child, "Привет\n");
     read_until(&mut child, "Hi");
     // "Hi" is printed while the request is still running (a Ctrl-C then only cancels it);
-    // give the session a moment to go back to waiting for input.
-    std::thread::sleep(Duration::from_millis(200));
+    // the answer to `:unload` comes after it, from a session that waits for input again.
+    write_stdin(&mut child, ":unload\n");
+    let mut line = String::new();
+    let mut err = std::io::BufReader::new(child.stderr.as_mut().unwrap());
+    while !line.contains("Model unloaded.") {
+        line.clear();
+        let n = std::io::BufRead::read_line(&mut err, &mut line).unwrap();
+        assert!(n > 0, "the session ended");
+    }
+    // `wait` closes the input it finds, and the end of the input is a normal exit.
+    let input = child.stdin.take();
     let t = Instant::now();
     common::interrupt(&child);
     let status = child.wait().unwrap();
+    drop(input);
     assert!(t.elapsed() < Duration::from_secs(1));
     assert_eq!(status.code(), Some(130));
 }

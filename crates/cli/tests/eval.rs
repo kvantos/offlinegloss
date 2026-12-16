@@ -5,7 +5,7 @@ mod common;
 use std::time::Duration;
 
 use common::{Env, finish};
-use offlinegloss_core::test_util::llm::{Script, ScriptedTurn, eval_script};
+use offlinegloss_core::test_util::llm::{Script, ScriptedRule, ScriptedTurn, eval_script};
 
 fn env() -> Env {
     let e = Env::with_dicts();
@@ -249,4 +249,135 @@ mod compare_007 {
             "{err}"
         );
     }
+}
+
+// ------------------------------------------------------------------ 008: the writing set
+
+/// Parts the texts do not have are answered with "", the others with words that are there.
+fn writing_env() -> Env {
+    let e = Env::new();
+    e.model("tiny");
+    let rule = |contains: &str, answer: &str| ScriptedRule {
+        contains: contains.into(),
+        seq2seq: false,
+        turn: ScriptedTurn::text(&[answer]),
+    };
+    e.set_script(&Script {
+        rules: vec![
+            rule("What kind of text", "request"),
+            rule(
+                "- by_when:",
+                r#"{"what":"","who":"","by_when":"","thanks":"","main_message":""}"#,
+            ),
+            rule(
+                "You judge the tone",
+                r#"{"words":"","tone":"fits","reason":"Fine."}"#,
+            ),
+            rule(
+                "Moving in September costs 11,500 euros because",
+                r#"{"first":"Moving in June costs 14,000 euros.","second":"The move in June needs 14,000 euros from the budget.","same":"yes"}"#,
+            ),
+            rule(
+                "You check a report",
+                r#"{"first":"","second":"","same":"no"}"#,
+            ),
+            rule("You check English grammar", "[]"),
+            rule("Problem:", r#"{"wordings":["It is better now."]}"#),
+        ],
+        fallback: Some(ScriptedTurn::text(&["not readable"])),
+        ..Script::default()
+    });
+    e
+}
+
+#[test]
+fn writing_set_has_its_own_report() {
+    let e = writing_env();
+    let dir = e.t.dir.path().join("w");
+    let out = dir.to_str().unwrap();
+    let (code, stdout, err) = e.run(&["eval", "--only", "write", "--limit", "2", "--out", out]);
+    assert_eq!(code, 0, "{err}");
+    assert!(err.contains("writing set v1"), "{err}");
+    assert!(err.contains("[1/12] r1 (request)"), "{err}");
+    assert!(stdout.starts_with("| Writing check |"), "{stdout}");
+    // r1 misses `by_when`; r2 and the others are complete or are not.
+    assert!(
+        stdout.contains("| Missing parts found, dev | 1/1 (100%) |"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("| Complete texts with a false part, dev | 1/1 (100%) |"));
+    assert!(stdout.contains("| Missing parts found, held out |"));
+    assert!(stdout.contains("| Grammar mistakes found | 0/"));
+    let (md, jsonl) = reports(&dir);
+    assert!(
+        md.contains("# OfflineGloss writing evaluation report"),
+        "{md}"
+    );
+    assert!(md.contains("partial: first 2 texts"));
+    assert!(stdout.contains("| Places with a wording | 2/2 (100%) |"));
+    assert!(md.contains("| It is better now. | |"), "{md}");
+    assert_eq!(jsonl.lines().count(), 12);
+    // The scripted model names the sections of o1, and says "no" to the others.
+    assert!(
+        stdout.contains("| Repeated sections found | 1/4 (25%) |"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("| Reports with a false repetition | – |"),
+        "{stdout}"
+    );
+    assert!(
+        md.contains("| o1 | dev | Costs / Budget | Costs / Budget |"),
+        "{md}"
+    );
+    assert!(
+        md.contains("| o2 | dev | Problems / Risks | **–** |"),
+        "{md}"
+    );
+    let v: serde_json::Value = serde_json::from_str(jsonl.lines().next().unwrap()).unwrap();
+    assert_eq!((&v["kind"], &v["id"]), (&"text".into(), &"r1".into()));
+    assert_eq!(v["answers"][0]["raw"], "request");
+
+    let (code, v) = e.json(&["eval", "--only", "write", "--limit", "1", "--out", out]);
+    assert_eq!(code, 0);
+    assert_eq!((&v["kind"], &v["done"]), (&"write".into(), &6.into()));
+}
+
+#[test]
+fn writing_runs_compare_only_with_writing_runs() {
+    let e = writing_env();
+    let summary = |only: &str, dir: &str| {
+        let out = e.t.dir.path().join(dir);
+        let o = out.to_str().unwrap();
+        let (code, v) = e.json(&["eval", "--only", only, "--limit", "1", "--out", o]);
+        assert_eq!(code, 0, "{v}");
+        v["summary"].as_str().unwrap().to_owned()
+    };
+    let (a, b) = (summary("write", "a"), summary("write", "b"));
+    let t = summary("translate", "t");
+    let out = e.t.dir.path().join("c");
+    let out = out.to_str().unwrap();
+    let (code, stdout, err) = e.run(&["eval", "compare", &a, &b, "--out", out]);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        stdout.starts_with("| Writing check | tiny | tiny |"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("| Prompt version |"));
+    let (code, v) = e.json(&["eval", "compare", &a, &b, "--out", out]);
+    assert_eq!(code, 0);
+    assert_eq!(v["models"].as_array().unwrap().len(), 2);
+
+    let (code, _, err) = e.run(&["eval", "compare", &a, &t, "--out", out]);
+    assert_eq!(code, 2);
+    assert!(err.contains("different kinds"), "{err}");
+}
+
+#[test]
+fn a_translation_model_cannot_check_texts() {
+    let e = Env::new();
+    e.translation_model("mt");
+    let (code, _, err) = e.run(&["eval", "--only", "write", "--model", "mt"]);
+    assert_eq!(code, 2);
+    assert!(err.contains("cannot check texts"), "{err}");
 }

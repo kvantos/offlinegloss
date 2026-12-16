@@ -16,7 +16,8 @@ use offlinegloss_core::llm::catalog::ModelCatalog;
 use offlinegloss_core::settings::Settings;
 use offlinegloss_core::test_util::TestData;
 use offlinegloss_core::test_util::llm::{
-    Script, ScriptedLoader, ScriptedRule, ScriptedTurn, install_test_model, model_catalog_json,
+    Script, ScriptedLoader, ScriptedRule, ScriptedTurn, WRITE_ANSWERS, install_test_model,
+    model_catalog_json, write_rules,
 };
 pub mod fake_ollama;
 
@@ -40,6 +41,24 @@ pub fn script() -> Script {
         fallback: Some(ScriptedTurn::text(&["我在", "读书。"])),
         ..Script::default()
     }
+}
+
+/// [`script`] and the answers to the writing check of `WRITE_TEXT`.
+pub fn write_script() -> Script {
+    let mut s = script();
+    s.rules.extend(write_rules());
+    s
+}
+
+/// The last answer (grammar) takes 5 s.
+pub fn slow_write_script() -> Script {
+    let mut s = write_script();
+    for r in &mut s.rules {
+        if r.contains == WRITE_ANSWERS[3].0 {
+            r.turn = ScriptedTurn::slow(&[" "; 200], 25);
+        }
+    }
+    s
 }
 
 /// Like [`script`], but translations take `chunks × delay_ms`.
@@ -105,6 +124,7 @@ impl Env {
             paths: self.data.paths.clone(),
             auth,
             log: RequestLog::Capture(self.log.clone()),
+            write: self.settings().write,
         }
     }
 
@@ -125,6 +145,7 @@ impl Env {
                 auth: Auth::Token(TOKEN.into()),
                 worker,
                 log: RequestLog::Capture(self.log.clone()),
+                write: self.settings().write,
             },
             self.backend(),
             self.data.paths.clone(),
@@ -272,6 +293,22 @@ pub fn event_names(events: &[(String, serde_json::Value)]) -> Vec<String> {
     for (n, _) in events {
         if out.last() != Some(n) {
             out.push(n.clone());
+        }
+    }
+    out
+}
+
+/// Event names with the check of `findings` events, e.g. `findings:rules`; repeated `status`
+/// collapsed.
+pub fn check_events(events: &[(String, serde_json::Value)]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for (n, d) in events {
+        let name = match d["check"].as_str() {
+            Some(c) => format!("{n}:{c}"),
+            None => n.clone(),
+        };
+        if out.last() != Some(&name) {
+            out.push(name);
         }
     }
     out

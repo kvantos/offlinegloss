@@ -384,6 +384,7 @@ async fn the_api_reports_ollama() {
         paths: e.data.paths.clone(),
         auth: offlinegloss_server::Auth::Token(common::TOKEN.into()),
         log: offlinegloss_server::RequestLog::Capture(e.log.clone()),
+        write: Default::default(),
     };
     let router = offlinegloss_server::router(state);
     let info = common::send(&router, common::get("/v1/info")).await.json();
@@ -406,4 +407,62 @@ async fn the_api_reports_ollama() {
         "{log}"
     );
     assert!(!log.contains("книгу"), "{log}");
+}
+
+/// 008 T060: the writing check asks with a JSON schema and uses the explain model.
+#[test]
+fn writing_check_and_wordings() {
+    use offlinegloss_core::api::WordingsRequest;
+    use offlinegloss_core::test_util::llm::{WRITE_ANSWERS, WRITE_TEXT};
+    use offlinegloss_core::write::CheckRequest;
+    let o = FakeOllama::start(
+        &["gen", "mt"],
+        WRITE_ANSWERS
+            .iter()
+            .map(|(k, a)| (*k, Reply::text(&[a])))
+            .collect(),
+        Reply::text(&["?"]),
+    );
+    let e = env(&o.url, "gen", Some("mt"));
+    let b = backend(&e);
+    let mut events = Vec::new();
+    let (a, run) = b
+        .write_analyze(
+            &CheckRequest::new(WRITE_TEXT),
+            &CancelFlag::new(),
+            &mut |ev| events.push(ev.name()),
+        )
+        .unwrap();
+    assert_eq!(a.intent.as_str(), "request");
+    assert!(a.skipped.is_empty() && !a.findings.is_empty());
+    assert_eq!((run.id.as_str(), run.reason.as_str()), ("gen", "ollama"));
+    assert_eq!(
+        events,
+        ["meta", "findings", "findings", "findings", "findings"]
+    );
+
+    let start = WRITE_TEXT.find("utilize").unwrap();
+    let w = b
+        .write_wordings(
+            &WordingsRequest {
+                text: WRITE_TEXT.into(),
+                start,
+                end: start + 7,
+                problem: None,
+                needs_fact: false,
+                audience: None,
+                model: None,
+                stream: false,
+            },
+            &CancelFlag::new(),
+            &mut |_| {},
+        )
+        .unwrap();
+    assert_eq!(w.suggestions, ["We use the new contract."]);
+    let requests = o.requests();
+    assert_eq!(requests.len(), 5);
+    for r in requests {
+        assert_eq!(r["model"], "gen");
+        assert!(r["format"]["type"].is_string(), "{r}");
+    }
 }

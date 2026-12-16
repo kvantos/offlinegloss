@@ -178,6 +178,10 @@ culture"), readers' questions answered: what are they reading, why, what should 
 
 ## 6. Prompt design notes (for 008's research)
 
+Superseded where they differ by 008's [research](../specs/008-writing-assistant/research.md) (S1, R4):
+several small requests instead of one analysis prompt, and quotes per part instead of a list of
+missing parts.
+
 - One **analysis prompt** per intent and audience: input = text + the rule findings; output =
   JSON `{intent, missing_parts:[{part, reason}], tone:{fits, reason}, main_message, findings:
   [{span, category, reason, suggestions:[…]}]}`, constrained by a GBNF grammar as 002's

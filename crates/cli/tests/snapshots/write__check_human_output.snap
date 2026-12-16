@@ -1,0 +1,21 @@
+---
+source: crates/cli/tests/write.rs
+expression: out
+---
+Subject: Budget figures
+
+Hi Anna,
+
+We will [utilize¹] the new tool [in order to²] make reports. The instructions [weren't
+followed³].
+
+ #  CATEGORY      TEXT              WHY
+ 1  simpler word  utilize           A shorter word reads faster. → use
+ 2  simpler word  in order to       These words say more than they need to. → to
+ 3  passive       weren't followed  Passive: the reader cannot always see who acts. Fine when you
+                                    want to avoid blaming someone.
+ –  structure     (whole text)      The email ends without a closing. → Best regards, / Kind
+                                    regards,
+
+4 findings · 2 sentences · 15 words · grade 5 · reads in 5 s · profile email
+simpler word 2 · passive 1 · structure 1

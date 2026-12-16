@@ -14,6 +14,7 @@ use offlinegloss_core::CoreError;
 use offlinegloss_core::api::{
     BackendInfo, DeltaEvent, DictionaryEvent, EngineInfo, ExplainApiRequest, ExplainResult,
     MetaEvent, ModelRole, Operation, StreamEvent, TranslateApiRequest, TranslateResult,
+    WordingsRequest, WordingsResult,
 };
 use offlinegloss_core::backend::{self, Backend};
 use offlinegloss_core::cancel::CancelFlag;
@@ -26,7 +27,9 @@ use offlinegloss_core::llm::{
 use offlinegloss_core::paths::Paths;
 use offlinegloss_core::settings::Settings;
 use offlinegloss_core::sysmem::DeviceClass;
-use serde_json::{Value, json};
+use offlinegloss_core::write::{self, Analysis, CheckRequest, ModelRun, analyze, wording};
+use serde::ser::{Serialize, SerializeMap, Serializer};
+use serde_json::{Map, Value, json};
 
 /// `model_reason` of a request that did not name a model.
 pub const REASON: &str = "ollama";
@@ -34,6 +37,56 @@ pub const REASON: &str = "ollama";
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 /// How often a waiting request looks at its cancel flag.
 const CANCEL_POLL: Duration = Duration::from_millis(25);
+
+/// JSON with the `properties` of a schema in the order of its `required` list. Ollama makes
+/// the model fill the fields in the order they are sent, and [`Value`] sorts them by name:
+/// the model would then judge before it has copied the words it judges.
+struct InOrder<'a>(&'a Value);
+
+/// The fields of an object, `first` before the others.
+struct Fields<'a> {
+    map: &'a Map<String, Value>,
+    first: Vec<&'a str>,
+}
+
+impl std::fmt::Display for InOrder<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&serde_json::to_string(self).map_err(|_| std::fmt::Error)?)
+    }
+}
+
+impl Serialize for InOrder<'_> {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match self.0 {
+            Value::Object(map) => {
+                let mut out = s.serialize_map(Some(map.len()))?;
+                for (k, v) in map {
+                    match (k.as_str(), v, map.get("required")) {
+                        ("properties", Value::Object(fields), Some(Value::Array(names))) => {
+                            let first = names.iter().filter_map(Value::as_str).collect();
+                            out.serialize_entry(k, &Fields { map: fields, first })?;
+                        }
+                        _ => out.serialize_entry(k, &InOrder(v))?,
+                    }
+                }
+                out.end()
+            }
+            Value::Array(items) => s.collect_seq(items.iter().map(InOrder)),
+            v => v.serialize(s),
+        }
+    }
+}
+
+impl Serialize for Fields<'_> {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let first = self.first.iter().filter_map(|k| self.map.get_key_value(*k));
+        let others = self
+            .map
+            .iter()
+            .filter(|(k, _)| !self.first.contains(&k.as_str()));
+        s.collect_map(first.chain(others).map(|(k, v)| (k, InOrder(v))))
+    }
+}
 
 /// The HTTP side shared by the engines of one backend: Ollama's URL, a client and the
 /// runtime it runs on (the generation thread blocks on it).
@@ -232,7 +285,7 @@ impl OllamaEngine {
             .http
             .post(format!("{}/api/chat", c.url))
             .header(reqwest::header::CONTENT_TYPE, "application/json")
-            .body(body.to_string())
+            .body(InOrder(&body).to_string())
             .send();
         let Some(res) = or_cancel(send, cancel).await else {
             return Ok(out);
@@ -504,11 +557,93 @@ impl Backend for OllamaBackend {
             notes: Vec::new(),
         })
     }
+
+    /// Uses the model for explanations, like the local engine.
+    fn write_analyze(
+        &self,
+        req: &CheckRequest,
+        cancel: &CancelFlag,
+        on_event: &mut dyn FnMut(StreamEvent),
+    ) -> Result<(Analysis, ModelRun), LlmError> {
+        write::validate_text(&req.text)?;
+        analyze::validate_length(&req.text)?;
+        let (model, reason) = self.choose(req.model.as_deref(), &self.model)?;
+        on_event(Self::meta(model, reason, None));
+        let engine = OllamaEngine::new(self.client.clone(), model);
+        let started = Instant::now();
+        let analysis = analyze::analyze(&engine, req, &self.settings.write, cancel, &mut |step| {
+            on_event(backend::findings_event(step))
+        })?;
+        let run = ModelRun {
+            id: model.to_owned(),
+            reason: reason.to_owned(),
+            notes: Vec::new(),
+            ms: started.elapsed().as_millis() as u64,
+            error: None,
+        };
+        Ok((analysis, run))
+    }
+
+    fn write_wordings(
+        &self,
+        req: &WordingsRequest,
+        cancel: &CancelFlag,
+        on_event: &mut dyn FnMut(StreamEvent),
+    ) -> Result<WordingsResult, LlmError> {
+        let place = wording::place(&req.text, req.start, req.end)?;
+        if let Some(p) = &req.problem {
+            wording::validate_problem(p)?;
+        }
+        let (model, reason) = self.choose(req.model.as_deref(), &self.model)?;
+        on_event(Self::meta(model, reason, None));
+        let engine = OllamaEngine::new(self.client.clone(), model);
+        let started = Instant::now();
+        let found = wording::wordings(
+            &engine,
+            &req.text,
+            &place,
+            req.problem.as_deref(),
+            req.needs_fact,
+            req.audience.unwrap_or(self.settings.write.audience),
+            cancel,
+        )?;
+        Ok(WordingsResult {
+            place,
+            suggestions: found.suggestions,
+            model: model.to_owned(),
+            model_reason: reason.to_owned(),
+            notes: Vec::new(),
+            ms: started.elapsed().as_millis() as u64,
+        })
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn schema_fields_keep_the_order_of_the_prompt() {
+        let body = json!({"format": {
+            "required": ["words", "tone"],
+            "properties": {
+                "extra": {"type": "string"},
+                "tone": {"enum": ["b", "a"]},
+                "words": {"items": {
+                    "required": ["n", "corrected"],
+                    "properties": {"corrected": {}, "n": {}},
+                }},
+            },
+        }});
+        let sent = InOrder(&body).to_string();
+        let at = |name: &str| sent.find(&format!("\"{name}\":")).unwrap();
+        assert!(
+            at("words") < at("tone") && at("tone") < at("extra"),
+            "{sent}"
+        );
+        assert!(at("n") < at("corrected"), "{sent}");
+        assert_eq!(serde_json::from_str::<Value>(&sent).unwrap(), body);
+    }
 
     #[test]
     fn errors_are_sorted_by_what_the_user_can_do() {

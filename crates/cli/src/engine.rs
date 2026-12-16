@@ -357,6 +357,30 @@ impl LoadProgress {
     }
 }
 
+/// Spinner on stderr while a model works (terminals only).
+pub struct Spinner(Option<ProgressBar>);
+
+impl Spinner {
+    pub fn start(ctx: &Ctx, message: &'static str) -> Self {
+        if ctx.out.json || !std::io::stderr().is_terminal() {
+            return Self(None);
+        }
+        let b = ProgressBar::new_spinner();
+        b.set_style(
+            ProgressStyle::with_template("{spinner} {msg} {elapsed}").expect("valid template"),
+        );
+        b.set_message(message);
+        b.enable_steady_tick(std::time::Duration::from_millis(120));
+        Self(Some(b))
+    }
+
+    pub fn stop(&self) {
+        if let Some(b) = &self.0 {
+            b.finish_and_clear();
+        }
+    }
+}
+
 /// Ctrl-C handling (research R10): while `busy`, the first Ctrl-C sets the cancel flag and
 /// a second one exits at once with 130; when idle (waiting for input in an interactive
 /// session) Ctrl-C exits.

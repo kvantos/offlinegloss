@@ -85,6 +85,9 @@ impl EvalSet {
     pub fn items(&self, only: Option<EvalKind>, limit: Option<usize>) -> Vec<EvalItem> {
         let cap = limit.unwrap_or(usize::MAX);
         let mut items = Vec::new();
+        if only == Some(EvalKind::Write) {
+            return items;
+        }
         if only != Some(EvalKind::Explain) {
             for (from, to) in DIRECTIONS {
                 items.extend(
@@ -127,6 +130,8 @@ impl EvalSet {
 pub enum EvalKind {
     Translate,
     Explain,
+    /// The writing set (`crate::write::eval`); it has its own items and report.
+    Write,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -446,7 +451,7 @@ fn matches_gloss(gloss: &str, body: &ExplanationBody) -> bool {
         .any(|p| senses.iter().any(|x| x.contains(&p)))
 }
 
-fn median(mut v: Vec<f64>) -> Option<f64> {
+pub(crate) fn median(mut v: Vec<f64>) -> Option<f64> {
     if v.is_empty() {
         return None;
     }
@@ -459,14 +464,14 @@ fn median(mut v: Vec<f64>) -> Option<f64> {
     })
 }
 
-fn rate(yes: usize, of: usize) -> String {
+pub(crate) fn rate(yes: usize, of: usize) -> String {
     match (yes * 100 + of / 2).checked_div(of) {
         Some(pct) => format!("{yes}/{of} ({pct}%)"),
         None => "–".into(),
     }
 }
 
-fn opt(v: Option<f64>, digits: usize) -> String {
+pub(crate) fn opt(v: Option<f64>, digits: usize) -> String {
     v.map_or_else(|| "–".into(), |x| format!("{x:.digits$}"))
 }
 
@@ -479,7 +484,7 @@ fn flag(v: Option<bool>) -> &'static str {
 }
 
 /// Markdown table cell: pipes escaped, line breaks as `<br>`.
-fn cell(s: &str) -> String {
+pub(crate) fn cell(s: &str) -> String {
     s.replace('|', "\\|")
         .replace("\r\n", "\n")
         .replace('\n', "<br>")
@@ -819,6 +824,7 @@ pub fn render_markdown(r: &EvalReport) -> String {
             match k {
                 EvalKind::Translate => "translations",
                 EvalKind::Explain => "words",
+                EvalKind::Write => "writing",
             }
         ));
     }

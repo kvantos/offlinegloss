@@ -17,7 +17,8 @@ Decisions from Q&A:
   also analyzes and improves the user's own English writing (readability highlights, intent
   templates, tone, missing parts) and finds other ways to say things (synonyms, idioms, phrasal
   verbs). Suggestions with reasons only, never a silent full rewrite. Core + CLI first, GUI tabs
-  in 004.
+  in 004. Built in 008: fixed rules in `core::write` (no model, no network) and a model part of several
+  small requests that only copy words of the text, which core then checks; also in the API and MCP.
 
 ---
 
@@ -146,6 +147,7 @@ Base path `/v1`, JSON, `Authorization: Bearer <token>` on everything except `/v1
 | GET | `/v1/dict/suggest` | `q, lang, limit?` | `{suggestions:[string]}` |
 | POST | `/v1/translate` | `{text, from:"auto"\|lang, to, stream?:bool}` | `{translation, detected_from}` or SSE |
 | POST | `/v1/explain` | `{word, from, to, context?, stream?:bool}` | `{dictionary:[DictEntry], explanation}` or SSE |
+| POST | `/v1/write/check`, `/v1/write/wordings` | added in 008, see [api.md](api.md) | findings with reasons, or SSE; other wordings |
 
 - **Streaming**: SSE when `stream:true` (or `Accept: text/event-stream`): events `dictionary`, `delta {text}`, `done {…full result…}`, `error {code,message}`. Non-streaming mode stays first-class so simple clients (KOReader Lua, old Android) need no SSE. Cancel = close connection.
 - **Errors**: HTTP status + `{error:{code:"model_unavailable"|"unauthorized"|"busy"|…, message}}`; stable codes.

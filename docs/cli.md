@@ -200,7 +200,7 @@ installed, the dictionary entries are printed and the command exits 6.
 ### Evaluate a model
 
 ```sh
-offlinegloss eval [--model <ID>] [--only translate|explain] [--limit N] [--out <DIR>]
+offlinegloss eval [--model <ID>] [--only translate|explain|write] [--limit N] [--out <DIR>]
 offlinegloss eval compare <REPORT> <REPORT>... [--out <DIR>]
 ```
 
@@ -212,6 +212,12 @@ language how often the explanation was structured. The report has an empty `rati
 for a bilingual reviewer. `--limit N` is a quick check with N items per direction. Ctrl-C
 stops after the current item and writes a report marked incomplete (exit 130). A
 translation-only model runs the translations only; its summary says words are not supported.
+
+`--only write` runs another set, for the writing check: 42 short texts with known problems, 18
+reports with and without repeated sections, 20 sentences with and without grammar mistakes, and 30
+sentences that need another wording. The summary shows the missing parts found, false ones, tone,
+intent, grammar and time, separately for the texts the prompts were tuned on (`dev`) and the others
+(`held out`). The report has an empty `Rating` column for the wordings. Writing runs can only be compared with writing runs.
 
 `eval compare` puts two or more runs side by side, one column per model, and writes
 `<time>-compare.md`. A REPORT is a `.summary.json` file or a report (`.md`, `.jsonl` or the
@@ -226,6 +232,116 @@ name without extension) next to one. Runs of different eval set versions cannot 
 ```
 
 `translate`, `explain` and `eval` share `--model <ID>`, `--force-load` and `--threads <N>`.
+
+## Checking your own English text
+
+```sh
+offlinegloss write check --file mail.txt
+offlinegloss write check "We will utilize the new tool in order to make reports."
+some-program | offlinegloss write check [--profile email|document]
+```
+
+Shows the text with numbered highlights, the reason for each finding and a simpler word where
+there is one. It needs no model and no network, and it never changes or stores the text. Findings
+are advice: the exit code is 0 with or without them.
+
+It looks for long and hard sentences, simpler words, filler words and adverbs, passive voice, vague
+words, spelling, mixed dates, numbers and spellings, unexplained abbreviations, and list items of
+different forms. For emails it also checks the subject line, greeting, closing, length, `!` and
+words that sound like an order.
+
+- **Profile**: a text that starts with `Subject: …` is checked as an email, every other text as a
+  document with longer limits. `--profile` chooses one.
+- **Spelling** needs the English–English dictionary: `offlinegloss dict install wikt-en-en`.
+- Text or Markdown, in English, up to 100,000 characters. Code, quoted lines (`>`), links, addresses
+  and paths are skipped.
+- `--json` prints every finding with its category, reason, suggestions and position in characters.
+
+### With the language model: `--ai`
+
+```sh
+offlinegloss write check --file mail.txt --ai
+offlinegloss write check --file mail.txt --ai --intent request --audience manager
+```
+
+The instant findings come first. Then the model you use for explanations reads the text, and its
+results appear one after another:
+
+- **Missing parts**: what this kind of text needs but does not have, such as the date in a request
+  or the contact in an announcement, with phrases to use.
+- **Main message**: which sentence it is, and whether it comes too late. Use `--indirect` when you
+  put it late on purpose.
+- **Tone**: words that sound wrong for this reader.
+- **Repeated sections**: in a report with several headings, two sections that say the same. A
+  summary or conclusion may repeat the others.
+- **Grammar**: articles, agreement, tenses and prepositions, with the corrected sentence.
+
+| Option | Meaning |
+|---|---|
+| `--intent` | `email`, `request`, `introduction`, `announcement`, `apology`, `reply`, `out-of-office` or `report`. Without it, the model proposes one, which takes a few seconds longer and can be wrong |
+| `--audience` | `co-worker`, `manager`, `external` or `general` (default) |
+| `--model`, `--threads`, `--force-load`, `--local` | as for `explain` |
+
+A 200-word email takes about a minute on a laptop without a graphics card. Ctrl-C stops the model;
+the findings already shown stay. At most 10,000 characters.
+
+What to expect from the model:
+
+- It only points at words that are in your text; anything else it says is dropped. It does not
+  rewrite the text.
+- It can still be wrong or miss something, so read its findings as questions, not as corrections.
+  On our 42 short test texts, Gemma 4 E2B found 30 of 32 missing parts and reported a false one in 2
+  of 16 complete texts. Real texts are longer and less tidy, so expect worse. Qwen3.5 4B is about as
+  good, better at tone, and takes about 60 % longer.
+- It does not know the facts. It cannot tell whether a figure, a name or a date is right, and it does
+  not judge the order of your arguments or whether a paragraph convinces.
+
+### Other wordings for one place
+
+```sh
+offlinegloss write wordings --file mail.txt --finding 3
+offlinegloss write wordings --file mail.txt --quote "in order to" --problem "too long"
+```
+
+Prints up to three other wordings for the sentence around that place, one per line. `--finding` is
+the number that `write check` shows without `--ai`; `--quote` names any words of the text. Missing
+facts appear as `[day, time]`, if `--problem` says what is missing in a full sentence ("The text does
+not say by when you need it."); wordings with a new date, figure or name are left out. For a vague
+word such as "soon", only wordings with such a gap are shown. The model can
+still change the meaning, so read them before you use one. The file is not changed.
+
+### Going through the findings
+
+```sh
+offlinegloss write review --file mail.txt
+offlinegloss write review --file mail.txt --out mail-new.txt --ai
+```
+
+Shows one finding after another and asks what to do:
+
+| Key | What it does |
+|---|---|
+| `1`, `2`, … | use this suggestion |
+| `e` | type your own text for the marked words; `-` removes them |
+| `w` | ask the language model for other wordings of the sentence, which get numbers too |
+| `d` | dismiss: later checks hide this finding until you change its sentence. For an unknown word you can choose "all texts", which adds it to your own words |
+| `s` or Enter | skip |
+| `q` or Ctrl-C | stop here |
+
+At the end it lists the changes and asks whether to save. Without a `y`, the file stays as it was. If
+another program changed the file meanwhile, it is not overwritten, and you can save to another file.
+
+`write check` says how many findings are hidden; `--show-hidden` shows them, and in a review `r`
+restores one.
+
+```sh
+offlinegloss write words list | add <WORD>... | remove <WORD>...
+offlinegloss write dismissed count | clear [--yes]
+```
+
+Your own words are stored as a plain list. Dismissed findings are stored only as keyed hashes: no text
+can be read from them. Someone with your data folder could still test whether a sentence they already
+know was dismissed.
 
 ## Home server
 
@@ -267,6 +383,9 @@ offlinegloss translate "Я читаю книгу." --to zh          # runs on th
 offlinegloss translate --local "Я читаю книгу." --to zh  # this machine's model
 ```
 
+- `write check` and `write review` always check the rules on this machine; only with `--ai`, and
+  for `write wordings`, is the text sent to the server. This machine's `write.*` settings count.
+  Server unreachable or too old: the rule findings stay, a message says what is missing (exit 6).
 - With `remote.url` set, `translate` and `explain` run on the server; the header shows it
   (`ru → zh · gemma-4-e2b-q4km @ 192.168.1.20:7737`) and `--json` output has `"server"`.
   `--server <URL>` and `--token <T>` use another server for one command, `--local` this
@@ -292,8 +411,9 @@ offlinegloss mcp [--server <URL>] [--token <T>] [--local]
 ```
 
 Runs an MCP server over stdin/stdout for an AI assistant (Claude Code, GitHub Copilot, …) to
-start: tools `lookup`, `suggest`, `translate`, `explain` and `info`. It uses this machine's
-dictionaries, and translates and explains like `translate` does (on `remote.url` when set).
+start: tools `lookup`, `suggest`, `translate`, `explain`, `check_text`, `suggest_wordings` and
+`info`. It uses this machine's dictionaries and writing rules, and a model like `translate` does
+(on `remote.url` when set).
 stdout carries only the protocol; messages go to stderr. A running `serve` offers the same
 tools at `http://<server>:7737/mcp`, behind the token. Setup for each assistant:
 [server.md](server.md#ai-assistants-mcp).
@@ -322,7 +442,7 @@ favorite stays and is marked "dictionary not installed".
 
 ```sh
 offlinegloss config get <KEY>
-offlinegloss config set <KEY> <VALUE>      # empty value resets catalog_url / data_dir / model.* / server.* / remote.*
+offlinegloss config set <KEY> <VALUE>      # empty value resets catalog_url / data_dir / model.* / server.* / remote.* / write.*
 ```
 
 | Key | Values | Default |
@@ -346,8 +466,23 @@ offlinegloss config set <KEY> <VALUE>      # empty value resets catalog_url / da
 | `server.ollama_url` | Ollama's address | `http://127.0.0.1:11434` |
 | `server.ollama_model` | Ollama model (needed with `ollama`) | none |
 | `server.ollama_translate_model` | Ollama model for translations | `server.ollama_model` |
-| `remote.url` | server for `translate`, `explain` and `mcp` (`http(s)://host:port`) | none |
+| `remote.url` | server for `translate`, `explain`, `write … --ai`, `write wordings` and `mcp` (`http(s)://host:port`) | none |
 | `remote.token` | that server's token; `config get` shows `(set)`, `--reveal` the token | none |
+| `write.profile` | usual kind of text: `auto`, `email` or `document` | `auto` |
+| `write.audience` | usual reader: `co-worker`, `manager`, `external` or `general` | `general` |
+| `write.off` | checks that are switched off, comma-separated (see below) | none |
+| `write.email.sentence_words`, `write.document.sentence_words` | words in a sentence before it is long (5–100) | `20`, `25` |
+| `write.email.hard_words`, `write.document.hard_words` | words in a sentence before it is hard to read (5–200) | `30`, `35` |
+| `write.email.paragraph_sentences`, `write.document.paragraph_sentences` | sentences in a paragraph (1–50) | `5`, `5` |
+| `write.email.body_sentences`, `write.document.body_sentences` | sentences in the whole text, 0 = no limit (0–200) | `5`, `0` |
+| `write.email.grade`, `write.document.grade` | school grade a long sentence may need (1–20) | `8`, `10` |
+
+Names for `write.off`: `long_sentence`, `hard_to_read`, `simpler_word`, `filler`, `passive`, `harsh`, `vague`, `spelling`, `mechanics`, `consistency`, `parallelism`, `redundant`, `structure`, `missing_part`, `main_message`, `tone`, `grammar`, `report` (repeated sections). `filler` includes adverbs. The summary of `write check` names what is off.
+
+```sh
+offlinegloss config set write.off passive,filler
+offlinegloss config set write.email.sentence_words 25
+```
 
 ## Scripting examples
 

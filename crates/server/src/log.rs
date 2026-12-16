@@ -59,6 +59,8 @@ pub fn operation(path: &str) -> &'static str {
         "/v1/dict/suggest" => "suggest",
         "/v1/translate" => "translate",
         "/v1/explain" => "explain",
+        "/v1/write/check" => "write_check",
+        "/v1/write/wordings" => "write_wordings",
         p if p == "/mcp" || p.starts_with("/mcp/") => "mcp",
         _ => "unknown",
     }

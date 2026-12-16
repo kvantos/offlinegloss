@@ -14,6 +14,7 @@ pub mod paths;
 pub mod settings;
 pub mod sysmem;
 pub mod userdata;
+pub mod write;
 
 #[cfg(feature = "test-util")]
 pub mod test_util;
