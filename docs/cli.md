@@ -227,6 +227,30 @@ name without extension) next to one. Runs of different eval set versions cannot 
 
 `translate`, `explain` and `eval` share `--model <ID>`, `--force-load` and `--threads <N>`.
 
+## Checking your own English text
+
+```sh
+offlinegloss write check --file mail.txt
+offlinegloss write check "We will utilize the new tool in order to make reports."
+some-program | offlinegloss write check [--profile email|document]
+```
+
+Shows the text with numbered highlights, the reason for each finding and a simpler word where
+there is one. It needs no model and no network, and it never changes or stores the text. Findings
+are advice: the exit code is 0 with or without them.
+
+It looks for long and hard sentences, simpler words, filler words and adverbs, passive voice, vague
+words, spelling, mixed dates, numbers and spellings, unexplained abbreviations, and list items of
+different forms. For emails it also checks the subject line, greeting, closing, length, `!` and
+words that sound like an order.
+
+- **Profile**: a text that starts with `Subject: …` is checked as an email, every other text as a
+  document with longer limits. `--profile` chooses one.
+- **Spelling** needs the English–English dictionary: `offlinegloss dict install wikt-en-en`.
+- Text or Markdown, in English, up to 100,000 characters. Code, quoted lines (`>`), links, addresses
+  and paths are skipped.
+- `--json` prints every finding with its category, reason, suggestions and position in characters.
+
 ## Home server
 
 One machine runs `offlinegloss serve`; other devices use its model for `translate` and

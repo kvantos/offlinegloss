@@ -35,8 +35,8 @@ requests. `R1`–`R10` and `S1` are sections of research.md. "Design inputs" is
 
 ## Phase 1: Setup
 
-- [ ] T001 Create the module skeleton `crates/core/src/write/` (`mod.rs`, `text.rs`, `rules/mod.rs`, `profile.rs`, `intent.rs`, `en/mod.rs`) and export it from `crates/core/src/lib.rs`; no new dependency in any `Cargo.toml` (R1)
-- [ ] T002 [P] Copy the recorded answers to `crates/core/tests/fixtures/write/` as test fixtures, one JSONL per model, from `specs/008-writing-assistant/spike/answers-*.jsonl` (constitution V)
+- [X] T001 Create the module skeleton `crates/core/src/write/` (`mod.rs`, `text.rs`, `rules/mod.rs`, `profile.rs`, `intent.rs`, `en/mod.rs`) and export it from `crates/core/src/lib.rs`; no new dependency in any `Cargo.toml` (R1)
+- [X] T002 [P] Copy the recorded answers to `crates/core/tests/fixtures/write/` as test fixtures, one JSONL per model, from `specs/008-writing-assistant/spike/answers-*.jsonl` (constitution V)
 
 ---
 
@@ -44,17 +44,17 @@ requests. `R1`–`R10` and `S1` are sections of research.md. "Design inputs" is
 
 ### Tests (write first)
 
-- [ ] T003 [P] Text model tests in `crates/core/src/write/text.rs`: every block kind of data-model.md §1 Document; abbreviations, decimals, initials and URLs do not end a sentence; headings, list items and lines without a period are not joined; quoted replies, code, links, addresses and paths are opaque or skipped and not counted; CRLF, emoji and typographic quotes keep `text[start..end] == quote`; byte to character conversion (R2; spec Edge Cases)
-- [ ] T004 [P] Settings tests in `crates/core/src/settings.rs`: default, range and reset of every `write.*` key; an unknown category in `write.off` is a configuration error (contracts/cli.md Settings; data-model.md §4 Profile.sentence_words, §4 Profile.hard_words, §4 Profile.paragraph_sentences, §4 Profile.body_sentences, §4 Profile.grade)
-- [ ] T005 [P] Migration test in `crates/core/tests/userdata.rs`: a database at version 3 migrates to 4 and keeps its rows; the three new tables exist with their constraints (data-model.md §5 write_words.word, §5 write_dismissed.mark, §5 write_key.id)
+- [X] T003 [P] Text model tests in `crates/core/src/write/text.rs`: every block kind of data-model.md §1 Document; abbreviations, decimals, initials and URLs do not end a sentence; headings, list items and lines without a period are not joined; quoted replies, code, links, addresses and paths are opaque or skipped and not counted; CRLF, emoji and typographic quotes keep `text[start..end] == quote`; byte to character conversion (R2; spec Edge Cases)
+- [X] T004 [P] Settings tests in `crates/core/src/settings.rs`: default, range and reset of every `write.*` key; an unknown category in `write.off` is a configuration error (contracts/cli.md Settings; data-model.md §4 Profile.sentence_words, §4 Profile.hard_words, §4 Profile.paragraph_sentences, §4 Profile.body_sentences, §4 Profile.grade)
+- [X] T005 [P] Migration test in `crates/core/tests/userdata.rs`: a database at version 3 migrates to 4 and keeps its rows; the three new tables exist with their constraints (data-model.md §5 write_words.word, §5 write_dismissed.mark, §5 write_key.id)
 
 ### Implementation
 
-- [ ] T006 Result types in `crates/core/src/write/mod.rs`, with serde names equal to the wire shapes: `CheckRequest`, `CheckResult`, `Finding`, `Place`, `Category`, `Origin`, `Priority`, `Summary` (data-model.md §1 CheckRequest.text, §1 CheckRequest.parts, §2 Finding.id, §2 Finding.category, §2 Finding.rule, §2 Finding.origin, §2 Finding.priority, §2 Finding.places, §2 Finding.reason, §2 Finding.suggestions, §2 Finding.hidden; contracts/http-api.md)
-- [ ] T007 Text model in `crates/core/src/write/text.rs`: blocks, sentences, words, spans, syllables and Flesch–Kincaid grade (R2)
-- [ ] T008 [P] Intents and audiences in `crates/core/src/write/intent.rs`: names, the parts of each intent and the profile each selects, for every row of data-model.md §3
-- [ ] T009 [P] Profiles in `crates/core/src/write/profile.rs` and the `write.*` keys in `crates/core/src/settings.rs`, with the profile selection order of contracts/cli.md `--profile` (data-model.md §4 Profile.sentence_words, §4 Profile.hard_words, §4 Profile.paragraph_sentences, §4 Profile.body_sentences, §4 Profile.grade)
-- [ ] T010 [P] Migration 4 in `crates/core/src/userdata/db.rs` (data-model.md §5 write_words.word, §5 write_words.added_at, §5 write_dismissed.mark, §5 write_key.id, §5 write_key.key)
+- [X] T006 Result types in `crates/core/src/write/mod.rs`, with serde names equal to the wire shapes: `CheckRequest`, `CheckResult`, `Finding`, `Place`, `Category`, `Origin`, `Priority`, `Summary` (data-model.md §1 CheckRequest.text, §1 CheckRequest.parts, §2 Finding.id, §2 Finding.category, §2 Finding.rule, §2 Finding.origin, §2 Finding.priority, §2 Finding.places, §2 Finding.reason, §2 Finding.suggestions, §2 Finding.hidden; contracts/http-api.md)
+- [X] T007 Text model in `crates/core/src/write/text.rs`: blocks, sentences, words, spans, syllables and Flesch–Kincaid grade (R2)
+- [X] T008 [P] Intents and audiences in `crates/core/src/write/intent.rs`: names, the parts of each intent and the profile each selects, for every row of data-model.md §3
+- [X] T009 [P] Profiles in `crates/core/src/write/profile.rs` and the `write.*` keys in `crates/core/src/settings.rs`, with the profile selection order of contracts/cli.md `--profile` (data-model.md §4 Profile.sentence_words, §4 Profile.hard_words, §4 Profile.paragraph_sentences, §4 Profile.body_sentences, §4 Profile.grade)
+- [X] T010 [P] Migration 4 in `crates/core/src/userdata/db.rs` (data-model.md §5 write_words.word, §5 write_words.added_at, §5 write_dismissed.mark, §5 write_key.id, §5 write_key.key)
 
 **Checkpoint**: full CI green; nothing visible to the user has changed.
 
@@ -68,25 +68,25 @@ requests. `R1`–`R10` and `S1` are sections of research.md. "Design inputs" is
 
 ### Tests (write first)
 
-- [ ] T011 [P] [US1] Rule fixtures in `crates/core/tests/write_rules.rs`: for every `rule`-origin category of data-model.md §2 at least two texts that match and two that only look like a match ("family", "is interested", "must" in a document); limits differ between profiles; overlaps and grouped places per FR-012; a text above 100,000 characters and a non-English text are declined (FR-006 to FR-010, FR-012)
-- [ ] T012 [P] [US1] Spelling tests in `crates/core/tests/write_spelling.rs` with a small English–English fixture dictionary: built-in list, "every sense is a misspelling", regular forms, unknown lowercase word reported once with all places, names and `'s` not reported, own words respected, skipped with a note without such a dictionary (R3; FR-011)
-- [ ] T013 [P] [US1] Evaluation set test in `crates/core/tests/write_eval_rules.rs`: rules against the expected rule findings of `eval_write_v1.json`; fails below 95 % found or above 10 % wrong (SC-002)
-- [ ] T014 [P] [US1] CLI tests in `crates/cli/tests/write.rs`: argument, file and stdin; none or two inputs, empty text and invalid UTF-8 exit 2; output snapshot without color where every highlight is still visible; findings exit 0; `--json`; no findings; same output twice; shared options of `explain` without `--ai` exit 2 (contracts/cli.md Input, Shared options, `write check`; FR-001 to FR-005)
-- [ ] T015 [P] [US1] Privacy test in `crates/cli/tests/write.rs`: after checks of a text with marker words, no file in the data directory contains them and the history is empty (FR-031, SC-007)
+- [X] T011 [P] [US1] Rule fixtures in `crates/core/tests/write_rules.rs`: for every `rule`-origin category of data-model.md §2 at least two texts that match and two that only look like a match ("family", "is interested", "must" in a document); limits differ between profiles; overlaps and grouped places per FR-012; a text above 100,000 characters and a non-English text are declined (FR-006 to FR-010, FR-012)
+- [X] T012 [P] [US1] Spelling tests in `crates/core/tests/write_spelling.rs` with a small English–English fixture dictionary: built-in list, "every sense is a misspelling", regular forms, unknown lowercase word reported once with all places, names and `'s` not reported, own words respected, skipped with a note without such a dictionary (R3; FR-011)
+- [X] T013 [P] [US1] Evaluation set test in `crates/core/tests/write_eval_rules.rs`: rules against the expected rule findings of `eval_write_v1.json`; fails below 95 % found or above 10 % wrong (SC-002)
+- [X] T014 [P] [US1] CLI tests in `crates/cli/tests/write.rs`: argument, file and stdin; none or two inputs, empty text and invalid UTF-8 exit 2; output snapshot without color where every highlight is still visible; findings exit 0; `--json`; no findings; same output twice (contracts/cli.md Input, `write check`; FR-001 to FR-005)
+- [X] T015 [P] [US1] Privacy test in `crates/cli/tests/write.rs`: after checks of a text with marker words, no file in the data directory contains them and the history is empty (FR-031, SC-007)
 
 ### Implementation
 
-- [ ] T016 [US1] English data in `crates/core/src/write/en/`: `LanguageRules` with the word and phrase lists, filler, `-ly` exceptions, harsh and vague words, irregular participles, states, about 150 misspellings, reasons and key language, written from design inputs §2 and §4 in own words; nothing copied or quoted from the maintainer's private notes; IBCS attribution kept (FR-006, FR-038)
-- [ ] T017 [P] [US1] Sentence and paragraph rules in `crates/core/src/write/rules/sentences.rs`: `long_sentence`, `hard_to_read` (data-model.md §2)
-- [ ] T018 [P] [US1] Word rules in `crates/core/src/write/rules/words.rs`: `simpler_word`, `filler`, `harsh`, `vague`, `mechanics` (data-model.md §2)
-- [ ] T019 [P] [US1] Passive rule in `crates/core/src/write/rules/passive.rs` (R2)
-- [ ] T020 [P] [US1] Email structure rule in `crates/core/src/write/rules/structure.rs`: subject, greeting, closing, body length (FR-009)
-- [ ] T021 [P] [US1] Consistency and list rules in `crates/core/src/write/rules/consistency.rs` and `crates/core/src/write/rules/lists.rs`: `consistency`, `parallelism`, `redundant` (data-model.md §2)
-- [ ] T022 [P] [US1] Spelling rule in `crates/core/src/write/rules/spelling.rs` over the enabled dictionaries with English as source and target (R3)
-- [ ] T023 [US1] `check_rules()` in `crates/core/src/write/mod.rs`: language check, all rules, categories that are off, overlaps, order, ids, summary with `skipped` and `off` (data-model.md §2 Finding.id, §2 Finding.priority, §2 Finding.places, §2 Finding.suggestions)
-- [ ] T024 [US1] Evaluation texts in `crates/core/src/write/eval_write_v1.json`: the 30 spike texts plus at least 10 new ones for `email`, `reply`, `report` with overlapping sections, and `contractions`; at least 10 complete texts with fitting tone; new texts split into `dev` and `held_out`; expected rule findings for all, written from the rule definitions and not from the program's output (R10; FR-037)
-- [ ] T025 [US1] `write check` without `--ai` in `crates/cli/src/cmd/write.rs` and `crates/cli/src/main.rs`, highlights and finding table in `crates/cli/src/output.rs` (contracts/cli.md `write check`)
-- [ ] T026 [US1] Measure SC-001 with a 1,000-word text in a release build on this laptop; run quickstart.md §2 and note the results in `specs/008-writing-assistant/quickstart.md`
+- [X] T016 [US1] English data in `crates/core/src/write/en/`: `LanguageRules` with the word and phrase lists, filler, `-ly` exceptions, harsh and vague words, irregular participles, states, about 150 misspellings, reasons and key language, written from design inputs §2 and §4 in own words; nothing copied or quoted from the maintainer's private notes; IBCS attribution kept (FR-006, FR-038)
+- [X] T017 [P] [US1] Sentence and paragraph rules in `crates/core/src/write/rules/sentences.rs`: `long_sentence`, `hard_to_read` (data-model.md §2)
+- [X] T018 [P] [US1] Word rules in `crates/core/src/write/rules/words.rs`: `simpler_word`, `filler`, `harsh`, `vague`, `mechanics` (data-model.md §2)
+- [X] T019 [P] [US1] Passive rule in `crates/core/src/write/rules/passive.rs` (R2)
+- [X] T020 [P] [US1] Email structure rule in `crates/core/src/write/rules/structure.rs`: subject, greeting, closing, body length (FR-009)
+- [X] T021 [P] [US1] Consistency and list rules in `crates/core/src/write/rules/consistency.rs` and `crates/core/src/write/rules/lists.rs`: `consistency`, `parallelism`, `redundant` (data-model.md §2)
+- [X] T022 [P] [US1] Spelling rule in `crates/core/src/write/rules/spelling.rs` over the enabled dictionaries with English as source and target (R3)
+- [X] T023 [US1] `check_rules()` in `crates/core/src/write/mod.rs`: language check, all rules, categories that are off, overlaps, order, ids, summary with `skipped` and `off` (data-model.md §2 Finding.id, §2 Finding.priority, §2 Finding.places, §2 Finding.suggestions)
+- [X] T024 [US1] Evaluation texts in `crates/core/src/write/eval_write_v1.json`: the 30 spike texts plus at least 10 new ones for `email`, `reply`, `report` with overlapping sections, and `contractions`; at least 10 complete texts with fitting tone; new texts split into `dev` and `held_out`; expected rule findings for all, written from the rule definitions and not from the program's output (R10; FR-037)
+- [X] T025 [US1] `write check` without `--ai` in `crates/cli/src/cmd/write.rs` and `crates/cli/src/main.rs`, highlights and finding table in `crates/cli/src/output.rs` (contracts/cli.md `write check`)
+- [X] T026 [US1] Measure SC-001 with a 1,000-word text in a release build on this laptop; run quickstart.md §2 and note the results in `specs/008-writing-assistant/quickstart.md`
 
 **Checkpoint**: the instant check is usable every day. The maintainer can start trying it.
 
@@ -103,7 +103,7 @@ requests. `R1`–`R10` and `S1` are sections of research.md. "Design inputs" is
 - [ ] T027 [P] [US2] Prompt and grammar snapshots in `crates/core/src/write/prompt.rs`: intent, parts for all eight intents, tone for all four audiences, grammar; text stays between the markers also when it contains the marker or instructions (R4; data-model.md §6)
 - [ ] T028 [P] [US2] Answer check tests in `crates/core/tests/write_analyze.rs` against the recorded answers in `crates/core/tests/fixtures/write/`: the checked figures of S1 are reproduced for all three models, apart from changes by the signature check that came later; plus hand-written answers for invented quotes, unreadable output, unchanged or comma-only corrections, a contact that is only the signature, dates without a digit or weekday (R4; FR-020)
 - [ ] T029 [P] [US2] Analysis tests in `crates/core/tests/write_analyze.rs` with `ScriptedEngine`: one retry, then the request is listed in `skipped` and the others count; no late-message finding for apologies, `indirect` or a main message not found; contractions at most once, only for manager and external; proposed intent marked; cancel between and inside requests; translation-only models refused (FR-013 to FR-022)
-- [ ] T030 [P] [US2] CLI tests in `crates/cli/tests/write.rs` with the scripted engine: rule findings printed before the AI part; no model exit 6, memory 7, Ctrl-C 130, each with the rule findings kept; more than 10,000 characters exit 2 after the rules; `--json` with `model.error`; a text with instructions is checked as text (contracts/cli.md `write check`; FR-021)
+- [ ] T030 [P] [US2] CLI tests in `crates/cli/tests/write.rs` with the scripted engine: rule findings printed before the AI part; no model exit 6, memory 7, Ctrl-C 130, each with the rule findings kept; more than 10,000 characters exit 2 after the rules; the options of `explain` without `--ai` exit 2 and name it; `--json` with `model.error`; a text with instructions is checked as text (contracts/cli.md `write check`; FR-021)
 
 ### Implementation
 

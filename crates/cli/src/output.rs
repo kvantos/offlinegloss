@@ -1,6 +1,8 @@
 //! Human vs JSON output, colors, error documents and exit codes
 //! (specs/001-dictionary-lookup/contracts/cli.md).
 
+pub mod findings;
+
 use std::io::IsTerminal;
 
 use offlinegloss_core::CoreError;

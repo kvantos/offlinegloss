@@ -1,0 +1,196 @@
+{
+ "email": {
+  "action": {
+   "description": "what the reader should do, or that nothing is needed",
+   "missing": "The text does not say what the reader should do. Ask for one clear action, or say that none is needed.",
+   "phrases": [
+    "Could you please [action] by [date]?",
+    "No action is needed from you."
+   ]
+  }
+ },
+ "request": {
+  "what": {
+   "description": "the thing the writer asks the reader to do or send",
+   "missing": "There is no clear request. Say in one sentence what you need.",
+   "phrases": [
+    "Could you please [action]?",
+    "Would you mind [action]?"
+   ]
+  },
+  "who": {
+   "description": "who should do it (a name, a greeting with a name, or a team)",
+   "missing": "The text does not say who should do this. Name the person.",
+   "phrases": [
+    "[name], could you please …"
+   ]
+  },
+  "by_when": {
+   "description": "the date or time when it is needed",
+   "missing": "The text does not say by when you need it. Give an exact day, time and time zone.",
+   "phrases": [
+    "by [day, time, time zone]"
+   ]
+  },
+  "thanks": {
+   "description": "words that thank the reader",
+   "missing": "There is no word of thanks. Thank the reader and say what for.",
+   "phrases": [
+    "Thank you for your time and effort."
+   ]
+  }
+ },
+ "introduction": {
+  "who_writes": {
+   "description": "who the writer is: name and role",
+   "missing": "The text does not say who you are. Give your name and role on first contact.",
+   "phrases": [
+    "My name is [name] and I am [role] at [company]."
+   ]
+  },
+  "who_introduced": {
+   "description": "the person who is introduced, with their role",
+   "missing": "The text does not say clearly who is introduced. Give the name and role.",
+   "phrases": [
+    "I would like to introduce you to [name], our [role]."
+   ]
+  },
+  "why": {
+   "description": "why this person matters to the reader",
+   "missing": "The text does not say what this person can do for the reader.",
+   "phrases": [
+    "[name] will help you with [topic]."
+   ]
+  },
+  "next_step": {
+   "description": "what happens next",
+   "missing": "The text does not say what happens next.",
+   "phrases": [
+    "[name] will contact you on [day].",
+    "You can reach [name] at [contact]."
+   ]
+  }
+ },
+ "announcement": {
+  "what": {
+   "description": "the news or the event",
+   "missing": "The text does not say clearly what the news is. Say it in the first sentence.",
+   "phrases": [
+    "Join us for [event].",
+    "We are happy to announce [news]."
+   ]
+  },
+  "when": {
+   "description": "the date or time of it",
+   "missing": "The text does not say when. Give the exact date and time.",
+   "phrases": [
+    "on [day, date] at [time]"
+   ]
+  },
+  "where": {
+   "description": "the place, room or web address",
+   "missing": "The text does not say where. Give the place or the link.",
+   "phrases": [
+    "in [room, building]",
+    "at [link]"
+   ]
+  },
+  "contact": {
+   "description": "the person or address for questions",
+   "missing": "The text does not say whom to ask. Name a person or an address for questions.",
+   "phrases": [
+    "For questions, contact [name] at [contact]."
+   ]
+  }
+ },
+ "apology": {
+  "what_happened": {
+   "description": "what went wrong",
+   "missing": "The text does not say what went wrong. Name it in plain words.",
+   "phrases": [
+    "I am sorry that [what happened]."
+   ]
+  },
+  "apology": {
+   "description": "the words that say sorry",
+   "missing": "There is no apology. Say sorry first, without blaming anyone.",
+   "phrases": [
+    "I am sorry that …",
+    "I am sorry about the …"
+   ]
+  },
+  "fix": {
+   "description": "what the writer has done or will do to fix it",
+   "missing": "The text does not say how you will fix it. Name the action and the date.",
+   "phrases": [
+    "I have [action].",
+    "We will [action] by [date]."
+   ]
+  }
+ },
+ "reply": {
+  "answer": {
+   "description": "the answer to the question, or when it will come",
+   "missing": "The text does not answer the question, or say when the answer will come.",
+   "phrases": [
+    "I will send you the answer by [date]."
+   ]
+  },
+  "next_step": {
+   "description": "what happens next",
+   "missing": "The text does not say what happens next.",
+   "phrases": [
+    "I will [action] by [date]."
+   ]
+  }
+ },
+ "out_of_office": {
+  "reason": {
+   "description": "why the writer is away",
+   "missing": "The text does not say why you do not answer.",
+   "phrases": [
+    "I am on vacation.",
+    "I am out of the office."
+   ]
+  },
+  "return_date": {
+   "description": "the date when the writer is back",
+   "missing": "The text does not say when you are back. Give the exact date.",
+   "phrases": [
+    "I will be back on [day, date]."
+   ]
+  },
+  "contact": {
+   "description": "the person for urgent matters",
+   "missing": "The text does not name a contact for urgent matters.",
+   "phrases": [
+    "In urgent cases, please contact [name] at [contact]."
+   ]
+  }
+ },
+ "report": {
+  "goal": {
+   "description": "the sentence that says what the text is for",
+   "missing": "The text does not say what it is for: to inform, to explain or to get a decision.",
+   "phrases": [
+    "This report explains …",
+    "This report asks you to decide …"
+   ]
+  },
+  "evidence": {
+   "description": "figures that support the claims",
+   "missing": "The claims have no figures. Add numbers, dates or a source.",
+   "phrases": [
+    "[figure] % more than in [month]"
+   ]
+  },
+  "next_steps": {
+   "description": "the next steps or the decision that is needed",
+   "missing": "The text ends without next steps. Say what should happen, who does it and by when.",
+   "phrases": [
+    "Next steps: [action], [name], by [date].",
+    "Please decide by [date]."
+   ]
+  }
+ }
+}

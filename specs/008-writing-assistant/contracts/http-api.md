@@ -11,7 +11,7 @@ exactly as sent. Each place also carries its words in `quote`, so clients that c
 ## `POST /v1/write/check`
 
 ```json
-{ "text": "Subject: Figures\n\nHi Anna,\n\nCould you please send me the Q3 figures?",
+{ "text": "Subject: Q3 figures\n\nHi Anna,\n\nCould you please send me the Q3 figures?",
   "intent": "request", "audience": "manager", "profile": null, "indirect": false,
   "parts": ["rules", "model"], "model": null, "stream": false }
 ```
@@ -22,7 +22,7 @@ model part. Limits and categories that are off are the server's settings.
 
 ```json
 { "profile": "email", "intent": "request", "intent_proposed": false, "audience": "manager",
-  "summary": { "sentences": 2, "words": 10, "grade": 2.1, "reading_secs": 3,
+  "summary": { "sentences": 1, "words": 8, "grade": 0.8, "reading_secs": 3,
                "by_category": { "structure": 1, "missing_part": 2 }, "off": [], "skipped": [] },
   "findings": [
     { "id": "r1", "category": "structure", "rule": "no_closing", "origin": "rule",
@@ -32,7 +32,7 @@ model part. Limits and categories that are off are the server's settings.
       "priority": "high", "places": [],
       "reason": "The text does not say by when you need it. Give an exact day, time and time zone.",
       "suggestions": ["by [day, time, time zone]"] } ],
-  "main_message": { "quote": "Could you please send me the Q3 figures?", "start": 28, "end": 68,
+  "main_message": { "quote": "Could you please send me the Q3 figures?", "start": 31, "end": 71,
                     "early": true },
   "tone": { "fits": true, "reason": "Polite request." },
   "model": { "id": "gemma-4-e2b-q4km", "reason": "active", "notes": [], "ms": 21400, "error": null } }

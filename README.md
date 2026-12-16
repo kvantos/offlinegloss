@@ -80,6 +80,16 @@ offlinegloss config set history.enabled false
 
 Add `--json` to any command for scripting (stable output, see [docs/cli.md](docs/cli.md)).
 
+### Check your own English text
+
+```sh
+offlinegloss write check --file mail.txt
+```
+
+Marks long sentences, passive voice, simpler words, spelling, a missing greeting or closing, each with
+the reason. It works offline without a model and never changes your text
+([details](docs/cli.md#checking-your-own-english-text)).
+
 ## Home server and AI assistants
 
 Run the model on one machine and use it from the others:

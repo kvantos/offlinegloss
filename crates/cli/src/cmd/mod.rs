@@ -14,6 +14,7 @@ pub mod model;
 pub mod serve;
 pub mod server;
 pub mod translate;
+pub mod write;
 
 use std::io::{BufRead, Write};
 

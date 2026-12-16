@@ -37,17 +37,19 @@ Subject: Budget figures
 
 Hi Anna,
 
-We will [utilize¹] the new tool [in order to²] make reports. [The instructions weren't
-followed.³]
+We will [utilize¹] the new tool [in order to²] make reports. The instructions [weren't
+followed³].
 
- #  CATEGORY      TEXT                        WHY
- 1  simpler word  utilize                     a shorter word reads faster → use
- 2  simpler word  in order to                 extra words → to
- 3  passive       weren't followed            the reader cannot see who acts; fine when you
-                                              want to avoid blaming someone
- –  structure     (whole text)                no closing such as "Best regards"
+ #  CATEGORY      TEXT              WHY
+ 1  simpler word  utilize           A shorter word reads faster. → use
+ 2  simpler word  in order to       These words say more than they need to. → to
+ 3  passive       weren't followed  Passive: the reader cannot always see who acts. Fine when you
+                                    want to avoid blaming someone.
+ –  structure     (whole text)      The email ends without a closing. → Best regards, / Kind
+                                    regards,
 
-4 findings · 5 sentences · 31 words · grade 6 · reads in 10 s · profile email
+4 findings · 2 sentences · 15 words · grade 5 · reads in 5 s · profile email
+simpler word 2 · passive 1 · structure 1
 ```
 
 - Highlights use one color per category and always the bracket and number, so they work without

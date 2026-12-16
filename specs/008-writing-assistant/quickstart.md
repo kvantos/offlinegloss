@@ -34,6 +34,18 @@ offlinegloss write check --file mail.txt --profile document
 | 24-word sentence | long as email, not as document |
 | 1,000-word file | under 1 second (SC-001) |
 
+**Results (2026-12-16, 16 GB laptop, release build, `wikt-en-en` 2026.12.07):**
+
+- All four rows as expected; the first command also ran without any network (`unshare -n`).
+- 1,051 words: 0.60 s on the first run, 0.12–0.13 s after that (SC-001: under 1 s).
+- Evaluation set, 42 texts: 56 of 56 expected rule findings, 1 of 57 reported ones wrong (SC-002).
+  The first run had 54 of 56 and 7 of 61 wrong; rules were then corrected on the same texts, so this
+  is not an independent measurement. Real use (SC-009) decides.
+- Spelling: no finding in the 42 correct texts; 20 of 20 common misspellings found (all 20 were also
+  used to choose the built-in list).
+- README and `docs/`: used to find false findings; technical words such as `systemd` stay unknown
+  until own words arrive with story 4.
+
 ## 3. Story 2: does the text do its job?
 
 Use the texts `r1` (no date) and `r2` (complete) of [spike-cases.json](spike-cases.json).

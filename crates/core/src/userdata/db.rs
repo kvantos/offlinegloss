@@ -74,6 +74,22 @@ const MIGRATIONS: &[&str] = &[
     "
     ALTER TABLE ai_history ADD COLUMN server TEXT;
     ",
+    // 4: writing assistant (specs/008-writing-assistant data-model.md §5): the user's own
+    // words, and dismissed findings as keyed hashes from which no text can be read.
+    "
+    CREATE TABLE write_words (
+        word     TEXT PRIMARY KEY NOT NULL,
+        added_at TEXT NOT NULL
+    );
+    CREATE TABLE write_dismissed (
+        mark     BLOB PRIMARY KEY NOT NULL CHECK (length(mark) = 32),
+        added_at TEXT NOT NULL
+    );
+    CREATE TABLE write_key (
+        id  INTEGER PRIMARY KEY CHECK (id = 1),
+        key BLOB NOT NULL CHECK (length(key) = 32)
+    );
+    ",
 ];
 
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);

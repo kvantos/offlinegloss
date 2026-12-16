@@ -39,7 +39,7 @@ core and converted to character positions at the edge (API, JSON).
 | Category | Origin | Rules |
 |---|---|---|
 | `long_sentence` | rule | sentence words above the limit; paragraph sentences above the limit |
-| `hard_to_read` | rule | words above the hard limit, ≥ 3 clauses in more than 20 words, or grade above the limit by 4 |
+| `hard_to_read` | rule | words above the hard limit, ≥ 3 clauses in more than 20 words, or at least 15 words and a grade above the limit by 6 |
 | `simpler_word` | rule | word and phrase list |
 | `filler` | rule | filler list; `-ly` adverbs minus the exception list |
 | `passive` | rule | form of *be* + up to two adverbs + participle, minus the state list |

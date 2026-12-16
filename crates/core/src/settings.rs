@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::lang::Lang;
+use crate::write::WriteSettings;
 use crate::{CoreError, Result};
 
 /// Model catalog published with the project's releases (specs/002-local-llm research R6);
@@ -38,6 +39,9 @@ pub struct Settings {
     /// `[remote]`: the server this machine's CLI and `mcp` use (data-model.md §1).
     #[serde(skip_serializing_if = "is_default")]
     pub remote: RemoteSettings,
+    /// `[write]` (specs/008-writing-assistant data-model.md §4).
+    #[serde(skip_serializing_if = "is_default")]
+    pub write: WriteSettings,
 }
 
 fn is_default<T: Default + PartialEq>(v: &T) -> bool {
@@ -561,5 +565,90 @@ mod tests {
         s.remote.token = Some("secret".into());
         s.save(&path).unwrap();
         assert_eq!(mode(&path), 0o600);
+    }
+
+    // ---- 008 T004: [write] (data-model.md §4)
+
+    #[test]
+    fn write_defaults() {
+        use crate::write::{Audience, Limits, Profile};
+        let w = Settings::default().write;
+        assert_eq!(w.audience, Audience::General);
+        assert!(w.off.is_empty());
+        let e = w.limits(Profile::Email);
+        assert_eq!(e, Limits::EMAIL);
+        assert_eq!(
+            (e.sentence_words, e.hard_words, e.paragraph_sentences),
+            (20, 30, 5)
+        );
+        assert_eq!((e.body_sentences, e.grade), (5, 8));
+        let d = w.limits(Profile::Document);
+        assert_eq!(
+            (d.sentence_words, d.hard_words, d.paragraph_sentences),
+            (25, 35, 5)
+        );
+        assert_eq!((d.body_sentences, d.grade), (0, 10));
+        w.validate().unwrap();
+    }
+
+    #[test]
+    fn write_round_trip_keeps_other_limits() {
+        use crate::write::{Category, Profile};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        fs::write(
+            &path,
+            "[write]\noff = [\"filler\"]\n[write.email]\nsentence_words = 25\n",
+        )
+        .unwrap();
+        let mut s = Settings::load(&path).unwrap();
+        assert_eq!(s.write.off, [Category::Filler]);
+        let e = s.write.limits(Profile::Email);
+        assert_eq!((e.sentence_words, e.hard_words), (25, 30));
+        s.save(&path).unwrap();
+        assert_eq!(Settings::load(&path).unwrap(), s);
+        // Reset: the starting value applies again.
+        s.write.email.sentence_words = None;
+        assert_eq!(s.write.limits(Profile::Email).sentence_words, 20);
+    }
+
+    #[test]
+    fn write_bad_values_are_config_errors() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        for bad in [
+            "off = [\"adverbs\"]",
+            "profile = \"letter\"",
+            "audience = \"boss\"",
+        ] {
+            fs::write(&path, format!("[write]\n{bad}\n")).unwrap();
+            assert!(
+                matches!(Settings::load(&path), Err(CoreError::Config(_))),
+                "{bad}"
+            );
+        }
+        type Set = fn(&mut crate::write::profile::LimitSettings, u32);
+        let keys: [(Set, u32, u32); 5] = [
+            (|l, v| l.sentence_words = Some(v), 5, 100),
+            (|l, v| l.hard_words = Some(v), 5, 200),
+            (|l, v| l.paragraph_sentences = Some(v), 1, 50),
+            (|l, v| l.body_sentences = Some(v), 0, 200),
+            (|l, v| l.grade = Some(v), 1, 20),
+        ];
+        for (set, min, max) in keys {
+            for (v, ok) in [(min, true), (max, true), (max + 1, false)] {
+                let mut w = WriteSettings::default();
+                set(&mut w.email, v);
+                assert_eq!(w.validate().is_ok(), ok, "{v}");
+                let mut w = WriteSettings::default();
+                set(&mut w.document, v);
+                assert_eq!(w.validate().is_ok(), ok, "{v}");
+            }
+            if min > 0 {
+                let mut w = WriteSettings::default();
+                set(&mut w.document, min - 1);
+                assert!(w.validate().is_err());
+            }
+        }
     }
 }
