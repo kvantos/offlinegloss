@@ -215,6 +215,8 @@ pub fn write_stdin(child: &mut Child, s: &str) {
     stdin.flush().unwrap();
 }
 
+/// A port nobody listens on now. Another test can take it at any time, so start servers
+/// with [`ANY_PORT`] instead.
 pub fn free_port() -> u16 {
     TcpListener::bind("127.0.0.1:0")
         .unwrap()
@@ -222,6 +224,9 @@ pub fn free_port() -> u16 {
         .unwrap()
         .port()
 }
+
+/// `serve` chooses a free port itself; [`Lines::port`] tells which.
+pub const ANY_PORT: &str = "127.0.0.1:0";
 
 /// stderr lines of a running child, read on a thread.
 pub struct Lines {
@@ -259,6 +264,14 @@ impl Lines {
                 Err(_) => panic!("no line with {needle:?} in {:#?}", self.seen),
             }
         }
+    }
+
+    /// The port of a starting `serve`, from its "Listening on" line.
+    pub fn port(&mut self) -> u16 {
+        let l = self.wait_for("Listening on http://127.0.0.1:");
+        let rest = l.split_once("127.0.0.1:").unwrap().1;
+        let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+        digits.parse().unwrap()
     }
 
     pub fn all(&mut self) -> String {
@@ -310,13 +323,11 @@ impl Served {
     pub fn start_in(env: Env, extra: &[&str]) -> Self {
         let (code, token, err) = env.run(&["server", "token"]);
         assert_eq!(code, 0, "{err}");
-        let port = free_port();
-        let listen = format!("127.0.0.1:{port}");
-        let mut args = vec!["serve", "--listen", &listen];
+        let mut args = vec!["serve", "--listen", ANY_PORT];
         args.extend_from_slice(extra);
         let mut child = env.spawn(&args);
         let mut lines = Lines::of(&mut child);
-        lines.wait_for("Listening on");
+        let port = lines.port();
         Self {
             env,
             child: Some(child),
