@@ -59,25 +59,29 @@ fn a_closed_stdout_ends_quietly() {
 #[test]
 fn serve_keeps_serving_with_a_closed_stderr() {
     let e = Env::with_dicts();
-    let port = free_port();
-    let mut child = e.spawn(&[
-        "serve",
-        "--listen",
-        &format!("127.0.0.1:{port}"),
-        "--no-auth",
-    ]);
-    drop(child.stderr.take());
+    let start = || {
+        let port = free_port();
+        let listen = format!("127.0.0.1:{port}");
+        let mut child = e.spawn(&["serve", "--listen", &listen, "--no-auth"]);
+        drop(child.stderr.take());
+        (port, child)
+    };
+    let (mut port, mut child) = start();
+    let mut tries = 1;
     let deadline = std::time::Instant::now() + Duration::from_secs(10);
     // The banner and each request's log line go to the closed stderr.
     loop {
-        if std::net::TcpStream::connect(("127.0.0.1", port)).is_ok() {
+        // Another test can take the port first; nobody sees the message about it here.
+        if let Some(status) = child.try_wait().unwrap() {
+            assert!(tries < 5, "serve exited: {status:?}");
+            tries += 1;
+            (port, child) = start();
+        }
+        if std::net::TcpStream::connect(("127.0.0.1", port)).is_ok()
+            && child.try_wait().unwrap().is_none()
+        {
             break;
         }
-        assert!(
-            child.try_wait().unwrap().is_none(),
-            "serve exited: {:?}",
-            child.try_wait()
-        );
         assert!(std::time::Instant::now() < deadline, "serve did not start");
         std::thread::sleep(Duration::from_millis(50));
     }

@@ -8,7 +8,7 @@ mod fake_ollama;
 use std::net::TcpListener;
 use std::time::Duration;
 
-use common::{Env, Lines, free_port, http, term, wait_exit};
+use common::{ANY_PORT, Env, Lines, http, term, wait_exit};
 use offlinegloss_core::test_util::llm::{Script, ScriptedTurn};
 
 #[test]
@@ -40,15 +40,14 @@ fn serve_answers_logs_and_stops_on_sigterm() {
         fallback: Some(ScriptedTurn::text(&["我在", "读书。"])),
         ..Script::default()
     });
-    let port = free_port();
-    let listen = format!("127.0.0.1:{port}");
-    let mut child = e.spawn(&["serve", "--listen", &listen]);
+    let mut child = e.spawn(&["serve", "--listen", ANY_PORT]);
     let mut lines = Lines::of(&mut child);
+    let port = lines.port();
     let l = lines.wait_for("Listening on");
     assert_eq!(
         l,
         format!(
-            "Listening on http://{listen} (this machine only; use --listen 0.0.0.0:{port} for the home network)"
+            "Listening on http://127.0.0.1:{port} (this machine only; use --listen 0.0.0.0:{port} for the home network)"
         )
     );
     lines.wait_for("Engine: local · translation: tiny · explanations: tiny");
@@ -81,14 +80,9 @@ fn serve_answers_logs_and_stops_on_sigterm() {
 #[test]
 fn serve_without_a_model_says_so() {
     let e = Env::with_dicts();
-    let port = free_port();
-    let mut child = e.spawn(&[
-        "serve",
-        "--listen",
-        &format!("127.0.0.1:{port}"),
-        "--no-auth",
-    ]);
+    let mut child = e.spawn(&["serve", "--listen", ANY_PORT, "--no-auth"]);
     let mut lines = Lines::of(&mut child);
+    let port = lines.port();
     lines.wait_for("Engine: local");
     lines.wait_for("note: no model installed; translate and explain will answer \"model_needed\"");
     lines.wait_for("Token: none");
