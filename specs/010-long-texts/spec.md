@@ -27,6 +27,16 @@ means its model part; "instant rules" means the part that needs no model.
 - Q: What happens to other apps on the home server during a long check? → A: The check lets other
   requests in between its own requests to the model.
 
+### Changed after research (2026-12-18)
+
+- FR-006: asking every section for the required parts missed 5 of 6 missing parts, because small
+  models accept some sentence in almost any section as a goal or next step. Parts are judged where
+  readers look for them: goal and main message in the opening, next steps in the ending, evidence
+  anywhere (research R3).
+- FR-007: a request per section would mean over 50 requests for a long report. Tone is judged per
+  part of at most 2,000 characters made of whole sections; findings still name their section
+  (research R5).
+
 ### Decided before this spec
 
 - 2026-12-16: Long texts are a feature of their own, not part of 008. Texts are split by section,
@@ -209,11 +219,14 @@ another only at its end; confirm that both are seen.
 
 **Combining results**
 
-- **FR-006**: A required part MUST be reported missing only when it is in no section, and at most once
-  for the whole text. If a section could not be read, a part MUST NOT be reported missing; the result
-  MUST say that it could not be decided.
-- **FR-007**: Tone MUST be judged per section, and a mismatch MUST name its section and quote its
-  words.
+- **FR-006**: A required part MUST be reported missing only when it is not where readers look for it:
+  the goal and the main message in the opening, next steps in the ending, evidence anywhere in the
+  text. A part stated there MUST NOT be reported missing because other sections do not repeat it. A
+  missing part is reported at most once for the whole text. If the opening and ending could not be
+  read, a part MUST NOT be reported missing; the result MUST say that it could not be decided.
+- **FR-007**: Tone MUST be judged per part of at most 2,000 characters made of whole sections (a longer
+  section is divided between paragraphs), and a mismatch MUST name the section of its quote and quote
+  its words.
 - **FR-008**: Repeated sections MUST be found also when they are far apart. A summary or conclusion
   may repeat other sections, as in 008.
 - **FR-009**: There MUST be exactly one main message for the whole text, with the same rule for
