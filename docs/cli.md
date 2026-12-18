@@ -283,7 +283,43 @@ results appear one after another:
 | `--model`, `--threads`, `--force-load`, `--local` | as for `explain` |
 
 A 200-word email takes about a minute on a laptop without a graphics card. Ctrl-C stops the model;
-the findings already shown stay. At most 10,000 characters.
+the findings already shown stay. At most 30,000 characters.
+
+### Long texts, chosen checks and sections
+
+A text over 10,000 characters is read part by part, which takes minutes: about 25 for a
+30,000-character report on a laptop. The check says first how many requests it makes and about how
+long they take, then shows each step:
+
+```text
+Reading in 89 requests (14 tone parts, frame, pairs, grammar). About 26 minutes. Ctrl-C stops and keeps what is found.
+[34/89] grammar · section 7 “Cloud costs” · about 12 minutes left
+```
+
+- Missing parts and the main message are judged from the start and the end of the text, where a
+  report has its goal and its next steps. Evidence counts when it is there or when the text has
+  figures elsewhere. A next step in the middle of a long report is not seen.
+- Tone is judged per part of up to 2,000 characters; the tone line names the first part that does
+  not fit. A tone or grammar finding says which section it is in.
+- Repeated sections: the six most alike pairs of sections are compared.
+- What could not be read is listed at the end as `not read: …`, checks that did not run as
+  `not run: …`, so that no finding is never mistaken for no problem.
+
+To make it shorter, choose what to check:
+
+```sh
+offlinegloss write sections --file report.md
+offlinegloss write check --file report.md --ai --only spelling,grammar
+offlinegloss write check --file report.md --ai --section 3 --section "Cloud costs"
+```
+
+| Option | Meaning |
+|---|---|
+| `--only` | run only these checks, by the names in the summary (`simpler_word`, `grammar`, `tone`, …). `write.off` is not used then. A check that needs the model without `--ai` is named in a `not run` line |
+| `--section` | check only this section, by number or heading, as `write sections` lists them; repeatable. Up to 30,000 characters of chosen sections in a text of any length. Missing parts and the main message need the whole text and are not run |
+
+`write sections` lists the sections with their numbers and lengths, instantly. `--only` and
+`--section` also work without `--ai` and in `write review`.
 
 What to expect from the model:
 
@@ -385,6 +421,9 @@ offlinegloss translate --local "Я читаю книгу." --to zh  # this machi
 
 - `write check` and `write review` always check the rules on this machine; only with `--ai`, and
   for `write wordings`, is the text sent to the server. This machine's `write.*` settings count.
+- A server older than this client cannot check long texts or choose checks or sections; the rule
+  findings are shown, then `the server is older than this client; update it …`. While a long check
+  runs on a server, others can still translate in between.
   Server unreachable or too old: the rule findings stay, a message says what is missing (exit 6).
 - With `remote.url` set, `translate` and `explain` run on the server; the header shows it
   (`ru → zh · gemma-4-e2b-q4km @ 192.168.1.20:7737`) and `--json` output has `"server"`.

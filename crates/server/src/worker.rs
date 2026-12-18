@@ -9,6 +9,11 @@
 //! idle model is released after `model.idle_unload_secs` (002 behavior).
 //!
 //! The server's HTTP handlers and `offlinegloss mcp` share this worker.
+//!
+//! A writing check asks the model request by request, one [`JobRequest::Generate`] each
+//! (specs/010-long-texts research R8), so other requests take turns with it: the permit goes
+//! to waiters in arrival order. A check's requests wait without the `busy` limit, and others
+//! get `busy` only when a job that is not a check request holds the permit too long.
 
 use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
@@ -22,7 +27,7 @@ use offlinegloss_core::api::{
 };
 use offlinegloss_core::backend::Backend;
 use offlinegloss_core::cancel::CancelFlag;
-use offlinegloss_core::llm::LlmError;
+use offlinegloss_core::llm::{GenOutcome, GenRequest, LlmError, ModelInfo};
 use offlinegloss_core::write::{Analysis, CheckRequest, ModelRun};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
 
@@ -59,6 +64,23 @@ pub enum JobRequest {
     /// times (specs/008-writing-assistant research R8).
     Analyze(CheckRequest),
     Wordings(WordingsRequest),
+    /// Choose and load the model of a writing check that runs request by request.
+    WriteModel {
+        model: Option<String>,
+    },
+    /// One request of such a check, with the model of its `WriteModel` job.
+    Generate {
+        model_id: String,
+        request: GenRequest,
+    },
+}
+
+impl JobRequest {
+    /// A request of a running writing check: it waits without the `busy` limit, and others
+    /// keep waiting while it holds the permit.
+    fn is_check_request(&self) -> bool {
+        matches!(self, JobRequest::Generate { .. })
+    }
 }
 
 /// The result of a finished job.
@@ -68,6 +90,8 @@ pub enum JobOutput {
     Explain(Box<ExplainResult>),
     Analyze(Box<(Analysis, ModelRun)>),
     Wordings(Box<WordingsResult>),
+    WriteModel(Box<(ModelInfo, ModelRun)>),
+    Generate(Box<GenOutcome>),
 }
 
 impl JobOutput {
@@ -78,6 +102,8 @@ impl JobOutput {
             JobOutput::Explain(e) => &e.explanation.model_id,
             JobOutput::Analyze(a) => &a.1.id,
             JobOutput::Wordings(w) => &w.model,
+            JobOutput::WriteModel(m) => &m.1.id,
+            JobOutput::Generate(_) => "",
         }
     }
 
@@ -87,7 +113,9 @@ impl JobOutput {
             JobOutput::Translate(t) => serde_json::to_string(t),
             JobOutput::Explain(e) => serde_json::to_string(e),
             JobOutput::Wordings(w) => serde_json::to_string(w),
-            JobOutput::Analyze(_) => unreachable!("ops::WriteCheck makes the response"),
+            JobOutput::Analyze(_) | JobOutput::WriteModel(_) | JobOutput::Generate(_) => {
+                unreachable!("ops::WriteCheck makes the response")
+            }
         }
         .expect("results serialize")
     }
@@ -118,6 +146,8 @@ struct Shared {
     running: std::sync::Mutex<Option<CancelFlag>>,
     /// Cancelled by [`Worker::shutdown`]; ends open MCP sessions.
     stopping: tokio_util::sync::CancellationToken,
+    /// Whether the permit is held by a request of a writing check.
+    check_holds: AtomicBool,
 }
 
 /// See the module documentation. Cheap to clone.
@@ -160,6 +190,7 @@ impl Worker {
             shutting_down: AtomicBool::new(false),
             running: std::sync::Mutex::new(None),
             stopping: tokio_util::sync::CancellationToken::new(),
+            check_holds: AtomicBool::new(false),
         });
         let weak = Arc::downgrade(&shared);
         std::thread::Builder::new()
@@ -199,13 +230,24 @@ impl Worker {
         if s.shutting_down.load(Ordering::SeqCst) {
             return Err(shutting_down_error());
         }
-        let permit =
-            match tokio::time::timeout(s.config.queue_wait, s.permit.clone().acquire_owned()).await
-            {
-                Ok(Ok(p)) => p,
-                Ok(Err(_closed)) => return Err(shutting_down_error()),
+        let check = request.is_check_request();
+        let acquire = s.permit.clone().acquire_owned();
+        tokio::pin!(acquire);
+        let permit = loop {
+            if check {
+                break acquire.as_mut().await;
+            }
+            match tokio::time::timeout(s.config.queue_wait, acquire.as_mut()).await {
+                Ok(p) => break p,
+                // A check request is next or running: wait on, the line moves (R8).
+                Err(_elapsed) if s.check_holds.load(Ordering::SeqCst) => continue,
                 Err(_elapsed) => return Err(busy_error()),
-            };
+            }
+        };
+        let Ok(permit) = permit else {
+            return Err(shutting_down_error());
+        };
+        s.check_holds.store(check, Ordering::SeqCst);
         if s.shutting_down.load(Ordering::SeqCst) {
             return Err(shutting_down_error());
         }
@@ -335,6 +377,16 @@ fn run_job(s: &Shared, job: Job) {
         JobRequest::Wordings(r) => backend
             .write_wordings(r, &cancel, &mut on_event)
             .map(|w| JobOutput::Wordings(Box::new(w))),
+        JobRequest::WriteModel { model } => backend
+            .write_model(model.as_deref(), &cancel, &mut on_event)
+            .map(|m| JobOutput::WriteModel(Box::new(m))),
+        JobRequest::Generate { model_id, request } => backend
+            .write_generate(model_id, request, &cancel, &mut |t| {
+                on_event(StreamEvent::Delta(offlinegloss_core::api::DeltaEvent {
+                    text: t.to_owned(),
+                }))
+            })
+            .map(|o| JobOutput::Generate(Box::new(o))),
     }));
     *s.running.lock().unwrap_or_else(|e| e.into_inner()) = None;
     let result = match result {

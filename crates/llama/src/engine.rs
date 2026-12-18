@@ -390,13 +390,7 @@ fn generate(
         tokens.insert(0, vocab.bos());
     }
     let n_ctx = ctx.n_ctx() as usize;
-    if tokens.len() + 16 >= n_ctx {
-        return Err(LlmError::Engine(format!(
-            "the input is too long for the model's context ({} of {n_ctx} tokens)",
-            tokens.len()
-        )));
-    }
-    let max_tokens = (req.max_tokens as usize).min(n_ctx - tokens.len());
+    let (max_tokens, by_context) = answer_budget(tokens.len(), req.max_tokens as usize, n_ctx)?;
     let mut out = GenOutcome {
         text: String::new(),
         end: GenEnd::Stop,
@@ -449,6 +443,10 @@ fn generate(
             break;
         }
         if out.tokens as usize >= max_tokens {
+            if by_context {
+                // The context ended the answer, not the request's limit (010 R7).
+                return Err(LlmError::AnswerCut);
+            }
             out.end = GenEnd::MaxTokens;
             break;
         }
@@ -491,12 +489,11 @@ fn generate_seq2seq(
     let vocab = model.vocab();
     let tokens = vocab.tokenize(text.as_bytes(), true, true);
     let n_ctx = ctx.n_ctx() as usize;
-    if tokens.is_empty() || tokens.len() + 16 >= n_ctx {
-        return Err(LlmError::Engine(format!(
-            "the input is too long for the model's context ({} of {n_ctx} tokens)",
-            tokens.len()
-        )));
+    if tokens.is_empty() {
+        return Err(LlmError::Engine("nothing to translate".into()));
     }
+    // An encoder-decoder model reads the input apart: the answer has the whole context.
+    answer_budget(tokens.len(), 0, n_ctx)?;
     let mut out = GenOutcome {
         text: String::new(),
         end: GenEnd::Stop,
@@ -534,7 +531,10 @@ fn generate_seq2seq(
         if vocab.is_eog(tok) {
             break;
         }
-        if out.tokens as usize >= max_tokens || pos as usize + 1 >= n_ctx {
+        if pos as usize + 1 >= n_ctx && (out.tokens as usize) < max_tokens {
+            return Err(LlmError::AnswerCut);
+        }
+        if out.tokens as usize >= max_tokens {
             out.end = GenEnd::MaxTokens;
             break;
         }
@@ -562,9 +562,62 @@ fn generate_seq2seq(
     Ok(out)
 }
 
+/// Tokens the answer may take: `max_tokens`, or what the context leaves, then `true`
+/// (reaching it is [`LlmError::AnswerCut`]). A prompt that leaves less than [`MIN_ANSWER`]
+/// is [`LlmError::ContextFull`] before anything is generated (specs/010-long-texts R7).
+fn answer_budget(
+    prompt: usize,
+    max_tokens: usize,
+    n_ctx: usize,
+) -> Result<(usize, bool), LlmError> {
+    let left = n_ctx.saturating_sub(prompt);
+    if left < MIN_ANSWER {
+        return Err(LlmError::ContextFull {
+            tokens: prompt,
+            n_ctx: n_ctx as u32,
+        });
+    }
+    Ok(if max_tokens <= left {
+        (max_tokens, false)
+    } else {
+        (left, true)
+    })
+}
+
+/// The smallest answer room a request must leave.
+const MIN_ANSWER: usize = 16;
+
 #[cfg(test)]
 mod tests {
-    use super::{PROMPT_BATCH, reusable, take_utf8};
+    use super::{MIN_ANSWER, PROMPT_BATCH, answer_budget, reusable, take_utf8};
+    use offlinegloss_core::llm::LlmError;
+
+    /// 010 R7: nothing is shortened without an error.
+    #[test]
+    fn the_answer_budget_is_checked_before_generating() {
+        assert_eq!(answer_budget(1000, 400, 4096).unwrap(), (400, false));
+        assert_eq!(answer_budget(3000, 2000, 4096).unwrap(), (1096, true));
+        assert_eq!(
+            answer_budget(4096 - MIN_ANSWER, 10, 4096).unwrap(),
+            (10, false)
+        );
+        let err = answer_budget(4090, 10, 4096).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                LlmError::ContextFull {
+                    tokens: 4090,
+                    n_ctx: 4096
+                }
+            ),
+            "{err:?}"
+        );
+        assert_eq!(err.code(), "invalid_input");
+        assert!(matches!(
+            answer_budget(5000, 0, 4096),
+            Err(LlmError::ContextFull { .. })
+        ));
+    }
 
     #[test]
     fn only_whole_batches_of_the_common_beginning_are_kept() {

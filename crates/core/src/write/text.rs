@@ -103,6 +103,16 @@ pub struct Section {
     pub body: Span,
 }
 
+/// A part of the whole text for people: number, heading and place (010 data-model §2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NumberedSection {
+    pub number: usize,
+    /// The heading's words; empty for section 0.
+    pub heading: Span,
+    /// From the start of the heading line to the next section.
+    pub span: Span,
+}
+
 /// Whether the first line is `Subject: …`.
 pub fn has_subject(text: &str) -> bool {
     text.trim_start()
@@ -377,6 +387,54 @@ impl<'a> Document<'a> {
         self.blocks
             .iter()
             .flat_map(|b| b.sentences.iter().map(move |s| (b, s)))
+    }
+
+    /// Every heading starts a section, numbered from 1; the text before the first heading is
+    /// section 0 when it has words. A heading directly followed by another one belongs to the
+    /// next section. Together they cover the whole text (specs/010-long-texts data-model §2).
+    pub fn numbered_sections(&self) -> Vec<NumberedSection> {
+        let line_start = |at: usize| self.text[..at].rfind('\n').map_or(0, |i| i + 1);
+        let headings: Vec<&Block> = self
+            .blocks
+            .iter()
+            .filter(|b| b.kind == BlockKind::Heading)
+            .collect();
+        let mut out = Vec::new();
+        let first = headings
+            .first()
+            .map_or(self.text.len(), |b| line_start(b.span.start));
+        if self.text[..first].chars().any(char::is_alphanumeric) {
+            out.push(NumberedSection {
+                number: 0,
+                heading: 0..0,
+                span: 0..first,
+            });
+        }
+        let mut start: Option<usize> = None;
+        for (i, b) in headings.iter().enumerate() {
+            let begin = *start.get_or_insert(line_start(b.span.start));
+            let end = headings
+                .get(i + 1)
+                .map_or(self.text.len(), |n| line_start(n.span.start));
+            if !self.text[b.span.end..end]
+                .chars()
+                .any(char::is_alphanumeric)
+                && i + 1 < headings.len()
+            {
+                continue;
+            }
+            out.push(NumberedSection {
+                number: out
+                    .iter()
+                    .filter(|s: &&NumberedSection| s.number > 0)
+                    .count()
+                    + 1,
+                heading: b.span.clone(),
+                span: begin..end,
+            });
+            start = None;
+        }
+        out
     }
 
     pub fn stats(&self) -> Stats {
@@ -781,6 +839,47 @@ mod tests {
             .flat_map(|(_, s)| s.words.clone())
             .map(|w| (&text[w.span], w.kind))
             .collect()
+    }
+
+    #[test]
+    fn numbered_sections_cover_the_whole_text() {
+        let of = |text: &str| -> Vec<(usize, String, String)> {
+            let doc = Document::parse(text, false);
+            let s = doc.numbered_sections();
+            // No gaps, no overlap.
+            assert_eq!(s.first().map(|x| x.span.start), Some(0));
+            assert_eq!(s.last().map(|x| x.span.end), Some(text.len()));
+            for w in s.windows(2) {
+                assert_eq!(w[0].span.end, w[1].span.start);
+            }
+            s.iter()
+                .map(|x| {
+                    (
+                        x.number,
+                        text[x.heading.clone()].to_owned(),
+                        text[x.span.clone()].trim().replace('\n', "|"),
+                    )
+                })
+                .collect()
+        };
+        let t = "Some intro words.\n\n# Report\n\nGoal here.\n\n## Costs\n\n### Detail\n\nIt cost 5 euros.\n";
+        assert_eq!(
+            of(t),
+            [
+                (0, String::new(), "Some intro words.".into()),
+                (1, "Report".into(), "# Report||Goal here.".into()),
+                (
+                    2,
+                    "Detail".into(),
+                    "## Costs||### Detail||It cost 5 euros.".into()
+                ),
+            ]
+        );
+        // Without words before the first heading there is no section 0.
+        let t = "# Title\n\nText.\n\n## Two\n\nMore.";
+        assert_eq!(of(t).iter().map(|s| s.0).collect::<Vec<_>>(), [1, 2]);
+        // No heading at all: one section 0.
+        assert_eq!(of("Just text.\n\nMore text.").len(), 1);
     }
 
     #[test]

@@ -495,8 +495,67 @@ pub(super) fn ends_like_a_sentence(s: &str) -> bool {
         .ends_with(['.', '?', '!'])
 }
 
+// ------------------------------------------------------------------ context
+
+/// Tokens of the chat format around each message, and a margin for counts that are only
+/// estimates (Ollama: about 3.9 characters per token, the estimate assumes 4).
+const MESSAGE_TOKENS: usize = 8;
+const MARGIN_PERCENT: usize = 15;
+
+/// Refuses a request whose prompt and answer do not fit `n_ctx` tokens; 0 means unknown
+/// (specs/010-long-texts research R6). Nothing is ever shortened.
+pub fn fits_in(
+    req: &GenRequest,
+    n_ctx: u32,
+    count: impl Fn(&str) -> usize,
+) -> Result<(), crate::llm::LlmError> {
+    if n_ctx == 0 {
+        return Ok(());
+    }
+    let counted: usize = req
+        .messages()
+        .iter()
+        .map(|m| count(&m.content) + MESSAGE_TOKENS)
+        .sum();
+    let tokens = counted + counted * MARGIN_PERCENT / 100;
+    if tokens + req.max_tokens as usize >= n_ctx as usize {
+        return Err(crate::llm::LlmError::ContextFull { tokens, n_ctx });
+    }
+    Ok(())
+}
+
+/// [`fits_in`] with the engine's context and token count.
+pub fn fits(
+    engine: &dyn crate::llm::LlmEngine,
+    req: &GenRequest,
+) -> Result<(), crate::llm::LlmError> {
+    fits_in(req, engine.model_info().n_ctx, |t| engine.count_tokens(t))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn requests_must_fit_the_context() {
+        use crate::llm::LlmError;
+        // Pessimistic: three characters per token.
+        let count = |t: &str| t.chars().count().div_ceil(3);
+        let words = |n: usize| "The team met every week. ".repeat(n / 25 + 1)[..n].to_owned();
+        for n_ctx in [4096, 2048] {
+            let tone = tone(Audience::Manager, &words(2_000));
+            assert!(fits_in(&tone, n_ctx, count).is_ok(), "tone at {n_ctx}");
+            let frame = parts(Intent::Report, &words(3_500));
+            assert!(fits_in(&frame, n_ctx, count).is_ok(), "frame at {n_ctx}");
+            let pair = overlap(&words(3_000));
+            assert!(fits_in(&pair, n_ctx, count).is_ok(), "pair at {n_ctx}");
+        }
+        let big = parts(Intent::Report, &words(10_000));
+        assert!(matches!(
+            fits_in(&big, 2048, count),
+            Err(LlmError::ContextFull { n_ctx: 2048, .. })
+        ));
+        assert!(fits_in(&big, 0, count).is_ok());
+    }
+
     use super::*;
     use crate::llm::Role;
 

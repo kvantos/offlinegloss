@@ -488,6 +488,14 @@ fn cancel_closes_the_stream(engine: Engine) {
 
 /// An older server: offers lookup and suggest only (research R10).
 fn older_server(info_ok: bool) -> (String, std::thread::JoinHandle<()>) {
+    server_of(info_ok, &["lookup", "suggest"])
+}
+
+/// A server of version 0.0.9 that lists `operations` and no `features`.
+fn server_of(
+    info_ok: bool,
+    operations: &'static [&'static str],
+) -> (String, std::thread::JoinHandle<()>) {
     use axum::Json;
     use axum::http::StatusCode;
     use axum::response::IntoResponse;
@@ -514,7 +522,7 @@ fn older_server(info_ok: bool) -> (String, std::thread::JoinHandle<()>) {
                 Json(serde_json::json!({
                     "server_version": "0.0.9", "api_version": 1,
                     "engine": {"kind": "local"}, "models": [], "languages": ["zh", "en", "ru"],
-                    "dictionaries": [], "operations": ["lookup", "suggest"]
+                    "dictionaries": [], "operations": operations
                 }))
                 .into_response()
             }),
@@ -571,4 +579,39 @@ fn an_older_server_names_the_missing_operation() {
             assert!(e.to_string().contains(&want), "{e}");
         }
     }
+}
+
+/// 010 R11 (FR-025): a server of 008 is not sent what it cannot do; it says it is older.
+#[test]
+fn an_008_server_is_not_asked_for_long_texts_or_choices() {
+    let (base, _t) = server_of(
+        true,
+        &["lookup", "suggest", "write_check", "write_wordings"],
+    );
+    let remote = RemoteBackend::new(&base, Some(TOKEN)).unwrap();
+    let never = CancelFlag::new();
+    let long = "We left early. ".repeat(800);
+    let only = CheckRequest {
+        only: Some(vec![offlinegloss_core::write::Category::Grammar]),
+        ..CheckRequest::new(WRITE_TEXT)
+    };
+    let sections = CheckRequest {
+        sections: vec![offlinegloss_core::write::parts::SectionRef::Number(1)],
+        ..CheckRequest::new(WRITE_TEXT)
+    };
+    for req in [CheckRequest::new(long), only, sections] {
+        let e = remote.write_analyze(&req, &never, &mut |_| {}).unwrap_err();
+        assert!(matches!(e, LlmError::ServerTooOld(_)), "{e:?}");
+        assert_eq!(e.code(), "engine_unavailable");
+        assert!(
+            e.to_string()
+                .contains("the server is older than this client"),
+            "{e}"
+        );
+    }
+    // A short check without choices is sent as before (here the fake has no such path).
+    let e = remote
+        .write_analyze(&CheckRequest::new(WRITE_TEXT), &never, &mut |_| {})
+        .unwrap_err();
+    assert!(!matches!(e, LlmError::ServerTooOld(_)), "{e:?}");
 }

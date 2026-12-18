@@ -396,3 +396,52 @@ fn texts_that_are_declined() {
     assert!(run(&"We left. ".repeat(11_111)).is_ok());
     assert!(run(&"We left. ".repeat(11_200)).is_err());
 }
+
+/// 010 US2 (FR-013): with `only`, rules of other categories do not run and `write.off` is not
+/// used.
+#[test]
+fn only_the_chosen_rules_run() {
+    let text = "We utilize the tool in order to help the team. The report was written by Anna.";
+    let settings = WriteSettings {
+        off: vec![Category::SimplerWord],
+        ..WriteSettings::default()
+    };
+    let run = |only: Option<Vec<Category>>| {
+        let req = CheckRequest {
+            only,
+            ..CheckRequest::new(text)
+        };
+        let r = check_rules(&req, &settings, &Speller::default()).unwrap();
+        let mut c: Vec<Category> = r.findings.iter().map(|f| f.category).collect();
+        c.dedup();
+        (c, r.summary.off)
+    };
+    let (all, off) = run(None);
+    assert!(
+        !all.contains(&Category::SimplerWord) && all.contains(&Category::Passive),
+        "{all:?}"
+    );
+    assert_eq!(off, [Category::SimplerWord]);
+    let (chosen, off) = run(Some(vec![Category::SimplerWord]));
+    assert_eq!(chosen, [Category::SimplerWord]);
+    assert!(!off.contains(&Category::SimplerWord));
+}
+
+/// 010 SC-007: the rules check 30,000 characters in under 2 s. Release mode only:
+/// `cargo test --release -p offlinegloss-core --test write_rules -- --ignored`.
+#[test]
+#[ignore = "timing; run in release mode"]
+fn thirty_thousand_characters_in_two_seconds() {
+    let para = "We utilize the new tool in order to make the reports, and the reports were written by the team in the first quarter. ";
+    let mut text = String::new();
+    let mut i = 0;
+    while text.chars().count() < 30_000 {
+        text.push_str(&format!("## Part {i}\n\n{para}{para}{para}\n\n"));
+        i += 1;
+    }
+    let started = std::time::Instant::now();
+    let r = check_with(&text, Profile::Document, &WriteSettings::default());
+    let took = started.elapsed();
+    assert!(!r.findings.is_empty());
+    assert!(took < std::time::Duration::from_secs(2), "{took:?}");
+}

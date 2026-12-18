@@ -7,13 +7,17 @@ use std::path::PathBuf;
 use clap::{Args, Subcommand};
 use offlinegloss_core::CoreError;
 use offlinegloss_core::api::{
-    FindingsEvent, LoadState, StreamEvent, WordingsRequest, WordingsResult,
+    FindingsEvent, LoadState, PlanEvent, ProgressEvent, StreamEvent, WordingsRequest,
+    WordingsResult,
 };
 use offlinegloss_core::userdata::write_marks::{self, Marks};
 use offlinegloss_core::write::review::hide;
 use offlinegloss_core::write::{
     self, Analysis, Audience, Category, CheckRequest, CheckResult, Finding, Intent, ModelError,
-    ModelRun, Part, Place, Profile, Speller, analyze, check_rules, rules::spelling, wording,
+    ModelRun, NotRead, NotRun, Part, Place, Profile, Speller, analyze, check_rules,
+    parts::{self, SectionRef},
+    rules::spelling,
+    wording,
 };
 use serde_json::json;
 
@@ -37,6 +41,8 @@ enum WriteCmd {
     /// Suggest up to three other wordings for one place, with the language model. The text
     /// is not changed or stored
     Wordings(WordingsArgs),
+    /// List the sections of a text with their numbers and lengths, for --section. Instant
+    Sections(SectionsArgs),
     /// Go through the findings one by one and decide on each. The file changes only when
     /// you say so at the end
     Review(review::ReviewArgs),
@@ -107,12 +113,39 @@ struct KindArgs {
     profile: Option<Profile>,
 }
 
+/// Which checks and sections run (specs/010-long-texts contracts/cli.md).
+#[derive(Debug, Args)]
+pub(super) struct ChoiceArgs {
+    /// Run only these checks, e.g. spelling,grammar (names as in the summary; write.off is
+    /// not used then)
+    #[arg(long, value_delimiter = ',', value_name = "CHECKS")]
+    only: Vec<Category>,
+    /// Check only this section, by number or heading; repeatable (see `write sections`)
+    #[arg(long = "section", value_name = "N|HEADING")]
+    sections: Vec<SectionRef>,
+}
+
+impl ChoiceArgs {
+    pub(super) fn apply(&self, req: &mut CheckRequest) {
+        req.only = (!self.only.is_empty()).then(|| self.only.clone());
+        req.sections = self.sections.clone();
+    }
+}
+
+#[derive(Debug, Args)]
+struct SectionsArgs {
+    #[command(flatten)]
+    input: InputArgs,
+}
+
 #[derive(Debug, Args)]
 struct CheckArgs {
     #[command(flatten)]
     input: InputArgs,
     #[command(flatten)]
     kind: KindArgs,
+    #[command(flatten)]
+    choice: ChoiceArgs,
     /// The main message comes late on purpose
     #[arg(long)]
     indirect: bool,
@@ -183,6 +216,7 @@ pub fn run(ctx: &Ctx, args: &WriteArgs) -> CliResult {
     match &args.cmd {
         WriteCmd::Check(a) => check(ctx, a),
         WriteCmd::Wordings(a) => wordings(ctx, a),
+        WriteCmd::Sections(a) => sections(ctx, a),
         WriteCmd::Review(a) => review::run(ctx, a),
         WriteCmd::Words { cmd } => words(ctx, cmd),
         WriteCmd::Dismissed { cmd } => dismissed(ctx, cmd),
@@ -320,14 +354,22 @@ fn check(ctx: &Ctx, args: &CheckArgs) -> CliResult {
         model: args.engine.model.clone(),
         ..CheckRequest::new(text)
     };
+    args.choice.apply(&mut req);
     let marks = Marks::load(&ctx.db()?)?;
     let mut result = rules(ctx, &req, &marks, args.show_hidden)?;
+    if !args.ai {
+        // A chosen check that needs the model is named, not silently left out (FR-014).
+        result.summary.not_run.extend(write::needs_ai(&req));
+    }
     if !ctx.out.json {
         crate::out!("{}", findings::render(&ctx.out, &req.text, &result));
     }
     notes(&result);
     hidden_note(result.summary.hidden, args.show_hidden);
     if !args.ai {
+        if !ctx.out.json {
+            coverage(&result.summary.not_run, &[]);
+        }
         if ctx.out.json {
             ctx.out.print_json(&result);
         }
@@ -344,7 +386,7 @@ fn check(ctx: &Ctx, args: &CheckArgs) -> CliResult {
         show: args.show_hidden,
     };
     let before = result.findings.len();
-    let outcome = analyze::validate_length(&req.text)
+    let outcome = analyze::validate_request(&req)
         .map_err(CliError::from)
         .and_then(|()| {
             let backend = engine::select(ctx, &args.engine, &args.remote)?;
@@ -369,7 +411,7 @@ fn check(ctx: &Ctx, args: &CheckArgs) -> CliResult {
                         message: e.message(),
                     }),
                 });
-                e.exit_code()
+                if too_old(&e) { exit::OK } else { e.exit_code() }
             }
         };
         ctx.out.print_json(&result);
@@ -381,20 +423,40 @@ fn check(ctx: &Ctx, args: &CheckArgs) -> CliResult {
             for s in &a.skipped {
                 crate::errln!("note: {} not checked: {}", s.check, s.reason);
             }
+            let secs = run.ms.div_ceil(1000).max(1);
+            let took = if secs >= 120 {
+                format!("{} min", secs.div_ceil(60))
+            } else {
+                format!("{secs} s")
+            };
             let line = format!(
-                "AI check: {} · {} s",
+                "AI check: {} · {took}",
                 findings::count(a.findings.len(), "finding"),
-                run.ms.div_ceil(1000).max(1)
             );
             crate::outln!("\n{}", ctx.out.bold(&line));
+            let mut not_run = result.summary.not_run.clone();
+            not_run.extend(a.not_run.iter().cloned());
+            coverage(&not_run, &a.not_read);
             Ok(exit::OK)
         }
         Err(e) if e.code() == "cancelled" => {
             crate::errln!("[cancelled]");
             Ok(exit::CANCELLED)
         }
+        // The rule part stands; the server cannot do more (010 FR-025).
+        Err(e) if too_old(&e) => {
+            crate::outln!("\n{}", e.message());
+            Ok(exit::OK)
+        }
         Err(e) => Err(e),
     }
+}
+
+fn too_old(e: &CliError) -> bool {
+    matches!(
+        e,
+        CliError::Llm(offlinegloss_core::llm::LlmError::ServerTooOld(_))
+    )
 }
 
 /// How dismissed findings of the model part are treated.
@@ -428,7 +490,20 @@ fn model_part(
     let mut spinner: Option<Spinner> = None;
     let mut shown = before;
     // A server has settings of its own.
-    let off = &ctx.settings.write.off;
+    let run_settings = req.settings(&ctx.settings.write);
+    let off = &run_settings.off;
+    let email = req.profile == Some(Profile::Email);
+    let headings: Vec<(usize, String)> = parts::list(&req.text, email)
+        .map(|l| {
+            l.sections
+                .into_iter()
+                .map(|s| (s.number, s.heading))
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut status = String::from("Checking…");
+    let mut last: Option<ProgressEvent> = None;
+    let terminal = std::io::stderr().is_terminal() && !ctx.out.json;
     let result = backend
         .backend()
         .write_analyze(req, &interrupt.cancel, &mut |ev| {
@@ -453,18 +528,44 @@ fn model_part(
                     let e = f.as_mut();
                     write::leave_out(off, &mut e.findings, &mut e.main_message, &mut e.tone);
                     let n = dismissed.apply(&req.text, &mut f.findings);
-                    crate::out!("{}", step(ctx, &f, shown, n));
+                    for f in &mut f.findings {
+                        name_section(f, &headings);
+                    }
+                    crate::out!("{}", step(ctx, &f, shown, n, off));
                     shown += f.findings.len();
+                }
+                StreamEvent::Plan(p) if !ctx.out.json => {
+                    if let Some(h) = header.take() {
+                        crate::outln!("\n{}", ctx.out.dim(&h));
+                    }
+                    crate::errln!("{}", plan_line(&p, read_chars(req)));
+                }
+                StreamEvent::Progress(p) => {
+                    status = progress_line(&p, &headings);
+                    if !terminal && !ctx.out.json {
+                        crate::errln!("{status}");
+                    }
+                    last = Some(p);
                 }
                 _ => {}
             }
             if ready {
-                spinner = Some(Spinner::start(ctx, "Checking…"));
+                spinner = Some(Spinner::start(ctx, status.clone()));
             }
         });
     view.finish();
     if let Some(s) = &spinner {
         s.stop();
+    }
+    if let (Err(e), Some(p)) = (&result, &last)
+        && matches!(e, offlinegloss_core::llm::LlmError::Cancelled)
+        && !ctx.out.json
+    {
+        crate::errln!(
+            "not read: {} of {} requests to the model did not run; check the rest with --section",
+            p.requests - p.done,
+            p.requests
+        );
     }
     let (mut analysis, run) = result?;
     let a = &mut analysis;
@@ -474,7 +575,7 @@ fn model_part(
 }
 
 /// The lines for one finished request; `hidden` findings of it were left out.
-fn step(ctx: &Ctx, f: &FindingsEvent, shown: usize, hidden: usize) -> String {
+fn step(ctx: &Ctx, f: &FindingsEvent, shown: usize, hidden: usize, off: &[Category]) -> String {
     let mut s = String::new();
     if let Some(i) = f.intent {
         let name = i.as_str().replace('_', "-");
@@ -491,7 +592,7 @@ fn step(ctx: &Ctx, f: &FindingsEvent, shown: usize, hidden: usize) -> String {
     if let Some(t) = f.tone.as_ref().filter(|t| t.fits) {
         s.push_str(&format!("Tone: fits. {}\n", findings::visible(&t.reason)));
     }
-    let off = |c: Category| ctx.settings.write.off.contains(&c);
+    let off = |c: Category| off.contains(&c);
     let nothing_missing = hidden == 0
         && !f
             .findings
@@ -501,6 +602,164 @@ fn step(ctx: &Ctx, f: &FindingsEvent, shown: usize, hidden: usize) -> String {
         s.push_str("Parts: nothing is missing.\n");
     }
     s + &findings::rows(&ctx.out, &f.findings, shown)
+}
+
+/// The line before the requests of a long text (FR-020).
+/// Characters the model part reads: the whole text or the chosen sections.
+fn read_chars(req: &CheckRequest) -> usize {
+    let email = req.profile == Some(Profile::Email);
+    let doc = write::text::Document::parse(&req.text, email);
+    let all = parts::sections(&doc);
+    match parts::choose(&all, &req.text, &req.sections) {
+        Ok(chosen) if !chosen.is_empty() => all
+            .iter()
+            .filter(|s| chosen.contains(&s.number))
+            .map(|s| parts::chars(&req.text, &s.span))
+            .sum(),
+        _ => req.text.chars().count(),
+    }
+}
+
+fn plan_line(p: &PlanEvent, chars: usize) -> String {
+    let mut what = Vec::new();
+    if p.parts > 0 {
+        what.push(findings::count(p.parts, "tone part"));
+    }
+    what.extend(
+        p.checks
+            .iter()
+            .filter(|c| c.as_str() != "tone")
+            .map(|c| c.replace('_', " ")),
+    );
+    format!(
+        "Reading {} characters in {} ({}). About {}. Ctrl-C stops and keeps what is found.",
+        thousands(chars),
+        findings::count(p.requests, "request"),
+        what.join(", "),
+        minutes(p.estimate_secs)
+    )
+}
+
+fn minutes(secs: u32) -> String {
+    match secs {
+        0..90 => format!("{} s", secs.max(1)),
+        _ => format!("{} minutes", secs.div_ceil(60)),
+    }
+}
+
+/// `[34/89] grammar · section 7 "Cloud costs" · about 12 minutes left`.
+fn progress_line(p: &ProgressEvent, headings: &[(usize, String)]) -> String {
+    let mut s = format!("[{}/{}] {}", p.done, p.requests, p.check);
+    if let Some(n) = p.section {
+        s.push_str(&format!(" · {}", section_name(n, headings)));
+    }
+    if p.done < p.requests {
+        s.push_str(&format!(" · about {} left", minutes(p.remaining_secs)));
+    }
+    s
+}
+
+fn section_name(n: usize, headings: &[(usize, String)]) -> String {
+    match headings.iter().find(|(m, _)| *m == n) {
+        Some((_, h)) if !h.is_empty() => format!("section {n} “{}”", findings::visible(h)),
+        _ => format!("section {n}"),
+    }
+}
+
+/// Tone and grammar findings of a long text say where they are.
+fn name_section(f: &mut Finding, headings: &[(usize, String)]) {
+    if let Some(n) = f.section {
+        f.reason = format!("In {}: {}", section_name(n, headings), f.reason);
+    }
+}
+
+/// What did not run or was not read, so that no finding is not mistaken for no problem
+/// (FR-018).
+fn coverage(not_run: &[NotRun], not_read: &[NotRead]) {
+    fn why(reason: &str) -> &str {
+        match reason {
+            "needs_ai" => "they need the AI check; add --ai",
+            "whole_text" => "they need the whole text, and sections were chosen",
+            "not_report" => "the text is not a report",
+            "unreadable" => "the model's answer could not be read",
+            "cancelled" => "the check was stopped",
+            "too_long" => "too long for the model's context",
+            other => other,
+        }
+    }
+    let mut reasons: Vec<&str> = Vec::new();
+    for n in not_run {
+        if !reasons.contains(&n.reason.as_str()) {
+            reasons.push(&n.reason);
+        }
+    }
+    for r in reasons {
+        let checks: Vec<String> = not_run
+            .iter()
+            .filter(|n| n.reason == r)
+            .map(|n| n.check.replace('_', " "))
+            .collect();
+        crate::outln!("not run: {} ({})", checks.join(", "), why(r));
+    }
+    for n in not_read {
+        let name = if n.heading.is_empty() {
+            format!("section {}", n.number)
+        } else {
+            format!("section {} “{}”", n.number, findings::visible(&n.heading))
+        };
+        crate::outln!("not read: {} in {name} ({})", n.check, why(&n.reason));
+    }
+}
+
+/// `write sections` (FR-016).
+fn sections(ctx: &Ctx, args: &SectionsArgs) -> CliResult {
+    let text = read_text(&args.input)?;
+    let email = ctx.settings.write.profile_for(None, None, &text) == Profile::Email;
+    let list = parts::list(&text, email)?;
+    if ctx.out.json {
+        ctx.out.print_json(&list);
+        return Ok(exit::OK);
+    }
+    let width = list
+        .sections
+        .iter()
+        .map(|s| s.heading.chars().count())
+        .max()
+        .unwrap_or(0)
+        .clamp(26, 60);
+    crate::outln!(" #  {:<width$}  {:>6}", "HEADING", "CHARS");
+    for s in &list.sections {
+        let heading = if s.number == 0 {
+            "(before the first heading)".to_owned()
+        } else {
+            findings::visible(&s.heading)
+        };
+        crate::outln!(
+            "{:>2}  {heading:<width$}  {:>6}",
+            s.number,
+            thousands(s.chars)
+        );
+    }
+    crate::outln!(
+        "\n{} · {} characters · the AI check reads up to {}",
+        findings::count(list.sections.len(), "section"),
+        thousands(list.chars),
+        thousands(analyze::MAX_LONG_CHARS)
+    );
+    Ok(exit::OK)
+}
+
+/// `24,033`.
+fn thousands(n: usize) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
 }
 
 /// The place and the problem of `write wordings`, and whether a fact is missing there.

@@ -1,6 +1,7 @@
 //! 003 T019: the server keeps no request text: after a session with marker strings in
 //! text, word, context, queries and results, the markers appear in no file under the data
-//! directory and not in the request log (SC-007, FR-007).
+//! directory and not in the request log (SC-007, FR-007). 010: also headings, chosen sections
+//! and the events of a long check (FR-029).
 
 mod common;
 
@@ -111,6 +112,36 @@ async fn no_request_text_in_files_or_log() {
         .unwrap();
     assert_eq!(r.status(), 200);
 
+    // 010: sections with marked headings, and a long check with plan and progress events.
+    let mut long = String::new();
+    for i in 0..30 {
+        long.push_str(&format!("## Qzvquery7734 part {i}\n\n"));
+        long.push_str(&"We utilize the Qzvtext7731 tool for the team every week. ".repeat(6));
+        long.push_str("\n\n");
+    }
+    let r = c
+        .post(s.url("/v1/write/sections"))
+        .json(&json!({"text": long}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    let r = c
+        .post(s.url("/v1/write/check"))
+        .json(
+            &json!({"text": long, "parts": ["model"], "only": ["tone"], "intent": "report",
+                      "sections": ["Qzvquery7734 part 3", 4], "stream": true}),
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    let body = r.text().await.unwrap();
+    assert!(
+        body.contains("event: plan") && body.contains("event: done"),
+        "{body}"
+    );
+
     let mut all = Vec::new();
     files(e.data.dir.path(), &mut all);
     assert!(all.iter().any(|p| p.ends_with("user.db")), "{all:?}");
@@ -125,7 +156,7 @@ async fn no_request_text_in_files_or_log() {
         }
     }
     let log = e.log_lines();
-    assert_eq!(log.len(), 11, "{log:?}");
+    assert_eq!(log.len(), 13, "{log:?}");
     for line in &log {
         for m in MARKERS {
             assert!(!line.contains(m), "{line}");

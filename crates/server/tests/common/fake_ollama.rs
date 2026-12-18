@@ -27,6 +27,8 @@ pub enum Reply {
         parts: Vec<String>,
         delay_ms: u64,
         done_reason: String,
+        /// `prompt_eval_count` of the `done` line, when set.
+        prompt_eval_count: Option<u64>,
     },
     /// An HTTP error with Ollama's `{"error": …}` body.
     Status(u16, String),
@@ -44,6 +46,17 @@ impl Reply {
             parts: parts.iter().map(|p| (*p).to_owned()).collect(),
             delay_ms,
             done_reason: "stop".into(),
+            prompt_eval_count: None,
+        }
+    }
+
+    /// `parts`, then `done` with `done_reason` and `prompt_eval_count`.
+    pub fn ended(parts: &[&str], done_reason: &str, prompt_eval_count: Option<u64>) -> Self {
+        Reply::Parts {
+            parts: parts.iter().map(|p| (*p).to_owned()).collect(),
+            delay_ms: 0,
+            done_reason: done_reason.into(),
+            prompt_eval_count,
         }
     }
 }
@@ -191,7 +204,8 @@ async fn chat(
             parts,
             delay_ms,
             done_reason,
-        } => (parts, delay_ms, Ok(done_reason)),
+            prompt_eval_count,
+        } => (parts, delay_ms, Ok((done_reason, prompt_eval_count))),
         Reply::FailAfter(parts, msg) => (parts, 0, Err(msg)),
     };
     let (tx, rx) = tokio::sync::mpsc::channel::<Result<String, Infallible>>(1);
@@ -214,10 +228,13 @@ async fn chat(
             }
         }
         let last = match end {
-            Ok(reason) => {
+            Ok((reason, read)) => {
                 let mut done = msg("", true);
                 done["done_reason"] = json!(reason);
                 done["eval_count"] = json!(n);
+                if let Some(read) = read {
+                    done["prompt_eval_count"] = json!(read);
+                }
                 done
             }
             Err(e) => json!({ "error": e }),

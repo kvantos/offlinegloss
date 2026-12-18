@@ -346,3 +346,27 @@ fn a_review_stores_no_text() {
         }
     }
 }
+
+/// 010 (FR-019): `write review` takes `--only` and `--section` like `write check`.
+#[test]
+fn review_with_only_and_sections() {
+    let e = env();
+    let doc = "# Costs\n\nWe utilize the tool.\n\n# Plans\n\nWe commence today.\n";
+    std::fs::write(file(&e), doc).unwrap();
+    // Only the section "Plans": the first question is about "commence".
+    let (code, out, err) = review(&e, &["--section", "Plans"], "q\n");
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        out.contains("[commence]") && !out.contains("[utilize]"),
+        "{out}"
+    );
+    let (code, out, _) = review(&e, &["--only", "passive"], "q\n");
+    assert_eq!(code, 0);
+    assert!(
+        !out.contains("[utilize]") && !out.contains("[commence]"),
+        "{out}"
+    );
+    let (code, _, err) = review(&e, &["--section", "Budget"], "");
+    assert_eq!(code, 2, "{err}");
+    assert!(err.contains("Costs") && err.contains("Plans"), "{err}");
+}

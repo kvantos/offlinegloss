@@ -24,7 +24,8 @@ use offlinegloss_core::llm::explain::{self, ExplanationBody};
 use offlinegloss_core::llm::translate;
 use offlinegloss_core::paths::Paths;
 use offlinegloss_core::write::{
-    CheckRequest, CheckResult, Part, WriteSettings, validate_text, wording,
+    Category, CheckRequest, CheckResult, Part, WriteSettings, parts::SectionRef, validate_text,
+    wording,
 };
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
@@ -93,8 +94,8 @@ pub struct ExplainArgs {
 /// `check_text` arguments.
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct CheckArgs {
-    /// The English text (at most 100,000 characters; 10,000 with `ai`). An email may start
-    /// with a line "Subject: …".
+    /// The English text (at most 100,000 characters; 30,000 with `ai`, or 30,000 in the
+    /// chosen sections). An email may start with a line "Subject: …".
     pub text: String,
     /// What the text is for (default: proposed by the model when `ai` is true).
     #[schemars(extend("enum" = ["email", "request", "introduction", "announcement", "apology", "reply", "out_of_office", "report"]))]
@@ -112,6 +113,25 @@ pub struct CheckArgs {
     pub ai: Option<bool>,
     /// An installed model id to use with `ai` instead of the configured one.
     pub model: Option<String>,
+    /// Run only these checks, e.g. ["spelling", "grammar"] (names as in the findings).
+    pub only: Option<Vec<String>>,
+    /// Check only these sections, by number or heading, as list_sections gives them.
+    pub sections: Option<Vec<SectionArg>>,
+}
+
+/// A section by its number or its heading.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(untagged)]
+pub enum SectionArg {
+    Number(usize),
+    Heading(String),
+}
+
+/// `list_sections` arguments.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct SectionsArgs {
+    /// The English text.
+    pub text: String,
 }
 
 /// `suggest_wordings` arguments.
@@ -242,7 +262,9 @@ impl Tools {
                        long or hard sentences, simpler words, fillers, passive, vague and harsh \
                        words, spelling and, with ai=true, missing parts, the main message, tone \
                        and grammar. It gives advice for the user to decide on; do not apply it \
-                       without asking. Instant without ai.",
+                       without asking. Instant without ai. Long texts take minutes with ai; use \
+                       only (for example [\"spelling\", \"grammar\"]) or sections from \
+                       list_sections to make it shorter.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn check_text(
@@ -266,6 +288,19 @@ impl Tools {
             })
             .await;
         Ok(answer(r, check_text))
+    }
+
+    #[tool(
+        description = "Lists the sections of the user's own English text: number, heading and \
+                       length, for the sections argument of check_text. Instant.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn list_sections(
+        &self,
+        Parameters(a): Parameters<SectionsArgs>,
+    ) -> Result<CallToolResult, McpError> {
+        let req = offlinegloss_core::write::parts::SectionsRequest { text: a.text };
+        Ok(answer(ops::sections(&req), sections_text))
     }
 
     #[tool(
@@ -431,6 +466,18 @@ impl Progress {
                 format!("{} characters translated", self.chars)
             }
             StreamEvent::Findings(f) => format!("{} checked", f.check),
+            StreamEvent::Plan(p) => format!(
+                "{} requests to the model, about {} min",
+                p.requests,
+                p.estimate_secs.div_ceil(60)
+            ),
+            StreamEvent::Progress(p) => format!(
+                "{} of {} requests ({}), about {} min left",
+                p.done,
+                p.requests,
+                p.check,
+                p.remaining_secs.div_ceil(60)
+            ),
         };
         // Load progress and text arrive many times a second: at most one message per
         // PROGRESS_EVERY, never the same one twice. The others always go out.
@@ -520,6 +567,24 @@ fn check_request(a: CheckArgs) -> Result<CheckRequest, ApiError> {
     if a.ai.unwrap_or_default() {
         parts.push(Part::Model);
     }
+    let only = match a.only {
+        None => None,
+        Some(names) => Some(
+            names
+                .into_iter()
+                .map(|n| parsed("only", Some(n)).map(Option::unwrap))
+                .collect::<Result<Vec<Category>, _>>()?,
+        ),
+    };
+    let sections = a
+        .sections
+        .unwrap_or_default()
+        .into_iter()
+        .map(|s| match s {
+            SectionArg::Number(n) => SectionRef::Number(n),
+            SectionArg::Heading(h) => SectionRef::Heading(h),
+        })
+        .collect();
     Ok(CheckRequest {
         intent: parsed("intent", a.intent)?,
         audience: parsed("audience", a.audience)?,
@@ -527,6 +592,8 @@ fn check_request(a: CheckArgs) -> Result<CheckRequest, ApiError> {
         indirect: a.indirect.unwrap_or_default(),
         parts,
         model: a.model,
+        only,
+        sections,
         ..CheckRequest::new(a.text)
     })
 }
@@ -693,6 +760,15 @@ fn check_text(r: &CheckResult) -> String {
     for s in &r.summary.skipped {
         out.push_str(&format!("Not checked: {} ({})\n", s.check, s.reason));
     }
+    for n in &r.summary.not_run {
+        out.push_str(&format!("Not run: {} ({})\n", n.check, n.reason));
+    }
+    for n in &r.summary.not_read {
+        out.push_str(&format!(
+            "Not read: {} in section {} \"{}\" ({})\n",
+            n.check, n.number, n.heading, n.reason
+        ));
+    }
     if let Some(e) = r.model.as_ref().and_then(|m| m.error.as_ref()) {
         out.push_str(&format!("The AI check failed: {}\n", e.message));
     }
@@ -709,6 +785,23 @@ fn check_text(r: &CheckResult) -> String {
         let off: Vec<String> = s.off.iter().map(|c| c.label()).collect();
         out.push_str(&format!(" · off: {}", off.join(", ")));
     }
+    out
+}
+
+fn sections_text(r: &offlinegloss_core::write::parts::SectionsResult) -> String {
+    let mut out: String = r
+        .sections
+        .iter()
+        .map(|s| {
+            let heading = if s.number == 0 {
+                "(before the first heading)"
+            } else {
+                &s.heading
+            };
+            format!("{}  {heading}  {}\n", s.number, s.chars)
+        })
+        .collect();
+    out.push_str(&format!("{} characters", r.chars));
     out
 }
 

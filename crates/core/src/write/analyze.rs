@@ -13,25 +13,51 @@ use super::prompt::{self, MAIN_MESSAGE};
 use super::rules::Raw;
 use super::text::{BlockKind, CharMap, Document, Section, Sentence, Span, fold};
 use super::{
-    Category, CheckRequest, Finding, MainMessage, Origin, Priority, Skipped, Tone, WriteSettings,
+    Category, CheckRequest, Finding, MainMessage, NotRead, NotRun, Origin, Priority, SectionRead,
+    Skipped, Tone, WriteSettings,
 };
 use crate::cancel::CancelFlag;
 use crate::llm::{GenEnd, GenRequest, LlmEngine, LlmError, PromptFormat, strip_think};
 use crate::{CoreError, Result};
 
-/// Longest text of the model part, in characters (data-model.md §1 CheckRequest.text).
-pub const MAX_MODEL_CHARS: usize = 10_000;
+/// Up to this many characters the model part reads the text in one request each, as in 008
+/// (specs/010-long-texts research R2).
+pub const SINGLE_REQUEST_CHARS: usize = 10_000;
+/// Longest text of the model part, whole or chosen sections together (010 FR-001).
+pub const MAX_LONG_CHARS: usize = 30_000;
 /// The main message is early when it is in one of the first sentences (FR-016).
 const EARLY_SENTENCES: usize = 3;
 /// The retry is not greedy: the same question would give the same unreadable answer.
 const RETRY_TEMPERATURE: f32 = 0.3;
 
+/// The limit of the model part for `req`: the whole text, or the chosen sections together
+/// (specs/010-long-texts FR-001, FR-017). Unknown sections are refused with the list.
+pub fn validate_request(req: &super::CheckRequest) -> Result<()> {
+    if req.sections.is_empty() {
+        return validate_length(&req.text);
+    }
+    let doc = super::text::Document::parse(&req.text, req.profile == Some(super::Profile::Email));
+    let all = super::parts::sections(&doc);
+    let chosen = super::parts::choose(&all, &req.text, &req.sections)?;
+    let chars = all
+        .iter()
+        .filter(|s| chosen.contains(&s.number))
+        .map(|s| super::parts::chars(&req.text, &s.span))
+        .sum();
+    validate_chars(chars)
+}
+
 /// Refuses texts that are too long for the model part.
 pub fn validate_length(text: &str) -> Result<()> {
-    let chars = text.chars().count();
-    if chars > MAX_MODEL_CHARS {
+    validate_chars(text.chars().count())
+}
+
+/// [`validate_length`] for a count, e.g. of chosen sections.
+pub fn validate_chars(chars: usize) -> Result<()> {
+    if chars > MAX_LONG_CHARS {
         return Err(CoreError::InvalidInput(format!(
-            "the text has {chars} characters; the AI check takes at most {MAX_MODEL_CHARS}"
+            "the text has {chars} characters; the AI check reads at most {MAX_LONG_CHARS}. \
+             Choose sections to check a longer text"
         )));
     }
     Ok(())
@@ -41,7 +67,7 @@ pub fn validate_length(text: &str) -> Result<()> {
 
 /// Lowercase runs of letters and digits with their places; everything else is ignored when
 /// words are compared, so quotes may differ in punctuation, spacing and capitals.
-pub(super) fn tokens(s: &str) -> Vec<(String, Span)> {
+pub(crate) fn tokens(s: &str) -> Vec<(String, Span)> {
     let mut out: Vec<(String, Span)> = Vec::new();
     for (i, c) in s.char_indices() {
         if !c.is_alphanumeric() {
@@ -59,7 +85,7 @@ pub(super) fn tokens(s: &str) -> Vec<(String, Span)> {
     out
 }
 
-pub(super) fn same_words(a: &str, b: &str) -> bool {
+pub(crate) fn same_words(a: &str, b: &str) -> bool {
     let (a, b) = (tokens(a), tokens(b));
     a.iter().map(|t| &t.0).eq(b.iter().map(|t| &t.0))
 }
@@ -136,8 +162,8 @@ fn asks(s: &str, lang: &LanguageRules) -> bool {
 
 /// The text of one check, prepared for looking up answers.
 pub struct Checked<'a> {
-    doc: Document<'a>,
-    quotes: Quotes<'a>,
+    pub(super) doc: Document<'a>,
+    pub(super) quotes: Quotes<'a>,
     lang: &'static LanguageRules,
 }
 
@@ -228,7 +254,7 @@ impl<'a> Checked<'a> {
 
     /// Places of a part. Models sometimes join sentences that are apart in the text; the
     /// first one then counts.
-    fn find_part(&self, quote: &str) -> Vec<Span> {
+    pub(super) fn find_part(&self, quote: &str) -> Vec<Span> {
         let places = self.quotes.find(quote);
         if !places.is_empty() {
             return places;
@@ -352,13 +378,80 @@ impl<'a> Checked<'a> {
         }))
     }
 
+    /// The overlap answer for two sections asked alone (specs/010-long-texts research R4): one
+    /// quote in each. Quotes that cannot be placed still count when the sections share at
+    /// least [`super::parts::PAIR_SURE`] of their words; the places are then their headings.
+    /// The outer `None`: the answer cannot be read; the inner one: no overlap.
+    pub fn pair(
+        &self,
+        raw: &str,
+        first: &super::parts::SectionInfo,
+        second: &super::parts::SectionInfo,
+        similarity: f32,
+    ) -> Option<Option<OverlapAnswer>> {
+        let v = json_value(raw, '{', '}')?;
+        let field = |k: &str| v.get(k).and_then(Value::as_str);
+        let (a, b) = (field("first")?, field("second")?);
+        if !field("same")?.eq_ignore_ascii_case("yes") {
+            return Some(None);
+        }
+        let place = |quote: &str, s: &super::parts::SectionInfo| {
+            self.find_part(quote)
+                .into_iter()
+                .find(|p| s.span.contains(&p.start))
+        };
+        let places = match (place(a, first), place(b, second)) {
+            (Some(x), Some(y)) => Some([x, y]),
+            _ => match (place(b, first), place(a, second)) {
+                (Some(x), Some(y)) => Some([x, y]),
+                _ => None,
+            },
+        };
+        let of = |s: &Span| &self.doc.text[s.clone()];
+        // A rewritten quote is not in the text at all; one found elsewhere (the same
+        // sentence twice, another section) is no pair.
+        let rewritten = || {
+            let found = [a, b].map(|q| self.find_part(q));
+            found.iter().any(Vec::is_empty)
+                && found
+                    .iter()
+                    .flatten()
+                    .all(|p| first.span.contains(&p.start) || second.span.contains(&p.start))
+        };
+        let places = match places {
+            Some([x, y]) if other_figures(of(&x), of(&y)) => return Some(None),
+            Some(p) => p,
+            None if similarity >= super::parts::PAIR_SURE
+                && rewritten()
+                && !first.heading_span.is_empty()
+                && !second.heading_span.is_empty() =>
+            {
+                [first.heading_span.clone(), second.heading_span.clone()]
+            }
+            None => return Some(None),
+        };
+        Some(Some(OverlapAnswer {
+            headings: [first.heading.clone(), second.heading.clone()],
+            places,
+        }))
+    }
+
     /// `None`: the answer cannot be read.
     pub fn tone(&self, raw: &str) -> Option<ToneAnswer> {
+        self.tone_in(raw, |_| true)
+    }
+
+    /// [`Checked::tone`] for a part: the words count only where `within` says (010).
+    pub fn tone_in(&self, raw: &str, within: impl Fn(&Span) -> bool) -> Option<ToneAnswer> {
         let v = json_value(raw, '{', '}')?;
         let field = |k: &str| v.get(k).and_then(Value::as_str);
         let said = field("tone")?;
         let tone = *prompt::TONES.iter().find(|t| same_words(t, said))?;
-        let place = self.quotes.find(field("words")?).into_iter().next();
+        let place = self
+            .quotes
+            .find(field("words")?)
+            .into_iter()
+            .find(|p| within(p));
         // Small models call almost every text "demanding" but then quote nothing (S1).
         let verdict = match &place {
             Some(_) => tone,
@@ -389,7 +482,7 @@ impl<'a> Checked<'a> {
     }
 
     /// Short forms, when the reader and the rest of the text are formal (FR-019).
-    fn contractions(&self, tone: Option<&str>) -> Vec<Span> {
+    pub(super) fn contractions(&self, tone: Option<&str>) -> Vec<Span> {
         let formal = |kind: BlockKind, list: &[String]| {
             self.doc
                 .blocks
@@ -464,7 +557,7 @@ fn is_correction(lang: &LanguageRules, original: &str, corrected: &str) -> bool 
 }
 
 /// Both have figures, but none in common: they tell different facts.
-fn other_figures(a: &str, b: &str) -> bool {
+pub(super) fn other_figures(a: &str, b: &str) -> bool {
     let figures = |s: &str| -> Vec<String> {
         s.split_whitespace()
             .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()))
@@ -579,6 +672,12 @@ pub struct Analysis {
     pub findings: Vec<Finding>,
     pub skipped: Vec<Skipped>,
     pub answers: Vec<Answer>,
+    /// Chosen checks that did not run (specs/010-long-texts data-model §4).
+    pub not_run: Vec<NotRun>,
+    /// Sections a check could not read.
+    pub not_read: Vec<NotRead>,
+    /// The sections read, when the text was read in parts.
+    pub sections: Vec<SectionRead>,
 }
 
 /// What one finished request adds, passed on at once (research R5). A request without a
@@ -605,19 +704,34 @@ pub enum Step {
     Grammar {
         findings: Vec<Finding>,
     },
+    /// The requests of a text read in parts, before the first of them (010 FR-020).
+    Plan {
+        requests: usize,
+        parts: usize,
+        checks: Vec<&'static str>,
+        estimate_secs: u32,
+    },
+    /// After each request of a text read in parts.
+    Progress {
+        done: usize,
+        requests: usize,
+        check: &'static str,
+        section: Option<usize>,
+        remaining_secs: u32,
+    },
 }
 
-struct Runner<'a> {
-    engine: &'a dyn LlmEngine,
-    cancel: &'a CancelFlag,
-    answers: Vec<Answer>,
-    skipped: Vec<Skipped>,
+pub(super) struct Runner<'a> {
+    pub(super) engine: &'a dyn LlmEngine,
+    pub(super) cancel: &'a CancelFlag,
+    pub(super) answers: Vec<Answer>,
+    pub(super) skipped: Vec<Skipped>,
 }
 
 impl Runner<'_> {
     /// [`ask_twice`]; without a readable answer the check is listed as skipped and the others
     /// still count (FR-020).
-    fn ask<T>(
+    pub(super) fn ask<T>(
         &mut self,
         check: Check,
         req: GenRequest,
@@ -652,7 +766,19 @@ pub(super) fn ask_twice<T>(
             req.temperature = RETRY_TEMPERATURE;
         }
         let started = Instant::now();
-        let out = engine.generate(&req, cancel, &mut |_| {})?;
+        let out = match engine.generate(&req, cancel, &mut |_| {}) {
+            // An answer the context cut is unreadable; asking again would cut it again.
+            Err(LlmError::AnswerCut) => {
+                answers.push(Answer {
+                    check,
+                    raw: String::new(),
+                    readable: false,
+                    ms: started.elapsed().as_millis() as u64,
+                });
+                return Ok((None, answers));
+            }
+            r => r?,
+        };
         if out.end == GenEnd::Cancelled || cancel.is_cancelled() {
             return Err(LlmError::Cancelled);
         }
@@ -681,15 +807,15 @@ pub(super) fn needs_general_model(engine: &dyn LlmEngine) -> std::result::Result
 }
 
 /// Turns checked answers into findings with ids in the order they come.
-struct Findings<'a> {
-    text: &'a str,
-    map: CharMap,
-    off: &'a [Category],
-    count: usize,
+pub(super) struct Findings<'a> {
+    pub(super) text: &'a str,
+    pub(super) map: CharMap,
+    pub(super) off: &'a [Category],
+    pub(super) count: usize,
 }
 
 impl Findings<'_> {
-    fn add(&mut self, raw: Vec<Raw>) -> Vec<Finding> {
+    pub(super) fn add(&mut self, raw: Vec<Raw>) -> Vec<Finding> {
         raw.into_iter()
             .filter(|f| !self.off.contains(&f.category))
             .map(|f| {
@@ -705,7 +831,12 @@ impl Findings<'_> {
     }
 }
 
-fn raw(category: Category, rule: &'static str, places: Vec<Span>, reason: String) -> Raw {
+pub(super) fn raw(
+    category: Category,
+    rule: &'static str,
+    places: Vec<Span>,
+    reason: String,
+) -> Raw {
     Raw {
         category,
         rule,
@@ -716,9 +847,135 @@ fn raw(category: Category, rule: &'static str, places: Vec<Span>, reason: String
     }
 }
 
-/// Runs the model part over `req.text`. `on_step` gets the result of each request as soon
-/// as it is there. Translation-only models are refused (FR-022); cancelling returns
-/// [`LlmError::Cancelled`].
+/// What the parts answer means: findings and the main message (FR-016).
+pub(super) fn parts_findings(
+    intent: Intent,
+    indirect: bool,
+    a: PartsAnswer,
+    text: &str,
+    map: &CharMap,
+) -> (Vec<Raw>, Option<MainMessage>) {
+    let lang = en::rules();
+    let mut found = Vec::new();
+    for part in a.missing {
+        let t = lang.part(intent, part).expect("every part has a text");
+        let mut f = raw(Category::MissingPart, part, Vec::new(), t.missing.clone());
+        f.suggestions = t.phrases.clone();
+        found.push(f);
+    }
+    let mut main_message = None;
+    if let Some((place, early)) = a.main_message {
+        // Bad news and apologies may start with the context (FR-016).
+        if !early && intent != Intent::Apology && !indirect {
+            let mut f = raw(
+                Category::MainMessage,
+                "late",
+                vec![place.clone()],
+                lang.reason("main_message_late", &[]),
+            );
+            f.priority = Priority::Normal;
+            found.push(f);
+        }
+        main_message = Some(MainMessage {
+            quote: text[place.clone()].to_owned(),
+            start: map.char_at(place.start),
+            end: map.char_at(place.end),
+            early,
+        });
+    }
+    (found, main_message)
+}
+
+/// The reader as the reasons name them.
+pub(super) fn reader(audience: Audience) -> String {
+    en::rules().reason(&format!("reader_{}", audience.as_str()), &[])
+}
+
+/// What a tone answer means: a finding for a mismatch with words, and the verdict.
+pub(super) fn tone_findings(audience: Audience, a: &ToneAnswer) -> (Option<Raw>, Tone) {
+    let lang = en::rules();
+    let reader = reader(audience);
+    let rule = match a.tone {
+        "demanding" => Some("demanding"),
+        "blaming" => Some("blaming"),
+        "too casual" => Some("too_casual"),
+        "too formal" => Some("too_formal"),
+        _ => None,
+    };
+    let own = lang.reason(
+        &format!("tone_{}", rule.unwrap_or("fits")),
+        &[("reader", &reader)],
+    );
+    let found = match (rule, &a.place) {
+        (Some(rule), Some(place)) => {
+            Some(raw(Category::Tone, rule, vec![place.clone()], own.clone()))
+        }
+        _ => None,
+    };
+    let tone = Tone {
+        fits: rule.is_none(),
+        reason: a.reason.clone().unwrap_or(own),
+    };
+    (found, tone)
+}
+
+/// The finding about short forms, for formal readers (FR-019); `within` limits the places.
+pub(super) fn contractions_finding(
+    checked: &Checked,
+    audience: Audience,
+    tone: Option<&str>,
+    within: impl Fn(&Span) -> bool,
+) -> Option<Raw> {
+    if !matches!(audience, Audience::Manager | Audience::External) {
+        return None;
+    }
+    let places: Vec<Span> = checked
+        .contractions(tone)
+        .into_iter()
+        .filter(within)
+        .collect();
+    let first = places.first()?;
+    let word = fold(&checked.doc.text[first.clone()]);
+    let mut f = raw(
+        Category::Tone,
+        "contractions",
+        places.clone(),
+        en::rules().reason(
+            "contractions",
+            &[("reader", &reader(audience)), ("word", &word)],
+        ),
+    );
+    f.priority = Priority::Low;
+    Some(f)
+}
+
+/// The intent: the given one, the model's proposal when a chosen check needs it (FR-015), or
+/// the one the kind of text suggests.
+pub(super) fn intent_of(
+    run: &mut Runner,
+    req: &CheckRequest,
+    settings: &WriteSettings,
+    text_for_model: &str,
+) -> std::result::Result<(Intent, bool), LlmError> {
+    if let Some(i) = req.intent {
+        return Ok((i, false));
+    }
+    let fallback = if settings.profile_for(req.profile, None, &req.text) == Profile::Email {
+        Intent::Email
+    } else {
+        Intent::Report
+    };
+    if !super::plan::Kind::Intent.needed(&settings.off) {
+        return Ok((fallback, false));
+    }
+    let asked = run.ask(Check::Intent, prompt::intent(text_for_model), parse_intent)?;
+    Ok((asked.unwrap_or(fallback), true))
+}
+
+/// Runs the model part over `req.text`, or over its chosen sections. `on_step` gets the result
+/// of each request as soon as it is there. Translation-only models are refused (FR-022);
+/// cancelling returns [`LlmError::Cancelled`]. Texts up to [`SINGLE_REQUEST_CHARS`] are read
+/// as in 008; longer ones and chosen sections part by part (specs/010-long-texts).
 pub fn analyze(
     engine: &dyn LlmEngine,
     req: &CheckRequest,
@@ -727,9 +984,13 @@ pub fn analyze(
     on_step: &mut dyn FnMut(Step),
 ) -> std::result::Result<Analysis, LlmError> {
     super::validate_text(&req.text)?;
-    validate_length(&req.text)?;
+    let settings = &req.settings(settings);
+    let region = super::long::Region::of(req, settings)?;
+    validate_chars(region.chars)?;
     needs_general_model(engine)?;
-    let lang = en::rules();
+    if region.long {
+        return super::long::analyze(engine, req, settings, &region, cancel, on_step);
+    }
     let text = req.text.as_str();
     let audience = req.audience.unwrap_or(settings.audience);
     let off = |c: Category| settings.off.contains(&c);
@@ -747,20 +1008,10 @@ pub fn analyze(
     };
     let mut findings: Vec<Finding> = Vec::new();
 
-    let proposed = req.intent.is_none();
-    let intent = match req.intent {
-        Some(i) => i,
-        None => run
-            .ask(Check::Intent, prompt::intent(text), parse_intent)?
-            .unwrap_or(
-                if settings.profile_for(req.profile, None, text) == Profile::Email {
-                    Intent::Email
-                } else {
-                    Intent::Report
-                },
-            ),
-    };
-    on_step(Step::Intent { intent, proposed });
+    let (intent, proposed) = intent_of(&mut run, req, settings, text)?;
+    if req.intent.is_some() || proposed {
+        on_step(Step::Intent { intent, proposed });
+    }
     let checked = Checked::new(text, intent.profile() == Profile::Email);
 
     let mut main_message = None;
@@ -768,38 +1019,11 @@ pub fn analyze(
         let answer = run.ask(Check::Parts, prompt::parts(intent, text), |raw| {
             checked.parts(intent, raw)
         })?;
-        let readable = answer.is_some();
-        let mut found = Vec::new();
         if let Some(a) = answer {
-            for part in a.missing {
-                let t = lang.part(intent, part).expect("every part has a text");
-                let mut f = raw(Category::MissingPart, part, Vec::new(), t.missing.clone());
-                f.suggestions = t.phrases.clone();
-                found.push(f);
-            }
-            if let Some((place, early)) = a.main_message {
-                // Bad news and apologies may start with the context (FR-016).
-                if !early && intent != Intent::Apology && !req.indirect {
-                    let mut f = raw(
-                        Category::MainMessage,
-                        "late",
-                        vec![place.clone()],
-                        lang.reason("main_message_late", &[]),
-                    );
-                    f.priority = Priority::Normal;
-                    found.push(f);
-                }
-                main_message = Some(MainMessage {
-                    quote: text[place.clone()].to_owned(),
-                    start: to.map.char_at(place.start),
-                    end: to.map.char_at(place.end),
-                    early,
-                });
-            }
-        }
-        let found = to.add(found);
-        findings.extend(found.iter().cloned());
-        if readable {
+            let (found, m) = parts_findings(intent, req.indirect, a, text, &to.map);
+            main_message = m;
+            let found = to.add(found);
+            findings.extend(found.iter().cloned());
             on_step(Step::Parts {
                 main_message: main_message.clone(),
                 findings: found,
@@ -809,43 +1033,21 @@ pub fn analyze(
 
     let mut tone = None;
     if !off(Category::Tone) {
-        let reader = lang.reason(&format!("reader_{}", audience.as_str()), &[]);
-        let with_reader = |key: &str| lang.reason(key, &[("reader", &reader)]);
         let answer = run.ask(Check::Tone, prompt::tone(audience, text), |raw| {
             checked.tone(raw)
         })?;
         let mut found = Vec::new();
         if let Some(a) = &answer {
-            let rule = match a.tone {
-                "demanding" => Some("demanding"),
-                "blaming" => Some("blaming"),
-                "too casual" => Some("too_casual"),
-                "too formal" => Some("too_formal"),
-                _ => None,
-            };
-            let own = with_reader(&format!("tone_{}", rule.unwrap_or("fits")));
-            if let (Some(rule), Some(place)) = (rule, &a.place) {
-                found.push(raw(Category::Tone, rule, vec![place.clone()], own.clone()));
-            }
-            tone = Some(Tone {
-                fits: rule.is_none(),
-                reason: a.reason.clone().unwrap_or(own),
-            });
+            let (f, t) = tone_findings(audience, a);
+            found.extend(f);
+            tone = Some(t);
         }
-        if matches!(audience, Audience::Manager | Audience::External) {
-            let places = checked.contractions(answer.as_ref().map(|a| a.tone));
-            if let Some(first) = places.first() {
-                let word = fold(&text[first.clone()]);
-                let mut f = raw(
-                    Category::Tone,
-                    "contractions",
-                    places.clone(),
-                    lang.reason("contractions", &[("reader", &reader), ("word", &word)]),
-                );
-                f.priority = Priority::Low;
-                found.push(f);
-            }
-        }
+        found.extend(contractions_finding(
+            &checked,
+            audience,
+            answer.as_ref().map(|a| a.tone),
+            |_| true,
+        ));
         let found = to.add(found);
         findings.extend(found.iter().cloned());
         if answer.is_some() || !found.is_empty() {
@@ -856,18 +1058,24 @@ pub fn analyze(
         }
     }
 
+    let mut not_run = Vec::new();
+    if intent != Intent::Report
+        && req
+            .only
+            .as_ref()
+            .is_some_and(|o| o.contains(&Category::Report))
+    {
+        not_run.push(super::NotRun {
+            check: Category::Report.as_str().into(),
+            reason: "not_report".into(),
+        });
+    }
     if intent == Intent::Report && !off(Category::Report) && checked.has_sections() {
         let answer = run.ask(Check::Overlap, prompt::overlap(text), |raw| {
             checked.overlap(raw)
         })?;
         if let Some(a) = answer {
-            let found = a.map(|o| {
-                let [first, second] = &o.headings;
-                let reason = lang.reason("overlap", &[("first", first), ("second", second)]);
-                let mut f = raw(Category::Report, "overlap", o.places.to_vec(), reason);
-                f.priority = Priority::Normal;
-                f
-            });
+            let found = a.map(|o| overlap_finding(&o));
             let found = to.add(found.into_iter().collect());
             findings.extend(found.iter().cloned());
             on_step(Step::Overlap { findings: found });
@@ -876,21 +1084,9 @@ pub fn analyze(
 
     if !off(Category::Grammar) {
         for batch in checked.grammar_sentences().chunks(prompt::GRAMMAR_BATCH) {
-            let sentences: Vec<&str> = batch.iter().map(|s| &text[s.clone()]).collect();
-            let answer = run.ask(Check::Grammar, prompt::grammar(&sentences), |raw| {
-                corrections(&sentences, raw)
-            })?;
-            let Some(answer) = answer else { continue };
-            let found = answer
-                .into_iter()
-                .map(|c| {
-                    let reason = grammar_reason(lang, sentences[c.index], &c.corrected);
-                    let place = batch[c.index].clone();
-                    let mut f = raw(Category::Grammar, "sentence", vec![place], reason);
-                    f.suggestions = vec![c.corrected];
-                    f
-                })
-                .collect();
+            let Some(found) = grammar_batch(&mut run, text, batch)? else {
+                continue;
+            };
             let found = to.add(found);
             findings.extend(found.iter().cloned());
             on_step(Step::Grammar { findings: found });
@@ -906,7 +1102,44 @@ pub fn analyze(
         findings,
         skipped: run.skipped,
         answers: run.answers,
+        not_run,
+        not_read: Vec::new(),
+        sections: Vec::new(),
     })
+}
+
+/// The finding for two sections that say the same.
+pub(super) fn overlap_finding(o: &OverlapAnswer) -> Raw {
+    let [first, second] = &o.headings;
+    let reason = en::rules().reason("overlap", &[("first", first), ("second", second)]);
+    let mut f = raw(Category::Report, "overlap", o.places.to_vec(), reason);
+    f.priority = Priority::Normal;
+    f
+}
+
+/// One grammar request for the sentences at `batch`; `None`: no readable answer.
+pub(super) fn grammar_batch(
+    run: &mut Runner,
+    text: &str,
+    batch: &[Span],
+) -> std::result::Result<Option<Vec<Raw>>, LlmError> {
+    let lang = en::rules();
+    let sentences: Vec<&str> = batch.iter().map(|s| &text[s.clone()]).collect();
+    let answer = run.ask(Check::Grammar, prompt::grammar(&sentences), |raw| {
+        corrections(&sentences, raw)
+    })?;
+    Ok(answer.map(|answer| {
+        answer
+            .into_iter()
+            .map(|c| {
+                let reason = grammar_reason(lang, sentences[c.index], &c.corrected);
+                let place = batch[c.index].clone();
+                let mut f = raw(Category::Grammar, "sentence", vec![place], reason);
+                f.suggestions = vec![c.corrected];
+                f
+            })
+            .collect()
+    }))
 }
 
 #[cfg(test)]

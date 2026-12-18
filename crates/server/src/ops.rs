@@ -14,6 +14,7 @@ use offlinegloss_core::write::{
     wording,
 };
 
+use crate::queued::QueuedEngine;
 use crate::worker::{JobHandle, JobOutput, JobRequest, Worker};
 
 /// Longest `q` of lookup and suggest, in characters.
@@ -98,12 +99,29 @@ pub async fn info(worker: &Worker) -> Result<ServerInfo, ApiError> {
 
 // ------------------------------------------------------------------ writing check
 
+/// The sections of a text: `POST /v1/write/sections`, the `list_sections` tool.
+pub fn sections(
+    req: &write::parts::SectionsRequest,
+) -> Result<write::parts::SectionsResult, ApiError> {
+    write::parts::list(&req.text, false).map_err(|e| core_api_error(&e))
+}
+
 /// A writing check whose rules are done: `POST /v1/write/check`, the `check_text` tool. The
 /// rules need neither a model nor the generation permit (specs/008-writing-assistant
 /// FR-035).
 pub struct WriteCheck {
     req: CheckRequest,
     result: CheckResult,
+    settings: WriteSettings,
+}
+
+/// Sets a cancel flag when dropped: the client left.
+struct CancelOnDrop(offlinegloss_core::cancel::CancelFlag);
+
+impl Drop for CancelOnDrop {
+    fn drop(&mut self) {
+        self.0.cancel();
+    }
 }
 
 impl WriteCheck {
@@ -118,19 +136,27 @@ impl WriteCheck {
         }
         write::validate_text(&req.text).map_err(|e| core_api_error(&e))?;
         if req.parts.contains(&Part::Model) {
-            analyze::validate_length(&req.text).map_err(|e| core_api_error(&e))?;
+            analyze::validate_request(&req).map_err(|e| core_api_error(&e))?;
         }
         tokio::task::spawn_blocking(move || {
-            let result = if req.parts.contains(&Part::Rules) {
+            let run_settings = settings.clone();
+            let mut result = if req.parts.contains(&Part::Rules) {
                 let speller = Speller::open(&UserDb::open(&paths.user_db())?, &paths)?;
                 write::check_rules(&req, &settings, &speller)
             } else {
                 write::empty_result(&req, &settings)
             }?;
+            if !req.parts.contains(&Part::Model) {
+                result.summary.not_run.extend(write::needs_ai(&req));
+            }
             // The model may run on a server with other settings (`mcp --server`).
             req.profile = Some(result.profile);
             req.audience = Some(result.audience);
-            Ok(Self { req, result })
+            Ok(Self {
+                req,
+                result,
+                settings: run_settings,
+            })
         })
         .await
         .map_err(|_| ApiError::new(ErrorCode::Internal, "the check failed"))?
@@ -141,9 +167,57 @@ impl WriteCheck {
         self.req.parts.contains(&part)
     }
 
-    /// Waits for the model and starts its part.
+    /// Waits for the model and starts its part: loading the model, when the backend asks it
+    /// request by request (specs/010-long-texts R8), else the whole part as one job.
     pub async fn submit(&self, worker: &Worker) -> Result<JobHandle, ApiError> {
-        worker.submit(JobRequest::Analyze(self.req.clone())).await
+        let job = if worker.backend().checks_in_steps() {
+            JobRequest::WriteModel {
+                model: self.req.model.clone(),
+            }
+        } else {
+            JobRequest::Analyze(self.req.clone())
+        };
+        worker.submit(job).await
+    }
+
+    /// The model part, request by request through the worker, with the model of `run`.
+    async fn analyze(
+        &self,
+        worker: &Worker,
+        info: offlinegloss_core::llm::ModelInfo,
+        mut run: ModelRun,
+        on_event: &mut (impl FnMut(StreamEvent) + Send),
+    ) -> Result<(write::Analysis, ModelRun), ApiError> {
+        let cancel = offlinegloss_core::cancel::CancelFlag::new();
+        let _left = CancelOnDrop(cancel.clone());
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<StreamEvent>();
+        let engine = QueuedEngine::new(worker.clone(), info, tokio::runtime::Handle::current());
+        let (req, settings) = (self.req.clone(), self.settings.clone());
+        let task = tokio::task::spawn_blocking(move || {
+            let started = std::time::Instant::now();
+            let a = analyze::analyze(&engine, &req, &settings, &cancel, &mut |step| {
+                let _ = tx.send(offlinegloss_core::backend::findings_event(step));
+            });
+            (a, started.elapsed())
+        });
+        tokio::pin!(task);
+        let (a, took) = loop {
+            tokio::select! {
+                Some(e) = rx.recv() => on_event(e),
+                r = &mut task => {
+                    while let Ok(e) = rx.try_recv() {
+                        on_event(e);
+                    }
+                    break r.map_err(|_| ApiError::new(ErrorCode::Internal, "the check failed"))?;
+                }
+            }
+        };
+        run.ms = took.as_millis() as u64;
+        let a = a.map_err(|e| match e {
+            offlinegloss_core::llm::LlmError::Api(a) => a,
+            e => offlinegloss_core::api::api_error(&e),
+        })?;
+        Ok((a, run))
     }
 
     /// Sends the rule findings, then runs the model part (`job` when it was submitted
@@ -152,7 +226,7 @@ impl WriteCheck {
         mut self,
         worker: &Worker,
         job: Option<JobHandle>,
-        mut on_event: impl FnMut(StreamEvent),
+        mut on_event: impl FnMut(StreamEvent) + Send,
     ) -> Result<CheckResult, ApiError> {
         if self.has(Part::Rules) {
             on_event(StreamEvent::Findings(Box::new(FindingsEvent {
@@ -171,23 +245,29 @@ impl WriteCheck {
                 Some(j) => j,
                 None => self.submit(worker).await?,
             };
-            job.finish(|mut e| {
+            let mut forward = |mut e: StreamEvent| {
                 if let StreamEvent::Findings(f) = &mut e {
                     let f = f.as_mut();
                     write::leave_out(&off, &mut f.findings, &mut f.main_message, &mut f.tone);
                 }
                 on_event(e);
-            })
-            .await
+            };
+            match job.finish(&mut forward).await? {
+                JobOutput::WriteModel(m) => {
+                    let (info, run) = *m;
+                    self.analyze(worker, info, run, &mut forward).await
+                }
+                JobOutput::Analyze(a) => Ok(*a),
+                _ => unreachable!("a check's job answers with its model or its analysis"),
+            }
         }
         .await;
         match outcome {
-            Ok(JobOutput::Analyze(a)) => {
-                let (mut a, run) = *a;
+            Ok(a) => {
+                let (mut a, run) = a;
                 write::leave_out(&off, &mut a.findings, &mut a.main_message, &mut a.tone);
                 self.result.add_analysis(a, run);
             }
-            Ok(_) => unreachable!("an analyze job answers with an analysis"),
             Err(e) if self.has(Part::Rules) => {
                 self.result.model = Some(ModelRun {
                     id: self.req.model.unwrap_or_default(),

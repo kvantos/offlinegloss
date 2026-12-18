@@ -271,9 +271,20 @@ pub enum LlmError {
     InvalidOutput { raw: String },
     #[error("inference failed: {0}")]
     Engine(String),
+    /// A request that does not fit the model's context; it is refused, never shortened
+    /// (specs/010-long-texts FR-026).
+    #[error("the text is too long for the model's context ({tokens} of {n_ctx} tokens)")]
+    ContextFull { tokens: usize, n_ctx: u32 },
+    /// The answer stopped at the end of the model's context (010 FR-026).
+    #[error("the model's answer was cut off by the end of its context")]
+    AnswerCut,
     /// The generation engine (Ollama) cannot be reached or lacks the model (003).
     #[error("{0}")]
     EngineUnavailable(String),
+    /// The server is older than this client and lacks what a request needs (010 FR-025).
+    /// Its code is `engine_unavailable`; the CLI shows it as a note, not as a failure.
+    #[error("{0}")]
+    ServerTooOld(String),
     /// The generation engine (Ollama) has not enough memory for the model (003). Ollama
     /// gives no sizes, so this is its message, not [`LlmError::InsufficientMemory`].
     #[error("{0}")]
@@ -290,9 +301,13 @@ impl LlmError {
         match self {
             LlmError::ModelNeeded(_) => "model_needed",
             LlmError::InsufficientMemory { .. } | LlmError::EngineMemory(_) => "memory",
-            LlmError::ModelLoad(_) | LlmError::InvalidOutput { .. } | LlmError::Engine(_) => "data",
+            LlmError::ModelLoad(_)
+            | LlmError::InvalidOutput { .. }
+            | LlmError::Engine(_)
+            | LlmError::AnswerCut => "data",
+            LlmError::ContextFull { .. } => "invalid_input",
             LlmError::Cancelled => "cancelled",
-            LlmError::EngineUnavailable(_) => "engine_unavailable",
+            LlmError::EngineUnavailable(_) | LlmError::ServerTooOld(_) => "engine_unavailable",
             LlmError::Api(e) => e.code.as_str(),
             LlmError::Core(e) => e.code(),
         }

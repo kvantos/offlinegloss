@@ -108,6 +108,9 @@ fn requests_carry_stream_think_options_format_and_keep_alive() {
     assert!((opts["temperature"].as_f64().unwrap() - 0.2).abs() < 1e-6);
     assert!((opts["top_p"].as_f64().unwrap() - 0.9).abs() < 1e-6);
     assert!(opts["num_predict"].as_u64().unwrap() > 0);
+    // 010 research R7: the context is sent, and Ollama must refuse instead of cutting.
+    assert_eq!(opts["num_ctx"], 4096, "the desktop default");
+    assert_eq!(req["truncate"], false);
     assert!(req.get("format").is_none(), "translations are free text");
     let roles: Vec<&str> = req["messages"]
         .as_array()
@@ -465,4 +468,65 @@ fn writing_check_and_wordings() {
         assert_eq!(r["model"], "gen");
         assert!(r["format"]["type"].is_string(), "{r}");
     }
+}
+
+/// 010 research R7: nothing is cut without an error. A prompt over the context is refused, an
+/// answer stopped by the context is an error, and an Ollama that read far less than it got is
+/// too old.
+#[test]
+fn nothing_is_cut_without_an_error() {
+    let context =
+        "request (6120 tokens) exceeds the available context size (4096 tokens), try increasing it";
+    let o = FakeOllama::start(&["gen"], vec![], Reply::Status(400, context.into()));
+    let err = translate(
+        &backend(&env(&o.url, "gen", None)),
+        &translate_req("Я читаю книгу."),
+    )
+    .0
+    .unwrap_err();
+    assert!(
+        matches!(
+            err,
+            LlmError::ContextFull {
+                tokens: 6120,
+                n_ctx: 4096
+            }
+        ),
+        "{err:?}"
+    );
+    assert_eq!(err.code(), "invalid_input");
+
+    // Stopped by the end of the context: fewer tokens than asked for.
+    let o = FakeOllama::start(&["gen"], vec![], Reply::ended(&["我在"], "length", None));
+    let err = translate(
+        &backend(&env(&o.url, "gen", None)),
+        &translate_req("Я читаю книгу."),
+    )
+    .0
+    .unwrap_err();
+    assert!(matches!(err, LlmError::AnswerCut), "{err:?}");
+
+    // An Ollama that cut the prompt from its start.
+    let long = "Я читаю книгу. ".repeat(200);
+    let o = FakeOllama::start(&["gen"], vec![], Reply::ended(&["我在"], "stop", Some(40)));
+    let err = translate(&backend(&env(&o.url, "gen", None)), &translate_req(&long))
+        .0
+        .unwrap_err();
+    assert_eq!(err.code(), "engine_unavailable");
+    assert!(err.to_string().contains("too old"), "{err}");
+    // A count that fits is fine.
+    let o = FakeOllama::start(
+        &["gen"],
+        vec![],
+        Reply::ended(&["我在", "读书。"], "stop", Some(900)),
+    );
+    let r = translate(&backend(&env(&o.url, "gen", None)), &translate_req(&long)).0;
+    assert!(r.is_ok(), "{r:?}");
+
+    // `model.context` is what is sent.
+    let o = fake(&["gen"]);
+    let e = env(&o.url, "gen", None);
+    e.set(|s| s.model.context = 8192);
+    let _ = translate(&backend(&e), &translate_req("Я читаю книгу."));
+    assert_eq!(o.requests()[0]["options"]["num_ctx"], 8192);
 }

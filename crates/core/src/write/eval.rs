@@ -21,15 +21,18 @@ pub enum Set {
     /// Prompts are tuned on these.
     Dev,
     HeldOut,
+    /// Reports of 10,000 to 30,000 characters, read in parts (specs/010-long-texts FR-028).
+    Long,
 }
 
 impl Set {
-    pub const ALL: [Set; 2] = [Set::Dev, Set::HeldOut];
+    pub const ALL: [Set; 3] = [Set::Dev, Set::HeldOut, Set::Long];
 
     pub fn label(self) -> &'static str {
         match self {
             Set::Dev => "dev",
             Set::HeldOut => "held out",
+            Set::Long => "long",
         }
     }
 }
@@ -57,6 +60,12 @@ pub struct EvalText {
     pub contractions: bool,
     pub rules: Vec<Expected>,
     pub text: String,
+    /// Headings of sections that say the same (long texts).
+    #[serde(default)]
+    pub overlaps: Vec<[String; 2]>,
+    /// Sentences with a planted tone problem (long texts).
+    #[serde(default)]
+    pub planted_tone: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -146,6 +155,14 @@ pub struct TextResult {
     pub grammar: Vec<String>,
     /// Checks without a usable answer, also after the second try.
     pub skipped: Vec<String>,
+    /// Long texts: the repeated pairs expected and found (headings), and per planted tone
+    /// sentence whether a tone finding is in it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub overlaps_expected: Vec<[String; 2]>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub overlaps_found: Vec<[String; 2]>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub planted_tone_found: Vec<bool>,
     pub answers: Vec<AnswerLine>,
     /// Time of the whole model part, the intent included.
     pub ms: u64,
@@ -342,16 +359,25 @@ fn run_text(engine: &dyn LlmEngine, t: &EvalText) -> TextResult {
         contractions: false,
         grammar: Vec::new(),
         skipped: Vec::new(),
+        overlaps_expected: t.overlaps.clone(),
+        overlaps_found: Vec::new(),
+        planted_tone_found: Vec::new(),
         answers: Vec::new(),
         ms: 0,
         error: None,
+    };
+    // A long text: the intent from its opening, as the check does.
+    let for_intent: String = if t.text.chars().count() > super::analyze::SINGLE_REQUEST_CHARS {
+        t.text.chars().take(super::parts::OPENING_CHARS).collect()
+    } else {
+        t.text.clone()
     };
     let req = CheckRequest {
         intent: Some(t.intent),
         audience: Some(t.audience),
         ..CheckRequest::new(t.text.clone())
     };
-    let result = ask(engine, Check::Intent, &prompt::intent(&t.text), |raw| {
+    let result = ask(engine, Check::Intent, &prompt::intent(&for_intent), |raw| {
         parse_intent(raw).is_some()
     })
     .and_then(|intent| {
@@ -383,6 +409,28 @@ fn run_text(engine: &dyn LlmEngine, t: &EvalText) -> TextResult {
                 .map(|f| format!("{}: {}", f.rule, f.places[0].quote));
             r.grammar = of(Category::Grammar)
                 .map(|f| format!("{} → {}", f.places[0].quote, f.suggestions[0]))
+                .collect();
+            let heading_at = |at: usize| {
+                a.sections
+                    .iter()
+                    .find(|s| s.start <= at && at < s.end)
+                    .map(|s| s.heading.clone())
+                    .unwrap_or_default()
+            };
+            r.overlaps_found = a
+                .findings
+                .iter()
+                .filter(|f| f.rule == "overlap" && f.places.len() == 2)
+                .map(|f| [heading_at(f.places[0].start), heading_at(f.places[1].start)])
+                .collect();
+            let tone_quotes: Vec<&str> = of(Category::Tone)
+                .filter(|f| f.rule != "contractions")
+                .flat_map(|f| f.places.iter().map(|p| p.quote.as_str()))
+                .collect();
+            r.planted_tone_found = t
+                .planted_tone
+                .iter()
+                .map(|s| tone_quotes.iter().any(|q| !q.is_empty() && s.contains(q)))
                 .collect();
             r.answers
                 .extend(a.answers.into_iter().map(AnswerLine::from));
@@ -522,6 +570,14 @@ pub struct SetFigures {
     pub contractions: Share,
     /// Wrong corrections in these texts, which are in correct English.
     pub false_grammar: usize,
+    /// Long texts: planted repeated pairs found, pairs found that were not planted, and
+    /// planted tone sentences found.
+    #[serde(default)]
+    pub pairs: Share,
+    #[serde(default)]
+    pub false_pairs: usize,
+    #[serde(default)]
+    pub tone_planted: Share,
     pub median_ms: Option<u64>,
 }
 
@@ -578,6 +634,9 @@ fn set_figures(set: Set, results: &[&TextResult]) -> Option<SetFigures> {
         intent: Share::default(),
         contractions: Share::default(),
         false_grammar: 0,
+        pairs: Share::default(),
+        false_pairs: 0,
+        tone_planted: Share::default(),
         median_ms: median(results.iter().map(|t| t.ms as f64).collect()).map(|m| m as u64),
     };
     for t in results {
@@ -603,6 +662,20 @@ fn set_figures(set: Set, results: &[&TextResult]) -> Option<SetFigures> {
         f.contractions
             .add(t.contractions == t.contractions_expected);
         f.false_grammar += t.grammar.len();
+        let same = |a: &[String; 2], b: &[String; 2]| {
+            (a[0] == b[0] && a[1] == b[1]) || (a[0] == b[1] && a[1] == b[0])
+        };
+        for e in &t.overlaps_expected {
+            f.pairs.add(t.overlaps_found.iter().any(|g| same(e, g)));
+        }
+        f.false_pairs += t
+            .overlaps_found
+            .iter()
+            .filter(|g| !t.overlaps_expected.iter().any(|e| same(e, g)))
+            .count();
+        t.planted_tone_found
+            .iter()
+            .for_each(|y| f.tone_planted.add(*y));
     }
     Some(f)
 }
@@ -709,6 +782,13 @@ fn rows(s: &WriteSummary) -> Vec<(String, String)> {
         row("Wrong corrections in the texts", &|f| {
             f.false_grammar.to_string()
         });
+        if set == Set::Long {
+            row("Planted tone problems found", &|f| {
+                f.tone_planted.to_string()
+            });
+            row("Planted repeated sections found", &|f| f.pairs.to_string());
+            row("False repeated pairs", &|f| f.false_pairs.to_string());
+        }
         row("Median time per text", &|f| seconds(f.median_ms));
     }
     let mut row = |label: &str, v: String| rows.push((label.to_owned(), v));

@@ -496,7 +496,8 @@ fn info_lists_models_with_roles_and_dictionaries() {
             "translate",
             "explain",
             "write_check",
-            "write_wordings"
+            "write_wordings",
+            "write_sections"
         ]
     );
 }
@@ -548,7 +549,7 @@ fn write_analyze_events_and_model() {
 
     // Too long a text loads nothing.
     let loader = ScriptedLoader::new(Script::default());
-    let req = CheckRequest::new("We left. ".repeat(1_200));
+    let req = CheckRequest::new("We left. ".repeat(3_400));
     let e = env
         .backend(&loader)
         .write_analyze(&req, &CancelFlag::new(), &mut |_| {})
@@ -598,5 +599,54 @@ fn write_wordings_result() {
     assert_eq!(
         (r.model.as_str(), r.model_reason.as_str()),
         ("gen", "active")
+    );
+}
+
+/// 010 (FR-027, R12; T042, T053): a long check loads the model with the same context as a
+/// short one and keeps it; `write_model` and `write_generate` ask the same loaded model.
+#[test]
+fn a_long_check_needs_no_bigger_context() {
+    let env = Env::new();
+    env.install("gen");
+    let loader = ScriptedLoader::new(Script {
+        fallback: Some(ScriptedTurn::text(&["[]"])),
+        ..Script::default()
+    });
+    let backend = env.backend(&loader);
+    assert!(backend.checks_in_steps());
+    let (info, run) = backend
+        .write_model(None, &CancelFlag::new(), &mut |_| {})
+        .unwrap();
+    assert_eq!(run.id, "gen");
+    let short_ctx = info.n_ctx;
+    assert!(short_ctx > 0);
+
+    let mut text = String::from("# Report\n\n");
+    for i in 0..40 {
+        text.push_str(&format!("## Part {i}\n\n"));
+        text.push_str(&"The team met and talked about the plan for the next weeks. ".repeat(6));
+        text.push_str("\n\n");
+    }
+    assert!(text.chars().count() > 10_000);
+    let req = CheckRequest {
+        intent: Some(Intent::Report),
+        only: Some(vec![offlinegloss_core::write::Category::Tone]),
+        ..CheckRequest::new(text)
+    };
+    backend
+        .write_analyze(&req, &CancelFlag::new(), &mut |_| {})
+        .unwrap();
+    let req = offlinegloss_core::llm::GenRequest {
+        max_tokens: 8,
+        ..loader.requests()[0].clone()
+    };
+    let out = backend
+        .write_generate("gen", &req, &CancelFlag::new(), &mut |_| {})
+        .unwrap();
+    assert_eq!(out.text, "[]");
+    assert_eq!(
+        loader.loads(),
+        ["gen"],
+        "loaded once, with n_ctx {short_ctx}"
     );
 }

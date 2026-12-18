@@ -17,7 +17,7 @@ use crate::api::{
 use crate::cancel::CancelFlag;
 use crate::dict::{self, EntryHit, LookupQuery};
 use crate::lang::Lang;
-use crate::llm::{LlmEngine, LlmError, PromptFormat, explain};
+use crate::llm::{GenOutcome, GenRequest, LlmEngine, LlmError, ModelInfo, PromptFormat, explain};
 use crate::paths::Paths;
 use crate::userdata::db::UserDb;
 use crate::write::analyze::{Analysis, Step};
@@ -69,15 +69,78 @@ pub trait Backend: Send + Sync {
         on_event: &mut dyn FnMut(StreamEvent),
     ) -> Result<WordingsResult, LlmError>;
 
+    /// Whether [`Backend::write_model`] and [`Backend::write_generate`] work, so that a
+    /// server can let other requests in between a check's requests.
+    fn checks_in_steps(&self) -> bool {
+        false
+    }
+
+    /// Chooses and loads the model of a writing check (`model` or the configured one), for
+    /// a check that asks it request by request (specs/010-long-texts research R8).
+    /// `on_event` gets `meta` and `status`. The [`ModelRun`] has no time yet.
+    fn write_model(
+        &self,
+        _model: Option<&str>,
+        _cancel: &CancelFlag,
+        _on_event: &mut dyn FnMut(StreamEvent),
+    ) -> Result<(ModelInfo, ModelRun), LlmError> {
+        Err(LlmError::Engine(
+            "this backend runs a writing check in one piece".into(),
+        ))
+    }
+
+    /// One request of a writing check to the model `model_id` of [`Backend::write_model`];
+    /// loads it again when another model was loaded in between.
+    fn write_generate(
+        &self,
+        _model_id: &str,
+        _req: &GenRequest,
+        _cancel: &CancelFlag,
+        _on_text: &mut dyn FnMut(&str),
+    ) -> Result<GenOutcome, LlmError> {
+        Err(LlmError::Engine(
+            "this backend runs a writing check in one piece".into(),
+        ))
+    }
+
     /// Releases the model when it has not been used for `model.idle_unload_secs`. The core
     /// has no timer: the owner's loop calls this (the server's worker, `translate -i`).
     fn unload_if_idle(&self, _now: Instant) {}
 }
 
-/// The `findings` event for one finished request of the writing check.
+/// The event for one step of the writing check: `findings` for a finished request, `plan`
+/// and `progress` for a text read in parts.
 pub fn findings_event(step: Step) -> StreamEvent {
     let mut e = FindingsEvent::default();
     let check = match step {
+        Step::Plan {
+            requests,
+            parts,
+            checks,
+            estimate_secs,
+        } => {
+            return StreamEvent::Plan(crate::api::PlanEvent {
+                requests,
+                parts,
+                checks: checks.into_iter().map(str::to_owned).collect(),
+                estimate_secs,
+            });
+        }
+        Step::Progress {
+            done,
+            requests,
+            check,
+            section,
+            remaining_secs,
+        } => {
+            return StreamEvent::Progress(crate::api::ProgressEvent {
+                done,
+                requests,
+                check: check.into(),
+                section,
+                remaining_secs,
+            });
+        }
         Step::Intent { intent, proposed } => {
             e.intent = Some(intent);
             e.intent_proposed = Some(proposed);

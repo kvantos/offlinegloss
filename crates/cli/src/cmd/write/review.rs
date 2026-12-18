@@ -28,6 +28,8 @@ pub struct ReviewArgs {
     out: Option<PathBuf>,
     #[command(flatten)]
     kind: KindArgs,
+    #[command(flatten)]
+    choice: super::ChoiceArgs,
     /// The main message comes late on purpose
     #[arg(long)]
     indirect: bool,
@@ -150,9 +152,6 @@ pub fn run(ctx: &Ctx, args: &ReviewArgs) -> CliResult {
         e => e.into(),
     })?;
     write::validate_text(&text)?;
-    if args.ai {
-        analyze::validate_length(&text)?;
-    }
     let mut req = CheckRequest {
         intent: args.kind.intent,
         audience: args.kind.audience,
@@ -161,6 +160,14 @@ pub fn run(ctx: &Ctx, args: &ReviewArgs) -> CliResult {
         model: args.engine.model.clone(),
         ..CheckRequest::new(text)
     };
+    args.choice.apply(&mut req);
+    if args.ai {
+        analyze::validate_request(&req)?;
+    } else if !req.sections.is_empty() {
+        // Unknown sections are refused before anything is shown.
+        let doc = write::text::Document::parse(&req.text, false);
+        write::parts::choose(&write::parts::sections(&doc), &req.text, &req.sections)?;
+    }
     let marks = Marks::load(&ctx.db()?)?;
     let result = rules(ctx, &req, &marks, args.show_hidden)?;
     notes(&result);

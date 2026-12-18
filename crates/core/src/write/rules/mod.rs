@@ -83,6 +83,7 @@ impl Raw {
                 .collect(),
             reason: self.reason,
             suggestions: self.suggestions,
+            section: None,
             hidden: false,
         }
     }

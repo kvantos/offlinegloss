@@ -222,6 +222,9 @@ pub struct ScriptedTurn {
     /// How generation ends when not cancelled (default `stop`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end: Option<GenEnd>,
+    /// After the chunks, the context ends the answer: [`LlmError::AnswerCut`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cut: bool,
 }
 
 impl ScriptedTurn {
@@ -229,6 +232,14 @@ impl ScriptedTurn {
         Self {
             chunks: chunks.iter().map(|c| (*c).to_owned()).collect(),
             ..Self::default()
+        }
+    }
+
+    /// `chunks`, then the end of the context.
+    pub fn cut(chunks: &[&str]) -> Self {
+        Self {
+            cut: true,
+            ..Self::text(chunks)
         }
     }
 
@@ -418,6 +429,8 @@ impl LlmEngine for ScriptedEngine {
         }
         if cancel.is_cancelled() {
             out.end = GenEnd::Cancelled;
+        } else if turn.cut {
+            return Err(LlmError::AnswerCut);
         }
         Ok(out)
     }

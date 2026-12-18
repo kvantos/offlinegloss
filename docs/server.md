@@ -36,7 +36,11 @@ Ctrl-C or SIGTERM stops it within a few seconds; running requests end with an er
 
 - **One generation at a time.** The model translates, explains or checks a text for one request at a time.
   Other requests wait up to `server.queue_wait_secs` (10 s, `--queue-wait`) and then get
-  `busy`. Dictionary lookups never wait.
+  `busy`. Dictionary lookups never wait. A writing check asks the model one request at a
+  time, so a long check (minutes) does not shut others out: a translation that comes in
+  meanwhile runs after the check's current request, within about a minute, and gets no
+  `busy` while it waits behind one. If it loads another model, the check loads its own
+  again for its next request, which costs time.
 - **The model** is loaded on the first translation and unloaded after
   `model.idle_unload_secs` without one (300 s). A model too big for the free memory is
   refused with `memory`; the server keeps running.

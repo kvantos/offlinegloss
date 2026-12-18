@@ -246,3 +246,25 @@ fn vague_words_need_a_placeholder() {
     assert_eq!(ask(true), ["I will send it by [date]."]);
     assert_eq!(ask(false).len(), 2);
 }
+
+/// 010 (FR-019; R10 as corrected): wordings in a long text send only the sentence, so their
+/// request is as small as in a short text; texts up to 30,000 characters are accepted.
+#[test]
+fn wordings_in_a_long_text() {
+    let mut text = String::from("We utilize it.\n\n");
+    while text.chars().count() < 29_000 {
+        text.push_str("The team met and talked about the plan for the next weeks.\n\n");
+    }
+    let e = script(&[r#"{"wordings":["We use it."]}"#]);
+    let w = ask(&e, &text, None).unwrap();
+    assert_eq!(w.suggestions, ["We use it."]);
+    let sent: usize = e.requests()[0]
+        .messages()
+        .iter()
+        .map(|m| m.content.len())
+        .sum();
+    assert!(sent < 3_000, "{sent}");
+    text.push_str(&"More words here. ".repeat(100));
+    let err = place(&text, 0, 2).unwrap_err().to_string();
+    assert!(err.contains("30000"), "{err}");
+}

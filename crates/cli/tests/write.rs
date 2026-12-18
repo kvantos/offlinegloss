@@ -315,7 +315,7 @@ fn rule_findings_stay_when_the_model_part_fails() {
     let translation = Env::new();
     translation.translation_model("mt");
     let full = ai_env(&[]);
-    let long = format!("Hi Anna,\n\nWe utilize it. {}", "We left. ".repeat(1_200));
+    let long = format!("Hi Anna,\n\nWe utilize it. {}", "We left. ".repeat(3_400));
     for (env, text, code, name) in [
         (&none, ASK, 6, "model_needed"),
         (&memory, ASK, 7, "memory"),
@@ -337,7 +337,7 @@ fn rule_findings_stay_when_the_model_part_fails() {
         assert!(!v["findings"].as_array().unwrap().is_empty());
     }
     let (_, _, err) = full.run(&["write", "check", &long, "--ai"]);
-    assert!(err.contains("10000"), "{err}");
+    assert!(err.contains("30000"), "{err}");
 }
 
 #[test]
@@ -446,7 +446,7 @@ fn no_better_wording() {
 #[test]
 fn wordings_need_a_place_in_the_text() {
     let env = Env::new();
-    let long = format!("We utilize it. {}", "We left. ".repeat(1_200));
+    let long = format!("We utilize it. {}", "We left. ".repeat(3_400));
     for (args, code, message) in [
         (vec![ASK, "--quote", "banana"], 1, "not in the text"),
         (vec![ASK, "--finding", "99"], 1, "no finding 99"),
@@ -462,7 +462,7 @@ fn wordings_need_a_place_in_the_text() {
             2,
             "cannot be used",
         ),
-        (vec![long.as_str(), "--quote", "utilize"], 2, "10000"),
+        (vec![long.as_str(), "--quote", "utilize"], 2, "30000"),
         // Everything is right, but there is no model.
         (vec![ASK, "--quote", "utilize"], 6, "model"),
     ] {
@@ -590,4 +590,212 @@ fn bad_write_settings_name_what_is_right() {
     assert_eq!(env.run(&["write", "check", "We left."]).0, 0);
     let kept = env.json(&["config", "get", "write.email.hard_words"]);
     assert_eq!(kept.1["value"], 40);
+}
+
+// ------------------------------------------------------------------ 010: long texts
+
+/// A report of about 15,000 characters: 12 sections of made-up words, a goal at the start.
+fn long_report() -> String {
+    let mut t = String::from(
+        "# Annual report\n\nThis report explains our year so that the board can decide the budget.\n\n",
+    );
+    for i in 0..12 {
+        let w = |j: usize| {
+            let c = b"bdfgklmnprstvz";
+            let v = b"aeiou";
+            let k = i * 5 + j;
+            format!(
+                "{}{}{}{}",
+                c[k % 14] as char,
+                v[k % 5] as char,
+                c[(k / 3) % 14] as char,
+                v[(k / 7) % 5] as char
+            )
+        };
+        t.push_str(&format!("## Topic {}\n\n", w(0)));
+        for k in 0..24 {
+            t.push_str(&format!(
+                "The {} of the {} is in the {} for the year {}. ",
+                w(1),
+                w(2),
+                w(3),
+                2000 + k
+            ));
+            if k % 4 == 3 {
+                t.push_str("\n\n");
+            }
+        }
+    }
+    t.push_str("## Next steps\n\nPlease decide on the budget by 20 February.\n");
+    t
+}
+
+fn long_env() -> Env {
+    let rule = |contains: &str, answer: &str| offlinegloss_core::test_util::llm::ScriptedRule {
+        contains: contains.into(),
+        seq2seq: false,
+        turn: ScriptedTurn::text(&[answer]),
+    };
+    let e = Env::new();
+    e.model("tiny");
+    e.set_script(&Script {
+        rules: vec![
+            rule("What kind of text", "report"),
+            rule(
+                "For each part, copy",
+                r#"{"goal":"This report explains our year so that the board can decide the budget.","evidence":"","next_steps":"Please decide on the budget by 20 February.","main_message":"This report explains our year so that the board can decide the budget."}"#,
+            ),
+            rule("most alike", r#"{"first":"","second":"","same":"no"}"#),
+            rule("You check English grammar", "[]"),
+            rule("You judge the tone", FITS),
+        ],
+        ..Script::default()
+    });
+    e
+}
+
+/// 010 US1 (contracts/cli.md): the plan first, a progress line per request when stderr is
+/// not a terminal, then the findings; nothing missing.
+#[test]
+fn a_long_text_is_checked_in_parts() {
+    let env = long_env();
+    let text = long_report();
+    assert!(text.chars().count() > 10_000);
+    let path = file(&env, "r.md", &text);
+    let (code, out, err) = env.run(&["write", "check", "--file", &path, "--ai"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        err.contains("Reading 16,312 characters in ") && err.contains("tone part"),
+        "{err}"
+    );
+    assert!(
+        err.contains("Ctrl-C stops and keeps what is found"),
+        "{err}"
+    );
+    let progress: Vec<&str> = err.lines().filter(|l| l.starts_with('[')).collect();
+    assert!(progress.len() > 5, "{err}");
+    assert!(progress.iter().any(|l| l.contains("section ")), "{err}");
+    assert!(
+        progress
+            .last()
+            .unwrap()
+            .split(']')
+            .next()
+            .unwrap()
+            .split('/')
+            .fold(None, |a: Option<&str>, b| match a {
+                None => Some(b.trim_start_matches('[')),
+                Some(x) => Some(if x == b { "same" } else { "differ" }),
+            })
+            == Some("same"),
+        "{progress:?}"
+    );
+    assert!(out.contains("Parts: nothing is missing."), "{out}");
+    assert!(
+        !out.contains("not run:") && !out.contains("not read:"),
+        "{out}"
+    );
+
+    // JSON: the events are left out, the result has the sections read.
+    let (code, out, err) = env.run(&["--json", "write", "check", "--file", &path, "--ai"]);
+    assert_eq!(code, 0, "{err}");
+    let v: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(
+        v["summary"]["sections"].as_array().unwrap().len(),
+        14,
+        "{v}"
+    );
+    assert!(!err.contains('['), "{err}");
+}
+
+/// 010 US2: `--only` runs the chosen checks; one that needs the model says so.
+#[test]
+fn only_the_chosen_checks_run() {
+    let env = Env::new();
+    let text = "We utilize the tool in order to help. It were late.";
+    let (code, out, _) = env.run(&["--json", "write", "check", text, "--only", "simpler_word"]);
+    assert_eq!(code, 0);
+    let v: Value = serde_json::from_str(&out).unwrap();
+    let cats: Vec<&str> = v["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["category"].as_str().unwrap())
+        .collect();
+    assert!(
+        !cats.is_empty() && cats.iter().all(|c| *c == "simpler_word"),
+        "{cats:?}"
+    );
+
+    let (code, out, _) = env.run(&["write", "check", text, "--only", "simpler_word,tone"]);
+    assert_eq!(code, 0);
+    assert!(
+        out.contains("not run: tone (they need the AI check; add --ai)"),
+        "{out}"
+    );
+    let (code, _, err) = env.run(&["write", "check", text, "--only", "nonsense"]);
+    assert_eq!(code, 2, "{err}");
+    assert!(err.contains("known:") && err.contains("grammar"), "{err}");
+
+    // With the AI: grammar only, no parts and no tone.
+    let env = long_env();
+    let (code, out, err) = env.run(&["write", "check", text, "--only", "spelling,grammar", "--ai"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains("AI check"), "{out}");
+    assert!(
+        !out.contains("Parts:") && !out.contains("Tone:") && !out.contains("not run"),
+        "{out}"
+    );
+}
+
+/// 010 US3: `write sections` lists numbers, headings and lengths; `--section` checks one.
+#[test]
+fn sections_are_listed_and_chosen() {
+    let env = Env::new();
+    let text = "Intro words here.\n\n# Costs\n\nWe utilize the tool.\n\n# Plans\n\nIn order to grow we hire.\n";
+    let path = file(&env, "s.md", text);
+    let (code, out, err) = env.run(&["write", "sections", "--file", &path]);
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains(" 0  (before the first heading)"), "{out}");
+    assert!(
+        out.contains(" 1  Costs") && out.contains(" 2  Plans"),
+        "{out}"
+    );
+    assert!(out.contains("3 sections · "), "{out}");
+    let (_, out, _) = env.run(&["--json", "write", "sections", "--file", &path]);
+    let v: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["sections"][1]["heading"], "Costs");
+    assert_eq!(v["chars"], text.chars().count());
+
+    let rules = |args: &[&str]| -> Vec<String> {
+        let (code, out, err) =
+            env.run(&[&["--json", "write", "check", "--file", &path][..], args].concat());
+        assert_eq!(code, 0, "{err}");
+        let v: Value = serde_json::from_str(&out).unwrap();
+        v["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| f["places"][0]["quote"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let all = rules(&[]);
+    assert!(
+        all.iter().any(|q| q.contains("utilize")) && all.iter().any(|q| q.contains("In order to")),
+        "{all:?}"
+    );
+    let costs = rules(&["--section", "Costs"]);
+    assert!(
+        costs.iter().any(|q| q.contains("utilize"))
+            && !costs.iter().any(|q| q.contains("In order to")),
+        "{costs:?}"
+    );
+    assert_eq!(rules(&["--section", "1"]), costs);
+
+    let (code, _, err) = env.run(&["write", "check", "--file", &path, "--section", "9"]);
+    assert_eq!(code, 2, "{err}");
+    assert!(
+        err.contains("Costs") && err.contains("Plans"),
+        "the list of sections: {err}"
+    );
 }

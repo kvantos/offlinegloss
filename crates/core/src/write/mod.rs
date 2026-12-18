@@ -6,6 +6,9 @@ pub mod analyze;
 pub mod en;
 pub mod eval;
 pub mod intent;
+mod long;
+pub mod parts;
+pub mod plan;
 pub mod profile;
 pub mod prompt;
 pub mod review;
@@ -49,6 +52,12 @@ pub struct CheckRequest {
     pub model: Option<String>,
     #[serde(default)]
     pub stream: bool,
+    /// Only these categories run; `write.off` is not used then (specs/010-long-texts FR-013).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub only: Option<Vec<Category>>,
+    /// Only these sections are checked (010 FR-017).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sections: Vec<parts::SectionRef>,
 }
 
 fn rules_only() -> Vec<Part> {
@@ -67,7 +76,22 @@ impl CheckRequest {
             parts: rules_only(),
             model: None,
             stream: false,
+            only: None,
+            sections: Vec::new(),
         }
+    }
+
+    /// The settings of this run: with `only`, every other category is off.
+    pub fn settings(&self, settings: &WriteSettings) -> WriteSettings {
+        let mut s = settings.clone();
+        if let Some(only) = &self.only {
+            s.off = Category::ALL
+                .iter()
+                .copied()
+                .filter(|c| !only.contains(c))
+                .collect();
+        }
+        s
     }
 }
 
@@ -181,11 +205,42 @@ pub struct Finding {
     /// A dismissed finding that is shown on request (CLI only).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
+    /// The section of its first place, for model findings of tone and grammar in a text read
+    /// in several parts (specs/010-long-texts data-model §2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section: Option<usize>,
 }
 
 /// A check that did not run.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Skipped {
+    pub check: String,
+    pub reason: String,
+}
+
+/// A chosen check that did not run, and why (010 data-model §4 Summary.not_run): `needs_ai`,
+/// `whole_text`, `not_report`, `unreadable`, `cancelled`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NotRun {
+    pub check: String,
+    pub reason: String,
+}
+
+/// A section that was read (010 data-model §4 Summary.sections); positions in characters.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SectionRead {
+    pub number: usize,
+    pub heading: String,
+    pub start: usize,
+    pub end: usize,
+}
+
+/// A section that a check could not read (010 data-model §4 Summary.not_read): `unreadable`,
+/// `cancelled`, `too_long`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NotRead {
+    pub number: usize,
+    pub heading: String,
     pub check: String,
     pub reason: String,
 }
@@ -205,6 +260,12 @@ pub struct Summary {
     /// Dismissed findings left out (CLI only).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hidden: Option<usize>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_run: Vec<NotRun>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sections: Vec<SectionRead>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_read: Vec<NotRead>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -321,6 +382,9 @@ impl CheckResult {
         self.findings.extend(a.findings);
         self.summary.by_category = by_category(&self.findings);
         self.summary.skipped.extend(a.skipped);
+        self.summary.not_run.extend(a.not_run);
+        self.summary.not_read.extend(a.not_read);
+        self.summary.sections = a.sections;
         self.model = Some(model);
     }
 }
@@ -349,6 +413,7 @@ pub fn validate_text(text: &str) -> Result<()> {
 /// a check with the model only.
 pub fn empty_result(req: &CheckRequest, settings: &WriteSettings) -> Result<CheckResult> {
     validate_text(&req.text)?;
+    let settings = &req.settings(settings);
     let profile = settings.profile_for(req.profile, req.intent, &req.text);
     let doc = Document::parse(&req.text, profile == Profile::Email);
     Ok(result_of(&doc, profile, req, settings))
@@ -382,6 +447,19 @@ fn result_of(
 }
 
 /// Runs the rules over `req.text`. Needs no model and no network; the same text, settings
+/// Chosen checks that need the model when the model part does not run (FR-014).
+pub fn needs_ai(req: &CheckRequest) -> Vec<NotRun> {
+    req.only
+        .iter()
+        .flatten()
+        .filter(|c| plan::MODEL_CATEGORIES.contains(c))
+        .map(|c| NotRun {
+            check: c.as_str().into(),
+            reason: "needs_ai".into(),
+        })
+        .collect()
+}
+
 /// and dictionaries give the same result (FR-007).
 pub fn check_rules(
     req: &CheckRequest,
@@ -389,9 +467,23 @@ pub fn check_rules(
     speller: &Speller,
 ) -> Result<CheckResult> {
     validate_text(&req.text)?;
+    let settings = &req.settings(settings);
     let text = req.text.as_str();
     let profile = settings.profile_for(req.profile, req.intent, text);
     let doc = Document::parse(text, profile == Profile::Email);
+    // Chosen sections: only findings inside them (specs/010-long-texts FR-017).
+    let chosen: Option<Vec<text::Span>> = if req.sections.is_empty() {
+        None
+    } else {
+        let all = parts::sections(&doc);
+        let numbers = parts::choose(&all, text, &req.sections)?;
+        Some(
+            all.into_iter()
+                .filter(|s| numbers.contains(&s.number))
+                .map(|s| s.span)
+                .collect(),
+        )
+    };
 
     let cx = rules::Context {
         doc: &doc,
@@ -401,6 +493,13 @@ pub fn check_rules(
     };
     let (mut raw, skipped) = rules::run(&cx, speller)?;
     raw.retain(|f| !settings.off.contains(&f.category));
+    if let Some(chosen) = &chosen {
+        raw.retain(|f| {
+            f.places
+                .first()
+                .is_some_and(|p| chosen.iter().any(|s| s.contains(&p.start)))
+        });
+    }
     rules::resolve_overlaps(&mut raw);
     rules::sort(&mut raw);
 
@@ -412,6 +511,10 @@ pub fn check_rules(
         .map(|(i, f)| f.finding(format!("r{}", i + 1), Origin::Rule, text, &map))
         .collect();
     result.summary.by_category = by_category(&result.findings);
-    result.summary.skipped = skipped;
+    // A check that is off was not missed.
+    result.summary.skipped = skipped
+        .into_iter()
+        .filter(|s| !settings.off.iter().any(|c| c.as_str() == s.check))
+        .collect();
     Ok(result)
 }
