@@ -1,0 +1,137 @@
+idea secs [23.0, 18.7, 16.8, 17.2, 12.0, 16.0, 17.7, 17.8, 19.0, 15.4, 15.0, 13.5, 18.9, 13.6, 12.9, 17.2, 12.5, 17.7, 19.4, 18.5] median 17.2 tokens [319, 265, 217, 218, 169, 223, 225, 232, 282, 191, 207, 168, 234, 170, 173, 230, 147, 230, 242, 226]
+
+## start again from the beginning
+  phrasing     begin over                                    neutral  start the process from the very first step         -
+  phrasing     restart from scratch                          neutral  start something completely anew                    -
+  idiom        start from square one                         informal begin something completely from the very beginning CONF ('part', 'square one', ['idiomatic'])
+  phrasal_verb start over                                    neutral  begin a process again                              CONF ('whole', 'start over', ['idiomatic'])
+  phrasal_verb reboot                                        neutral  start a system or process again                    CONF ('KIND?', 'whole', 'reboot', [])
+  phrasal_verb go back to the drawing board                  neutral  return to the initial planning stage to rethink a  CONF ('KIND?', 'whole', 'go back to the drawing board', ['idiomatic'])
+  saying       Start at the beginning                        neutral  begin a task from the very start                   NOT FOUND
+
+## I don't have time for this right now
+  phrasing     I don't have the time for this currently      neutral  I lack the necessary time at this moment           -
+  phrasing     I can't deal with this right now              neutral  I am unable to handle this task at this time       -
+  phrasal_verb put off                                       neutral  to postpone or delay something                     CONF ('whole', 'put off', [])
+  phrasal_verb brush off                                     informal to dismiss something as unimportant or not urgent  CONF ('whole', 'brush off', ['idiomatic'])
+  phrasing     I'm too busy for this                         neutral  My current schedule prevents me from doing this    -
+
+## ask someone to reply soon
+  phrasing     request a prompt response                     formal   to ask someone to reply quickly                    -
+  phrasing     ask for a quick reply                         neutral  to ask someone to reply in a short time            -
+  phrasal_verb follow up                                     neutral  to contact someone again to check on something     CONF ('whole', 'follow up', [])
+  phrasal_verb prompt someone                                neutral  to ask someone to reply quickly                    CONF ('KIND?',)
+  idiom        get back to you shortly                       neutral  to reply to someone soon                           CONF ('part', 'get back to', [])
+
+## agree with someone completely
+  phrasing     be in complete agreement                      neutral  to share the exact same opinion or view            -
+  phrasing     be in full accord                             formal   to have total agreement                            -
+  idiom        see eye to eye                                neutral  to agree fully with someone                        CONF ('whole', 'see eye to eye', ['idiomatic'])
+  phrasal_verb come to terms with                            neutral  to accept or agree with something difficult        CONF ('KIND?', 'whole', 'come to terms with', ['idiomatic'])
+  phrasal_verb align with                                    neutral  to be in agreement or harmony with                 NOT FOUND
+
+## postpone a meeting
+  phrasing     delay a meeting                               neutral  to make a meeting happen later than planned        -
+  phrasing     reschedule a meeting                          neutral  to change the time or date of a meeting            -
+  phrasal_verb put off                                       neutral  to postpone something                              CONF ('whole', 'put off', [])
+  phrasal_verb call off                                      neutral  to cancel a meeting entirely                       CONF ('whole', 'call off', [])
+
+## make a mistake
+  phrasing     commit an error                               formal   to make a mistake, often in a formal context       -
+  phrasing     slip up                                       neutral  to make a small, unintentional mistake             -
+  idiom        drop the ball                                 informal to make a mistake by failing to complete a task    CONF ('whole', 'drop the ball', ['idiomatic'])
+  phrasal_verb make a blunder                                neutral  to make a very obvious and embarrassing mistake    CONF ('KIND?',)
+  phrasal_verb mess up                                       informal to make a mistake or cause a problem               CONF ('whole', 'mess up', ['slang'])
+
+## explain something simply
+  phrasing     make it easy to understand                    neutral  to present information in a way that is simple for -
+  phrasing     simplify the explanation                      neutral  to reduce the complexity of an explanation         -
+  idiom        break it down                                 neutral  to separate a complex topic into smaller, more man CONF ('whole', 'break it down', ['slang'])
+  phrasal_verb lay out                                       neutral  to present information clearly and systematically  CONF ('whole', 'lay out', ['colloquial'])
+  phrasal_verb clarify                                       neutral  to make something clearer or easier to understand  CONF ('KIND?', 'whole', 'clarify', [])
+
+## work very hard
+  phrasing     put in a lot of effort                        neutral  to apply a large amount of energy to a task        -
+  phrasing     dedicate oneself                              formal   to devote time and energy to a particular activity -
+  idiom        work one's fingers to the bone                informal to work extremely hard                             CONF ('whole', "work one's fingers to the bone", ['idiomatic', 'informal'])
+  phrasal_verb work hard                                     neutral  to exert a lot of effort                           CONF ('KIND?',)
+  phrasal_verb hustle                                        informal to work energetically and persistently             CONF ('KIND?', 'whole', 'hustle', ['informal'])
+
+## avoid answering a question directly
+  phrasing     be evasive                                    formal   to be unclear or deliberately vague in an answer   -
+  phrasing     beat around the bush                          neutral  to avoid getting to the point                      -
+  phrasal_verb beat around                                   neutral  to talk about something indirectly to avoid addres NOT FOUND
+  phrasing     sidestep the question                         neutral  to avoid answering a specific question             -
+
+## be very busy
+  phrasing     have a lot on one's plate                     neutral  to have many tasks or responsibilities             -
+  phrasing     be swamped                                    informal to be overwhelmed with work                        -
+  phrasal_verb keep busy                                     neutral  to remain occupied with activities                 CONF ('KIND?',)
+  phrasal_verb run around                                    informal to be very busy moving from place to place         CONF ('whole', 'run around', ['idiomatic', 'slang'])
+
+## deal with a problem
+  phrasing     handle an issue                               neutral  to manage or deal with a specific problem          -
+  phrasing     address a difficulty                          neutral  to take action to solve a problem                  -
+  phrasal_verb deal with                                     neutral  to manage or cope with a situation                 CONF ('whole', 'deal with', [])
+  phrasal_verb sort out                                      informal to resolve or fix a problem                        CONF ('whole', 'sort out', ['slang'])
+  phrasal_verb look into                                     neutral  to investigate or examine a problem                CONF ('whole', 'look into', ['idiomatic'])
+
+## remind someone politely
+  phrasing     gently remind someone                         neutral  to bring up a point softly                         -
+  phrasing     subtly point out                              neutral  to indicate something without being direct         -
+  phrasal_verb bring up                                      neutral  to mention a topic again                           CONF ('whole', 'bring up', [])
+  phrasal_verb jog someone in memory                         neutral  to help someone recall something                   CONF ('KIND?',)
+
+## say no to a request politely
+  phrasing     decline a request gracefully                  neutral  refuse a request in a kind manner                  -
+  phrasing     politely refuse                               neutral  say no in a respectful way                         -
+  phrasal_verb turn down an offer                            neutral  reject a proposal or invitation                    CONF ('KIND?', 'part', 'turn down', ['idiomatic'])
+  phrasal_verb brush off a request                           informal dismiss a request without much detail              CONF ('KIND?', 'part', 'brush off', ['idiomatic'])
+  idiom        pass on the request                           neutral  refuse to give or do something requested           CONF ('part', 'pass on', ['idiomatic'])
+
+## finish a task quickly
+  phrasing     complete the task rapidly                     neutral  to finish something in a short amount of time      -
+  phrasing     expedite the task                             formal   to make a task happen faster                       -
+  phrasal_verb wrap up                                       neutral  to finish or conclude something                    CONF ('whole', 'wrap up', ['idiomatic'])
+  phrasal_verb speed through                                 neutral  to move through a process quickly                  NOT FOUND
+
+## admit you were wrong
+  phrasing     acknowledge your mistake                      neutral  to accept that you made an error                   -
+  phrasing     own up to the error                           neutral  to confess that you were wrong                     -
+  idiom        admit defeat                                  neutral  to accept that you have lost or been wrong         CONF ('whole', 'admit defeat', [])
+  phrasal_verb own up                                        informal to admit that you have done something wrong        CONF ('whole', 'own up', [])
+
+## wait and see what happens
+  phrasing     observe the outcome                           neutral  watch to see what the result is                    -
+  phrasing     keep an eye on it                             neutral  monitor a situation to see how it develops         -
+  idiom        wait and see                                  neutral  wait to find out what will happen in the future    CONF ('whole', 'wait and see', [])
+  phrasal_verb wait for developments                         neutral  wait for changes or progress in a situation        CONF ('KIND?', 'part', 'wait for', [])
+  phrasal_verb keep an eye on                                neutral  continuously watch or monitor something            CONF ('KIND?', 'whole', 'keep an eye on', ['idiomatic'])
+
+## give someone credit for their work
+  phrasing     acknowledge someone's contribution            neutral  to recognize that someone helped with something    -
+  phrasing     give credit where it is due                   neutral  to give recognition to the person who deserves it  -
+  idiom        give someone a pat on the back                informal to praise or commend someone                       CONF ('part', 'pat on the back', ['idiomatic'])
+
+## a small problem that grows big
+  phrasing     a minor issue that escalates                  neutral  a small problem that becomes larger                -
+  phrasing     a small problem that gets worse               neutral  a small problem that deteriorates over time        -
+  idiom        a snowball effect                             neutral  a small event that causes a chain reaction of incr CONF ('part', 'snowball effect', ['idiomatic'])
+  phrasal_verb grow out of control                           neutral  to become too large or intense to manage           CONF ('KIND?', 'part', 'grow out of', ['idiomatic'])
+  phrasal_verb blow up                                       informal to suddenly become much worse                      CONF ('whole', 'blow up', ['colloquial', 'slang'])
+
+## be honest about bad news
+  phrasing     speak truthfully about negative information   neutral  to communicate bad news in an open and honest way  -
+  phrasing     be transparent regarding bad news             formal   to be open and clear about negative developments   -
+  idiom        tell it like it is                            informal to state the facts directly, even if they are unpl CONF ('whole', 'tell it like it is', ['idiomatic'])
+  phrasal_verb come clean about                              neutral  to confess or reveal something that was hidden or  CONF ('KIND?', 'part', 'come clean', ['idiomatic'])
+  phrasal_verb let someone know the truth                    neutral  to inform someone of the actual situation          CONF ('KIND?',)
+
+## learn from experience
+  phrasing     gain knowledge from past events               neutral  to acquire understanding based on what has happene -
+  phrasing     use past events to inform future actions      neutral  to apply lessons learned from history to current d -
+  idiom        learn from mistakes                           neutral  to improve by recognizing errors made              NOT FOUND
+  phrasal_verb learn from                                    neutral  to acquire knowledge or skill from an experience   CONF ('KIND?',)
+  phrasal_verb take lessons from                             neutral  to extract useful information from an experience   CONF ('KIND?',)
+
+unreadable 0 per kind {'phrasing': 42, 'idiom': 13, 'phrasal_verb': 38, 'saying': 1} confirmed {'idiom': 12, 'phrasal_verb': 16}

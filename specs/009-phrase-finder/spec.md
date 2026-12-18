@@ -24,6 +24,8 @@ below).
   §7): transitions by function, request phrases by politeness level, apologies, appreciation,
   positive wishes, announcement verbs.
 - 2026-12-18: 009 is specified before 004, so the GUI's Phrases tab has a finished core.
+- 2026-12-18 (plan, research S1): sayings the installed data does not list are left out instead of
+  marked: in the spike nearly all of them were invented by the model.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -102,8 +104,9 @@ marked as coming from the model.
    results are left out), each with meaning, register and example.
 2. **Given** the user asks for idioms only, **Then** only idioms are shown.
 3. **Given** the user asks for formal results, **Then** no result marked informal is shown.
-4. **Given** model results, **Then** each is marked as coming from the model, and idioms and sayings
-   that are not found in the installed data carry a note that they are not confirmed.
+4. **Given** model results, **Then** each is marked as coming from the model; idioms and phrasal
+   verbs that are not found in the installed data carry a note that they are not confirmed, and
+   sayings that are not found are left out.
 5. **Given** no usable model, **Then** the offline results for the words of the query are shown,
    followed by a clear message that the rest needs a model.
 6. **Given** a search is running, **When** the user presses Ctrl-C, **Then** it stops at once.
@@ -214,9 +217,10 @@ the offline results; run the recorded 003 and 008 clients against the new server
   MUST run only when the user asks for them or when there are no offline results and the user
   agrees.
 - **FR-012**: The offline results MUST be shown before the model part starts.
-- **FR-013**: Model results MUST be marked as such. Idioms, phrasal verbs and sayings MUST be
-  checked against the installed offline data where it lists them, and those not found MUST carry a
-  note that they are not confirmed.
+- **FR-013**: Model results MUST be marked as such. Idioms and phrasal verbs MUST be checked
+  against the installed offline data where it lists them, and those not found MUST carry a note
+  that they are not confirmed. Sayings from the model MUST be shown only when the installed data
+  lists them.
 - **FR-014**: For a word in a sentence (User Story 4), every alternative MUST replace only the
   marked word or phrase; results that change anything else MUST be dropped. At most eight
   alternatives MUST be shown.
