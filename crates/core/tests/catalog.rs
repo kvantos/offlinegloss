@@ -136,3 +136,33 @@ fn cache_round_trip() {
     std::fs::write(t.paths.catalog_cache(), "{broken").unwrap();
     assert!(catalog::load_cache(&t.paths).is_none());
 }
+
+// 009 T005: the optional item `kind` (specs/009-phrase-finder contracts/catalog.md).
+
+#[test]
+fn item_kind_is_optional_and_additive() {
+    use offlinegloss_core::dict::ogdict::DictKind;
+
+    let t = TestData::new();
+    let item = valid_item(&t);
+    let json = catalog_json(std::slice::from_ref(&item));
+    assert!(
+        !json.contains("\"kind\""),
+        "dictionaries are written without kind"
+    );
+    assert_eq!(
+        Catalog::parse(&json).unwrap().dictionaries[0].kind,
+        DictKind::Dictionary
+    );
+
+    let mut v: serde_json::Value = serde_json::from_str(&json).unwrap();
+    v["dictionaries"][0]["kind"] = "thesaurus".into();
+    let c = Catalog::parse(&v.to_string()).unwrap();
+    assert_eq!(c.dictionaries[0].kind, DictKind::Thesaurus);
+    assert_eq!(c.format, catalog::CATALOG_FORMAT);
+
+    // A kind of a newer build does not reject the whole catalog.
+    v["dictionaries"][0]["kind"] = "corpus".into();
+    let c = Catalog::parse(&v.to_string()).unwrap();
+    assert_eq!(c.dictionaries[0].kind, DictKind::Other);
+}

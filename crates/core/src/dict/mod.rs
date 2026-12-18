@@ -28,6 +28,23 @@ pub struct Sense {
     pub tags: Vec<String>,
     #[serde(default)]
     pub examples: Vec<Example>,
+    /// Thesauri only: other words for this sense (specs/009-phrase-finder data-model.md §3
+    /// Sense.synonyms). Never written when empty, so dictionary files are unchanged.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub synonyms: Vec<Synonym>,
+}
+
+/// One word of a thesaurus sense, with the register marks the build found for it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Synonym {
+    /// The word or expression.
+    pub w: String,
+    /// `formal` or `informal`, when every current sense of the word agrees.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub r: Option<String>,
+    /// Other marks: `dated`, `offensive`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub l: Vec<String>,
 }
 
 /// Entry body; serialized with a `format` tag (`structured` | `html` | `text`),

@@ -9,6 +9,7 @@ use indicatif::{ProgressBar, ProgressStyle};
 use offlinegloss_core::cancel::CancelFlag;
 use offlinegloss_core::dict::catalog::{self, CatalogItem, ItemStatus};
 use offlinegloss_core::dict::install::install_from_part;
+use offlinegloss_core::dict::ogdict::DictKind;
 use offlinegloss_core::dict::registry::{self, InstalledDict};
 use offlinegloss_core::dict::stardict::{self, Ifo, ImportOptions};
 use offlinegloss_remote::catalog_fetch::{self, FetchedCatalog};
@@ -143,6 +144,8 @@ async fn show_catalog(ctx: &Ctx, refresh: bool) -> CliResult {
         .catalog
         .dictionaries
         .iter()
+        // Items of a kind this build does not know are not offered (009 contracts/catalog.md).
+        .filter(|i| i.kind != DictKind::Other)
         .map(|i| (i, catalog::status(i, &installed, &ctx.paths)))
         .collect();
 
@@ -151,7 +154,7 @@ async fn show_catalog(ctx: &Ctx, refresh: bool) -> CliResult {
             .iter()
             .map(|(i, s)| {
                 json!({
-                    "id": i.id, "name": i.name, "version": i.version,
+                    "id": i.id, "kind": i.kind, "name": i.name, "version": i.version,
                     "source_langs": i.source_langs, "target_langs": i.target_langs,
                     "entries": i.entries, "download_size": i.download_size,
                     "installed_size": i.installed_size, "license": i.license,
@@ -172,7 +175,7 @@ async fn show_catalog(ctx: &Ctx, refresh: bool) -> CliResult {
         .map(|(i, s)| {
             [
                 i.id.clone(),
-                i.name.clone(),
+                kind_name(&i.name, i.kind),
                 langs(&i.source_langs, &i.target_langs),
                 human_bytes(i.download_size),
                 i.license.clone(),
@@ -408,9 +411,19 @@ impl ProgressReporter {
 
 // ---------------------------------------------------------------- local management
 
+/// The name, with "(thesaurus)" for kinds other than dictionary.
+/// The name, with the kind added when it is not a dictionary and the name does not say so.
+fn kind_name(name: &str, kind: DictKind) -> String {
+    if kind.is_dictionary() || name.to_lowercase().contains(kind.as_str()) {
+        name.to_owned()
+    } else {
+        format!("{name} ({})", kind.as_str())
+    }
+}
+
 fn item_json(d: &InstalledDict) -> Value {
     json!({
-        "id": d.id, "name": d.meta.name, "version": d.version, "origin": d.origin,
+        "id": d.id, "kind": d.meta.kind, "name": d.meta.name, "version": d.version, "origin": d.origin,
         "source_langs": d.meta.source_langs, "target_langs": d.meta.target_langs,
         "entries": d.meta.entry_count, "enabled": d.enabled, "position": d.position,
     })
@@ -442,7 +455,7 @@ fn list(ctx: &Ctx) -> CliResult {
                 if d.enabled { "yes" } else { "no" }.to_owned(),
                 d.version.clone(),
                 d.meta.entry_count.to_string(),
-                d.meta.name.clone(),
+                kind_name(&d.meta.name, d.meta.kind),
             ]
         })
         .collect();
@@ -472,6 +485,7 @@ fn info(ctx: &Ctx, id: &str) -> CliResult {
     let lines = [
         ("id", d.id.clone()),
         ("name", m.name.clone()),
+        ("kind", m.kind.as_str().to_owned()),
         ("version", d.version.clone()),
         ("origin", d.origin.clone()),
         ("languages", langs(&m.source_langs, &m.target_langs)),

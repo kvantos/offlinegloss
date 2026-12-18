@@ -74,6 +74,8 @@ enum Command {
     Explain(cmd::explain::ExplainArgs),
     /// Check your own English text: what could be better, and why
     Write(cmd::write::WriteArgs),
+    /// Find other ways to say a word or an idea: synonyms, phrases, idioms
+    Phrase(cmd::phrase::PhraseArgs),
     /// Run the built-in evaluation set and write a report
     Eval(cmd::eval::EvalArgs),
     /// Install and manage language models
@@ -122,6 +124,7 @@ fn run(cli: &Cli, out: &mut Output) -> CliResult {
         Command::Translate(a) => cmd::translate::run(&ctx, a),
         Command::Explain(a) => cmd::explain::run(&ctx, a),
         Command::Write(a) => cmd::write::run(&ctx, a),
+        Command::Phrase(a) => cmd::phrase::run(&ctx, a),
         Command::Eval(a) => cmd::eval::run(&ctx, a),
         Command::Model(a) => cmd::model::run(&ctx, a),
         Command::Serve(a) => cmd::serve::run(&ctx, a),

@@ -1,0 +1,249 @@
+{
+  "functions": [
+    {
+      "id": "adding",
+      "name": "Adding a point",
+      "description": "joining one more point to the ones before",
+      "aliases": ["addition", "add", "also", "more"],
+      "phrases": [
+        {"text": "also", "meaning": "in addition", "register": "neutral", "example": "We also need the figures for March."},
+        {"text": "in addition", "meaning": "as one more point", "register": "neutral", "example": "In addition, the contract ends in June."},
+        {"text": "moreover", "meaning": "and, more importantly", "register": "formal", "example": "The plan is cheaper; moreover, it is faster."},
+        {"text": "furthermore", "meaning": "and also, as a further point", "register": "formal", "example": "Furthermore, the supplier has agreed to the new terms."},
+        {"text": "what is more", "meaning": "and, even more important", "register": "neutral", "example": "The tool is free. What is more, it works offline."},
+        {"text": "besides", "meaning": "apart from what was just said", "register": "neutral", "example": "Besides, we have no budget for it this year."},
+        {"text": "on top of that", "meaning": "and, adding to this", "register": "informal", "example": "The train was late, and on top of that it was full."},
+        {"text": "as well as", "meaning": "and also", "register": "neutral", "example": "The report covers costs as well as risks."}
+      ]
+    },
+    {
+      "id": "comparing",
+      "name": "Comparing",
+      "description": "showing that two things are alike",
+      "aliases": ["comparison", "compare", "similarity", "similar"],
+      "phrases": [
+        {"text": "like", "meaning": "in the same way as", "register": "neutral", "example": "Like last year, sales rose in spring."},
+        {"text": "similar to", "meaning": "almost the same as", "register": "neutral", "example": "The new process is similar to the old one."},
+        {"text": "in the same way", "meaning": "also, and in a similar manner", "register": "neutral", "example": "In the same way, the second team cut its costs."},
+        {"text": "likewise", "meaning": "in the same way", "register": "formal", "example": "The Berlin office grew; likewise, the Paris office hired two people."},
+        {"text": "similarly", "meaning": "in a similar way", "register": "neutral", "example": "Similarly, support tickets fell by a third."},
+        {"text": "just as … so …", "meaning": "in the same way that … also …", "register": "formal", "example": "Just as we planned the launch, so we should plan the review."},
+        {"text": "compared with", "meaning": "when you look at both together", "register": "neutral", "example": "Compared with May, June was quiet."}
+      ]
+    },
+    {
+      "id": "contrast",
+      "name": "Contrast",
+      "description": "showing a difference or something unexpected",
+      "aliases": ["but", "difference", "opposite"],
+      "phrases": [
+        {"text": "but", "meaning": "showing something different or unexpected", "register": "neutral", "example": "The plan is good, but it is expensive."},
+        {"text": "however", "meaning": "but; despite this", "register": "neutral", "example": "The plan is good. However, it is expensive."},
+        {"text": "on the other hand", "meaning": "looking at the other side", "register": "neutral", "example": "On the other hand, the cheaper option takes longer."},
+        {"text": "although", "meaning": "even though", "register": "neutral", "example": "Although the tests passed, we found one problem."},
+        {"text": "whereas", "meaning": "while, in contrast", "register": "formal", "example": "Sales rose in the north, whereas they fell in the south."},
+        {"text": "in contrast", "meaning": "showing a clear difference", "register": "formal", "example": "In contrast, the new model uses half the memory."},
+        {"text": "nevertheless", "meaning": "despite what was just said", "register": "formal", "example": "The risk is small; nevertheless, we should plan for it."},
+        {"text": "even so", "meaning": "despite this", "register": "neutral", "example": "It is late. Even so, we can still ship on Friday."},
+        {"text": "that said", "meaning": "but, after saying this", "register": "informal", "example": "The draft is good. That said, the summary needs work."}
+      ]
+    },
+    {
+      "id": "cause",
+      "name": "Giving a reason",
+      "description": "saying why something happens",
+      "aliases": ["reason", "why", "because"],
+      "phrases": [
+        {"text": "because", "meaning": "for the reason that", "register": "neutral", "example": "We moved the meeting because Anna is away."},
+        {"text": "because of", "meaning": "as a result of", "register": "neutral", "example": "The delay was because of the supplier."},
+        {"text": "since", "meaning": "as; given that", "register": "neutral", "example": "Since the server is down, we will test locally."},
+        {"text": "due to", "meaning": "caused by", "register": "formal", "example": "The delay was due to a missing part."},
+        {"text": "owing to", "meaning": "because of", "register": "formal", "example": "Owing to the holidays, the office will close early."},
+        {"text": "as", "meaning": "because", "register": "neutral", "example": "As the room is booked, we will meet online."},
+        {"text": "the reason is that", "meaning": "this is why", "register": "neutral", "example": "The reason is that the old tool is no longer supported."}
+      ]
+    },
+    {
+      "id": "result",
+      "name": "Showing a result",
+      "description": "saying what follows from something",
+      "aliases": ["consequence", "results", "so", "therefore"],
+      "phrases": [
+        {"text": "so", "meaning": "and because of this", "register": "neutral", "example": "The file was too large, so I split it."},
+        {"text": "therefore", "meaning": "for this reason", "register": "formal", "example": "The budget is fixed; therefore, we must choose one option."},
+        {"text": "as a result", "meaning": "because of this", "register": "neutral", "example": "As a result, the project will finish in May."},
+        {"text": "consequently", "meaning": "as a result", "register": "formal", "example": "The tests failed; consequently, the release was postponed."},
+        {"text": "this means that", "meaning": "the effect is that", "register": "neutral", "example": "This means that the team needs one more week."},
+        {"text": "that is why", "meaning": "for this reason", "register": "neutral", "example": "That is why we chose the smaller model."},
+        {"text": "thus", "meaning": "in this way; therefore", "register": "formal", "example": "The parts are shared, thus reducing costs."}
+      ]
+    },
+    {
+      "id": "example",
+      "name": "Giving an example",
+      "description": "introducing a case that shows what you mean",
+      "aliases": ["examples", "instance", "illustration"],
+      "phrases": [
+        {"text": "for example", "meaning": "here is one case", "register": "neutral", "example": "Some costs went up, for example travel."},
+        {"text": "for instance", "meaning": "as one case", "register": "neutral", "example": "For instance, the Berlin team now works remotely."},
+        {"text": "such as", "meaning": "like these", "register": "neutral", "example": "We support formats such as CSV and JSON."},
+        {"text": "e.g.", "meaning": "for example (written)", "register": "neutral", "example": "Bring a document, e.g. a passport."},
+        {"text": "to illustrate", "meaning": "to show this with a case", "register": "formal", "example": "To illustrate, last year's launch took six weeks."},
+        {"text": "in particular", "meaning": "especially", "register": "neutral", "example": "The north, in particular, saw strong growth."},
+        {"text": "take … for example", "meaning": "look at this case", "register": "informal", "example": "Take the last release, for example."}
+      ]
+    },
+    {
+      "id": "sequence",
+      "name": "Order of steps",
+      "description": "putting points or steps in order",
+      "aliases": ["order", "steps", "sequencing", "first"],
+      "phrases": [
+        {"text": "first", "meaning": "as the first step or point", "register": "neutral", "example": "First, check that the file is complete."},
+        {"text": "then", "meaning": "after that", "register": "neutral", "example": "Then send it to the client."},
+        {"text": "next", "meaning": "as the following step", "register": "neutral", "example": "Next, we will look at the costs."},
+        {"text": "after that", "meaning": "following this", "register": "neutral", "example": "After that, the team will test it."},
+        {"text": "finally", "meaning": "as the last step or point", "register": "neutral", "example": "Finally, we need your approval."},
+        {"text": "meanwhile", "meaning": "at the same time", "register": "neutral", "example": "Meanwhile, the old system stays online."},
+        {"text": "subsequently", "meaning": "later; after that", "register": "formal", "example": "The contract was subsequently renewed."},
+        {"text": "to begin with", "meaning": "as the first point", "register": "neutral", "example": "To begin with, let me explain the goal."}
+      ]
+    },
+    {
+      "id": "summary",
+      "name": "Summing up",
+      "description": "closing with the main point",
+      "aliases": ["summing up", "conclusion", "conclude", "summarize", "summarise"],
+      "phrases": [
+        {"text": "in short", "meaning": "to say it briefly", "register": "neutral", "example": "In short, we need two more weeks."},
+        {"text": "in summary", "meaning": "to give the main points", "register": "formal", "example": "In summary, the project is on budget and on time."},
+        {"text": "to sum up", "meaning": "to give the main points", "register": "neutral", "example": "To sum up, the trial was a success."},
+        {"text": "overall", "meaning": "taking everything into account", "register": "neutral", "example": "Overall, the feedback was positive."},
+        {"text": "in conclusion", "meaning": "to end (in writing or a talk)", "register": "formal", "example": "In conclusion, we recommend option B."},
+        {"text": "the bottom line is", "meaning": "the most important fact is", "register": "informal", "example": "The bottom line is that we cannot afford it."}
+      ]
+    },
+    {
+      "id": "request",
+      "name": "Polite request",
+      "description": "asking someone to do something, from direct to most polite",
+      "aliases": ["requests", "ask", "asking", "please", "ask for"],
+      "phrases": [
+        {"text": "Please …", "meaning": "a direct request", "register": "neutral", "example": "Please send me the report by Friday.", "level": 1},
+        {"text": "Can you …?", "meaning": "a direct request as a question", "register": "informal", "example": "Can you send me the report by Friday?", "level": 1},
+        {"text": "Could you …?", "meaning": "a polite request", "register": "neutral", "example": "Could you send me the report by Friday?", "level": 2},
+        {"text": "Could you please …?", "meaning": "a polite request with please", "register": "neutral", "example": "Could you please send me the report by Friday?", "level": 2},
+        {"text": "Would you mind …ing?", "meaning": "a polite request that is easy to refuse", "register": "neutral", "example": "Would you mind sending me the report by Friday?", "level": 3},
+        {"text": "Would it be possible to …?", "meaning": "a polite request about what can be done", "register": "formal", "example": "Would it be possible to send the report by Friday?", "level": 3},
+        {"text": "I would appreciate it if you could …", "meaning": "a very polite request", "register": "formal", "example": "I would appreciate it if you could send the report by Friday.", "level": 4},
+        {"text": "I would be grateful if you could …", "meaning": "a very polite request", "register": "formal", "example": "I would be grateful if you could send the report by Friday.", "level": 4}
+      ]
+    },
+    {
+      "id": "apology",
+      "name": "Apology",
+      "description": "saying sorry, from light to formal",
+      "aliases": ["apologies", "apologise", "apologize", "sorry", "apologizing"],
+      "phrases": [
+        {"text": "Sorry for …", "meaning": "a short, light apology", "register": "informal", "example": "Sorry for the late reply."},
+        {"text": "I'm sorry for …", "meaning": "a plain apology", "register": "neutral", "example": "I'm sorry for the confusion about the dates."},
+        {"text": "I apologise for …", "meaning": "a formal apology", "register": "formal", "example": "I apologise for the delay in sending the contract."},
+        {"text": "Please accept my apologies for …", "meaning": "a very formal apology", "register": "formal", "example": "Please accept my apologies for the missing invoice."},
+        {"text": "I regret that …", "meaning": "a formal way to say sorry about a fact", "register": "formal", "example": "I regret that we cannot meet the deadline."},
+        {"text": "My mistake.", "meaning": "admitting a small error", "register": "informal", "example": "My mistake, the meeting is on Tuesday."},
+        {"text": "Thank you for your patience.", "meaning": "thanking instead of apologising for a wait", "register": "neutral", "example": "Thank you for your patience while we fix the issue."}
+      ]
+    },
+    {
+      "id": "appreciation",
+      "name": "Thanks and appreciation",
+      "description": "thanking someone and saying what you value",
+      "aliases": ["thanks", "thank", "thank you", "gratitude", "appreciate"],
+      "phrases": [
+        {"text": "Thanks for …", "meaning": "short thanks", "register": "informal", "example": "Thanks for the quick reply."},
+        {"text": "Thank you for your …", "meaning": "plain thanks", "register": "neutral", "example": "Thank you for your help with the slides."},
+        {"text": "I appreciate your …", "meaning": "saying you value what someone did", "register": "neutral", "example": "I appreciate your support during the launch."},
+        {"text": "I really appreciate it.", "meaning": "warm thanks", "register": "informal", "example": "You stayed late to finish it. I really appreciate it."},
+        {"text": "Many thanks for …", "meaning": "warm, slightly formal thanks", "register": "neutral", "example": "Many thanks for sending the documents."},
+        {"text": "I am grateful for …", "meaning": "formal thanks", "register": "formal", "example": "I am grateful for the chance to present our results."},
+        {"text": "Thank you in advance for …", "meaning": "thanks before someone helps", "register": "neutral", "example": "Thank you in advance for your feedback."}
+      ]
+    },
+    {
+      "id": "wishes",
+      "name": "Positive wishes",
+      "description": "hoping, wishing and looking forward",
+      "aliases": ["wish", "hope", "hopes", "looking forward"],
+      "phrases": [
+        {"text": "I hope …", "meaning": "saying what you would like to happen", "register": "neutral", "example": "I hope the trip went well."},
+        {"text": "I hope you are well.", "meaning": "a friendly opening", "register": "neutral", "example": "Hi Tom, I hope you are well."},
+        {"text": "I look forward to …", "meaning": "saying you are glad about something to come", "register": "neutral", "example": "I look forward to working with you."},
+        {"text": "I am looking forward to …", "meaning": "the same, a little warmer", "register": "neutral", "example": "I am looking forward to our meeting on Monday."},
+        {"text": "Best of luck with …", "meaning": "wishing success", "register": "informal", "example": "Best of luck with the presentation!"},
+        {"text": "I wish you every success in …", "meaning": "a formal wish for success", "register": "formal", "example": "I wish you every success in your new role."},
+        {"text": "Have a great weekend.", "meaning": "a friendly closing", "register": "informal", "example": "Thanks again, and have a great weekend."}
+      ]
+    },
+    {
+      "id": "announcement",
+      "name": "Announcement",
+      "description": "telling people about news, a change or an event",
+      "aliases": ["announce", "announcing", "news", "introduce"],
+      "phrases": [
+        {"text": "I am pleased to announce that …", "meaning": "sharing good news", "register": "formal", "example": "I am pleased to announce that Maria has joined the team."},
+        {"text": "Please join me in welcoming …", "meaning": "introducing a new person", "register": "neutral", "example": "Please join me in welcoming Ken to the support team."},
+        {"text": "We are happy to let you know that …", "meaning": "sharing news warmly", "register": "neutral", "example": "We are happy to let you know that the new office is open."},
+        {"text": "From … onwards, …", "meaning": "saying when a change starts", "register": "neutral", "example": "From 1 March onwards, invoices go to the new address."},
+        {"text": "Please note that …", "meaning": "pointing to something important", "register": "neutral", "example": "Please note that the office is closed on Friday."},
+        {"text": "You are invited to …", "meaning": "inviting people to an event", "register": "formal", "example": "You are invited to the launch on 12 May at 3 pm."},
+        {"text": "Come and meet …", "meaning": "an informal invitation", "register": "informal", "example": "Come and meet the new team at lunch on Thursday."},
+        {"text": "Feel free to try …", "meaning": "inviting people to use something", "register": "informal", "example": "Feel free to try the new booking tool."}
+      ]
+    },
+    {
+      "id": "reminder",
+      "name": "Reminder",
+      "description": "reminding someone politely",
+      "aliases": ["remind", "reminding", "follow up", "follow-up", "chase"],
+      "phrases": [
+        {"text": "Just a reminder that …", "meaning": "a light reminder", "register": "informal", "example": "Just a reminder that the forms are due tomorrow."},
+        {"text": "This is a friendly reminder that …", "meaning": "a polite reminder", "register": "neutral", "example": "This is a friendly reminder that the meeting starts at 10."},
+        {"text": "I would like to remind you that …", "meaning": "a formal reminder", "register": "formal", "example": "I would like to remind you that the deadline is Friday."},
+        {"text": "I am following up on …", "meaning": "asking again about something", "register": "neutral", "example": "I am following up on my email about the invoice."},
+        {"text": "Have you had a chance to …?", "meaning": "a gentle question about something not yet done", "register": "neutral", "example": "Have you had a chance to look at the draft?"},
+        {"text": "As mentioned in my last email, …", "meaning": "pointing back to an earlier message", "register": "formal", "example": "As mentioned in my last email, we need your signature."},
+        {"text": "Just checking in on …", "meaning": "a casual follow-up", "register": "informal", "example": "Just checking in on the test results."}
+      ]
+    },
+    {
+      "id": "agreeing",
+      "name": "Agreeing",
+      "description": "saying you agree, from light to strong",
+      "aliases": ["agree", "agreement", "yes", "accept"],
+      "phrases": [
+        {"text": "I agree.", "meaning": "plain agreement", "register": "neutral", "example": "I agree. Let's start next week."},
+        {"text": "That makes sense.", "meaning": "agreeing with a reason", "register": "neutral", "example": "That makes sense, given the budget."},
+        {"text": "Good point.", "meaning": "agreeing with one point", "register": "informal", "example": "Good point, we should ask legal first."},
+        {"text": "I completely agree.", "meaning": "strong agreement", "register": "neutral", "example": "I completely agree with your plan."},
+        {"text": "You are right.", "meaning": "saying the other person is correct", "register": "neutral", "example": "You are right, the date was wrong."},
+        {"text": "I share your view.", "meaning": "formal agreement", "register": "formal", "example": "I share your view that the risk is low."},
+        {"text": "Sounds good.", "meaning": "accepting a proposal", "register": "informal", "example": "Sounds good, see you at 3."}
+      ]
+    },
+    {
+      "id": "disagreeing",
+      "name": "Disagreeing politely",
+      "description": "saying you see it differently without being harsh",
+      "aliases": ["disagree", "disagreement", "no", "objection"],
+      "phrases": [
+        {"text": "I see it differently.", "meaning": "a calm way to disagree", "register": "neutral", "example": "I see it differently: the cost is the bigger risk."},
+        {"text": "I'm not sure I agree.", "meaning": "soft disagreement", "register": "neutral", "example": "I'm not sure I agree that we need a new tool."},
+        {"text": "I understand your point, but …", "meaning": "acknowledging before disagreeing", "register": "neutral", "example": "I understand your point, but the deadline is fixed."},
+        {"text": "I'm afraid I disagree.", "meaning": "polite, clear disagreement", "register": "formal", "example": "I'm afraid I disagree with the proposed date."},
+        {"text": "Have we considered …?", "meaning": "disagreeing by offering another option", "register": "neutral", "example": "Have we considered asking the vendor first?"},
+        {"text": "With respect, …", "meaning": "formal disagreement with someone senior", "register": "formal", "example": "With respect, the numbers do not support that."},
+        {"text": "I'd push back on that.", "meaning": "direct but not rude disagreement", "register": "informal", "example": "I'd push back on that; the users asked for it."}
+      ]
+    }
+  ]
+}

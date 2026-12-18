@@ -140,3 +140,14 @@ fn skipped_without_an_english_dictionary() {
     assert_eq!(r.summary.skipped[0].check, "spelling");
     assert!(r.summary.skipped[0].reason.contains("English–English"));
 }
+
+// 009 T006: a thesaurus alone does not make spelling run, and its words do not count as
+// known (specs/009-phrase-finder data-model.md §3 Meta.kind).
+#[test]
+fn spelling_ignores_thesauri() {
+    let t = TestData::new();
+    offlinegloss_core::test_util::fixture_thesaurus_en(&t.paths).unwrap();
+    let r = check("The issue is here.", &speller(&t));
+    assert_eq!(r.summary.skipped.len(), 1, "{:?}", r.summary.skipped);
+    assert_eq!(r.summary.skipped[0].check, "spelling");
+}

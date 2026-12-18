@@ -33,16 +33,16 @@ English, `--in` without the word.
 ```
 $ offlinegloss phrase issues
 Showing results for "issue".
-
-SYNONYMS (Open English WordNet)
- noun  an important question that is in dispute and must be settled
-       matter · subject · topic · emergence
- noun  the act of providing an item for general use or for official purposes
-       issuance · issuing
+note: 5 more left out (--all shows them: further senses, dated and offensive words)
+SYNONYMS
+ noun  one of a series published periodically
+       number
+ noun  some situation or event that is thought about
+       topic · subject · matter
+ …
  verb  prepare and issue for public distribution or sale
        publish · bring out · put out · release
- … 6 more senses (--all)
-
+ …
 Phrases and idioms need the model: add --ai.
 ```
 
@@ -71,10 +71,10 @@ Sayings are shown only when a dictionary lists them.
 ```
 $ offlinegloss phrase request
 PHRASE BANK · request — asking someone to do something, from direct to most polite
- 1  Please send …                   neutral  "Please send me the report by Friday."
- 2  Could you send …?               neutral  "Could you send me the report by Friday?"
- 3  Would you mind sending …?       formal   "Would you mind sending me the report by Friday?"
- 4  I would be grateful if you …    formal   "I would be grateful if you could send the report by Friday."
+ 1 Please …                              neutral   "Please send me the report by Friday."
+ 2 Could you …?                          neutral   "Could you send me the report by Friday?"
+ 3 Would you mind …ing?                  neutral   "Would you mind sending me the report by Friday?"
+ 4 I would be grateful if you could …    formal    "I would be grateful if you could send the report by Friday."
 ```
 
 ```
@@ -84,7 +84,8 @@ $ offlinegloss phrase address --in "We need to address the billing problem." --a
  resolve     formal    We need to resolve the billing problem.
 ```
 
-- Results go to stdout; notes (base form, hidden count, loading, skipped parts) to stderr.
+- Results go to stdout; notes (base form, hidden count, loading, skipped parts) to stderr. A
+  sense without synonyms in WordNet is not shown.
 - Register words and `(AI)`, `(not confirmed)` are text, not only color.
 - Without a thesaurus: `No thesaurus installed: offlinegloss dict install oewn-en` on stderr; phrase
   bank results still shown; exit 0.

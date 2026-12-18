@@ -8,8 +8,8 @@ use crate::cancel::CancelFlag;
 use crate::dict::activate::activate;
 use crate::dict::catalog::{CATALOG_FORMAT, Catalog, CatalogItem};
 use crate::dict::install::sha256_file;
-use crate::dict::ogdict::{KeySpec, MetaInput, OgdictWriter, Origin};
-use crate::dict::{Entry, EntryBody, Example, Sense};
+use crate::dict::ogdict::{DictKind, KeySpec, MetaInput, OgdictWriter, Origin};
+use crate::dict::{Entry, EntryBody, Example, Sense, Synonym};
 use crate::lang::Lang;
 use crate::paths::Paths;
 use crate::userdata::db::UserDb;
@@ -52,6 +52,7 @@ pub fn sense(gloss: &str, example: Option<(&str, &str)>) -> Sense {
     Sense {
         gloss: gloss.into(),
         tags: vec![],
+        synonyms: vec![],
         examples: example
             .map(|(t, tr)| {
                 vec![Example {
@@ -96,6 +97,7 @@ pub fn test_meta(id: &str, name: &str, src: &str, tgt: &str) -> MetaInput {
         attribution: Some("OfflineGloss test fixture".into()),
         source_url: Some("https://example.invalid/fixture".into()),
         built_at: "2026-12-01".into(),
+        kind: DictKind::Dictionary,
     }
 }
 
@@ -293,6 +295,220 @@ pub fn fixture_en(paths: &Paths) -> Result<()> {
     )
 }
 
+/// A thesaurus sense: definition, optional example and synonyms given as `word`,
+/// `word:informal`, `word:formal`, `word:dated` or `word:offensive`.
+pub fn thes_sense(gloss: &str, example: Option<&str>, synonyms: &[&str]) -> Sense {
+    Sense {
+        gloss: gloss.into(),
+        tags: vec![],
+        examples: example
+            .map(|t| {
+                vec![Example {
+                    text: t.into(),
+                    translation: None,
+                }]
+            })
+            .unwrap_or_default(),
+        synonyms: synonyms
+            .iter()
+            .map(|s| {
+                let (w, mark) = s.split_once(':').unwrap_or((s, ""));
+                let (r, l) = match mark {
+                    "informal" | "formal" => (Some(mark.to_owned()), vec![]),
+                    "" => (None, vec![]),
+                    other => (None, vec![other.to_owned()]),
+                };
+                Synonym { w: w.into(), r, l }
+            })
+            .collect(),
+    }
+}
+
+/// `test-thesaurus-en`: a small English thesaurus (specs/009-phrase-finder data-model.md
+/// §3), written by hand in the shape `dictbuild` produces from Open English WordNet.
+pub fn fixture_thesaurus_en(paths: &Paths) -> Result<()> {
+    let e = |hw: &str, pos: &str, senses: Vec<Sense>, forms: &[&str]| {
+        (
+            entry(hw, &[], None, pos, senses),
+            forms
+                .iter()
+                .map(|f| KeySpec::form(*f, None))
+                .collect::<Vec<_>>(),
+        )
+    };
+    let mut meta = test_meta("test-thesaurus-en", "Test synonyms (English)", "en", "en");
+    meta.kind = DictKind::Thesaurus;
+    install_dict(
+        paths,
+        meta,
+        &[
+            e(
+                "issue",
+                "noun",
+                vec![
+                    thes_sense(
+                        "An important question that is in dispute and must be settled.",
+                        Some("The issue of the budget came up again."),
+                        &["matter", "subject", "topic", "issue"],
+                    ),
+                    thes_sense(
+                        "The act of providing an item for general use.",
+                        None,
+                        &["issuance", "issuing"],
+                    ),
+                    thes_sense("A sense without other words.", None, &[]),
+                    thes_sense("One copy of a magazine.", None, &["number", "edition"]),
+                    thes_sense(
+                        "Children of a parent.",
+                        None,
+                        &["offspring", "progeny:formal"],
+                    ),
+                    thes_sense("A way out.", None, &["outlet", "exit"]),
+                    thes_sense("The result of an action.", None, &["outcome", "upshot"]),
+                ],
+                &["issues"],
+            ),
+            e(
+                "issue",
+                "verb",
+                vec![thes_sense(
+                    "Prepare and make available for public distribution or sale.",
+                    None,
+                    &["publish", "bring out", "put out", "release"],
+                )],
+                &["issues", "issued", "issuing"],
+            ),
+            e(
+                "however",
+                "adv",
+                vec![thes_sense(
+                    "Despite anything to the contrary.",
+                    None,
+                    &["nevertheless", "nonetheless", "yet"],
+                )],
+                &[],
+            ),
+            e(
+                "look into",
+                "verb",
+                vec![thes_sense(
+                    "Investigate.",
+                    None,
+                    &["investigate", "examine"],
+                )],
+                &["looked into", "looking into"],
+            ),
+            e(
+                "look",
+                "verb",
+                vec![thes_sense("Use the eyes.", None, &["see", "watch"])],
+                &["looked"],
+            ),
+            e(
+                "help",
+                "verb",
+                vec![thes_sense(
+                    "Give assistance.",
+                    None,
+                    &["succour:dated", "give a hand:informal", "assist", "aid"],
+                )],
+                &["helped", "helps"],
+            ),
+            e(
+                "help",
+                "noun",
+                vec![thes_sense(
+                    "The activity of helping.",
+                    None,
+                    &["aid", "assistance"],
+                )],
+                &[],
+            ),
+            e(
+                "address",
+                "verb",
+                vec![
+                    thes_sense(
+                        "Deal with a problem.",
+                        None,
+                        &["tackle", "handle", "take on"],
+                    ),
+                    thes_sense("Speak to someone.", None, &["speak to", "talk to"]),
+                ],
+                &["addressed"],
+            ),
+            e(
+                "address",
+                "noun",
+                vec![thes_sense(
+                    "Where someone lives.",
+                    None,
+                    &["residence", "home"],
+                )],
+                &[],
+            ),
+            e(
+                "idiot",
+                "noun",
+                vec![thes_sense(
+                    "A foolish person.",
+                    None,
+                    &[
+                        "dolt:offensive",
+                        "dimwit:informal",
+                        "fool",
+                        "nincompoop:dated",
+                    ],
+                )],
+                &["idiots"],
+            ),
+        ],
+    )
+}
+
+/// `test-en-idioms`: an English dictionary with idioms, phrasal verbs and sayings, tagged
+/// as Wiktionary tags them, for confirming model results (009 research R5).
+pub fn fixture_en_idioms(paths: &Paths) -> Result<()> {
+    let e = |hw: &str, pos: &str, tags: &[&str]| {
+        let s = Sense {
+            tags: tags.iter().map(|t| t.to_string()).collect(),
+            ..sense("A meaning.", None)
+        };
+        (entry(hw, &[], None, pos, vec![s]), vec![])
+    };
+    install_dict(
+        paths,
+        test_meta("test-en-idioms", "Test English idioms", "en", "en"),
+        &[
+            e("see eye to eye", "verb", &["idiomatic"]),
+            e("from scratch", "prep_phrase", &["idiomatic"]),
+            e("square one", "noun", &["idiomatic"]),
+            e("turn down", "verb", &["transitive"]),
+            e("put off", "verb", &["transitive"]),
+            e("deal with", "verb", &[]),
+            e("slip up", "verb", &["idiomatic", "informal"]),
+            e("mess up", "verb", &["slang"]),
+            e(
+                "work one's fingers to the bone",
+                "verb",
+                &["idiomatic", "informal"],
+            ),
+            e("no pain, no gain", "phrase", &[]),
+            e("beat around the bush", "verb", &["idiomatic"]),
+            e("go back to the drawing board", "verb", &["idiomatic"]),
+            e("reboot", "verb", &[]),
+            e("keep an eye on", "verb", &["idiomatic"]),
+        ],
+    )
+}
+
+/// Installs the phrase finder fixtures: the thesaurus and the idiom dictionary.
+pub fn install_phrase_fixtures(paths: &Paths) -> Result<()> {
+    paths.ensure()?;
+    fixture_thesaurus_en(paths)?;
+    fixture_en_idioms(paths)
+}
+
 /// Installs zh-en, ru-en and en fixtures in that order.
 pub fn install_all_fixtures(paths: &Paths) -> Result<()> {
     paths.ensure()?;
@@ -332,6 +548,7 @@ pub fn publish_fixture(dir: &Path, base_url: &str, id: &str, version: &str) -> C
     std::fs::remove_file(&raw).expect("remove raw fixture");
     CatalogItem {
         id: id.into(),
+        kind: DictKind::Dictionary,
         name: format!("Fixture {id}"),
         version: version.into(),
         source_langs: vec![Lang::Zh],

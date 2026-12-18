@@ -39,6 +39,7 @@ Not English (R7 of 001's language detection: any Han or Cyrillic character): `in
 | `kind` | `synonym`, `bank`, `phrasing`, `idiom`, `phrasal_verb`, `saying` |
 | `pos` | for synonyms: `noun`, `verb`, `adj`, `adv` |
 | `meaning` | synonyms: the sense's definition; bank: the function's description; model kinds: null |
+| `example` | synonyms: the sense's first example, if any; otherwise null |
 | `function` | bank only: the function id (e.g. `request`) and its name |
 | `results` | non-empty list of **Result** |
 
@@ -66,7 +67,8 @@ the first kept.
 2. Drop a result without `meaning` (ideas) or without `sentence` (US4).
 3. US4: drop a result whose `sentence` differs from the user's sentence outside the marked span,
    compared after normalizing spaces and quotes; at most 8 kept.
-4. Register filter: drop results whose register differs from the one asked for.
+4. Register filter: drop results whose register differs from the one asked for; `unknown` is
+   kept (most synonyms have no mark, R3), so `--register formal` never shows an informal result.
 5. Phrasal verb not of the shape "verb + 1–2 particles" (R4): relabelled idiom when the dictionary
    tags it idiomatic, else phrasing.
 6. Idiom, phrasal verb, saying: look up `text` (R5) and set `confirmed`; a saying that is not
@@ -79,13 +81,14 @@ A catalog dictionary (001) of kind `thesaurus`, id `oewn-en` (R1, R2). Same `.og
 format, format version 1, with additions that older builds ignore:
 
 - **Meta** gains `kind` = `thesaurus` (absent = `dictionary`).
-- **Entry**: one per Open English WordNet lemma and word class; `headword`, `pos`; `variants` from
-  WordNet's own `Form` list.
+- **Entry**: one per Open English WordNet lemma and word class; `headword`, `pos`; no
+  `variants`.
 - **Sense** (in the entry's `structured` body) gains `synonyms`: list of
   `{ "w": word, "r": register?, "l": [labels]? }`. `gloss` is the synset definition, `examples`
   its examples. Senses keep WordNet's order (most common first).
-- **Keys**: `headword`, `variant`, and `form` keys copied from the English Wiktionary forms of
-  the same source build (R3), so inflected forms resolve without the `wikt-en-en` dictionary.
+- **Keys**: `headword`, and `form` keys from WordNet's own `Form` list and the English Wiktionary
+  forms of the same word class (R3), so inflected forms resolve without the `wikt-en-en`
+  dictionary.
 
 Thesaurus dictionaries are not used by `lookup` and spelling (008); `dict list` shows their kind.
 

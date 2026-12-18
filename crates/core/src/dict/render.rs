@@ -97,6 +97,7 @@ mod tests {
                 senses: vec![Sense {
                     gloss: "book".into(),
                     tags: vec![],
+                    synonyms: vec![],
                     examples: vec![Example {
                         text: "Я читаю книгу.".into(),
                         translation: Some("I am reading a book.".into()),

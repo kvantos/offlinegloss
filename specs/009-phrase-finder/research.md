@@ -109,6 +109,11 @@ thesauri.
 (constitution VI: no new format). Older builds ignore the new fields. Estimated size: ~136,000
 entries, about 60 MB installed and 12 MB to download; measured in the build task.
 
+**Measured (T021, 2026-12-18)**: 135,965 entries and 169,806 form keys; 61.4 MB installed,
+12.1 MB with `zstd -19`; two builds for `--check-reproducible` take 49 s on the development
+machine and give the same bytes. All 30 words of the evaluation set have synonyms (each in at
+least one word class). `phrase` answers in about 40 ms (debug build).
+
 **Alternatives considered**: a new file type and table schema (more code, a second installer); a
 synonym table inside each English dictionary (ties two sources and licenses together, and the
 thesaurus would need `wikt-en-en`, 430 MB); WordNet's JSON release (needs a zip reader in
@@ -117,7 +122,8 @@ thesaurus would need `wikt-en-en`, 430 MB); WordNet's JSON release (needs a zip 
 ## R3. Forms, senses and ordering
 
 **Decision**: the builder copies `form` keys from Wiktionary for each WordNet lemma of the same
-word class, plus WordNet's own irregular forms as `variant` keys. A query is normalized as in 001;
+word class, plus WordNet's own irregular forms, also as `form` keys (a `variant` key would make
+"brought out" look like a spelling of "bring out" and lose the "Showing results for" note). A query is normalized as in 001;
 a `form` hit shows "Showing results for …". Per word class, the first 5 senses with synonyms are
 shown, the rest counted in `hidden` (`--all` shows them). Within a sense: unknown/neutral/formal,
 informal, dated, offensive; dated and offensive only with `--all`. Register marks as measured in

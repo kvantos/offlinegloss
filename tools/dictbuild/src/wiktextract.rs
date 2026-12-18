@@ -62,7 +62,7 @@ struct RawExample {
 const SKIP_POS: &[&str] = &["soft-redirect", "romanization", "hard-redirect"];
 
 /// Form tags that mark something other than an inflection of the headword.
-const SKIP_FORM_TAGS: &[&str] = &[
+pub(crate) const SKIP_FORM_TAGS: &[&str] = &[
     "canonical",
     "romanization",
     "table-tags",
@@ -134,6 +134,7 @@ fn convert_record(r: Record, lang_code: &str) -> Option<Converted> {
             }
             Some(Sense {
                 gloss: gloss.to_owned(),
+                synonyms: vec![],
                 tags: s
                     .tags
                     .iter()

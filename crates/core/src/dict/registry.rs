@@ -5,7 +5,7 @@ use std::path::Path;
 use rusqlite::{OptionalExtension, params};
 use serde::Serialize;
 
-use super::ogdict::{self, DictMeta, Ogdict};
+use super::ogdict::{self, DictKind, DictMeta, Ogdict};
 use crate::paths::Paths;
 use crate::userdata::db::{UserDb, now_rfc3339};
 use crate::{CoreError, Result};
@@ -165,12 +165,24 @@ fn file_exists(paths: &Paths, file: &str) -> bool {
 }
 
 /// Opens enabled dictionaries in registry order. Missing files are pruned
-/// (see [`list`]); `filter` restricts to the given ids when non-empty.
+/// (see [`list`]); `filter` restricts to the given ids when non-empty. Thesauri are
+/// left out: lookup, spelling and explanations use dictionaries only
+/// (specs/009-phrase-finder data-model.md §3).
 pub fn open_enabled(db: &UserDb, paths: &Paths, filter: &[String]) -> Result<Vec<OpenDict>> {
+    open_enabled_kind(db, paths, filter, DictKind::Dictionary)
+}
+
+/// Like [`open_enabled`], for files of `kind` (e.g. the thesauri of the phrase finder).
+pub fn open_enabled_kind(
+    db: &UserDb,
+    paths: &Paths,
+    filter: &[String],
+    kind: DictKind,
+) -> Result<Vec<OpenDict>> {
     let listing = list(db, paths)?;
     let mut out = Vec::new();
     for d in listing.dictionaries {
-        if !d.enabled || (!filter.is_empty() && !filter.contains(&d.id)) {
+        if !d.enabled || d.meta.kind != kind || (!filter.is_empty() && !filter.contains(&d.id)) {
             continue;
         }
         let dict = Ogdict::open(&paths.dictionaries_dir().join(&d.file))?;

@@ -5,7 +5,7 @@ field. Older builds ignore it (no `deny_unknown_fields`), so the catalog format 
 
 | Field | Rules |
 |---|---|
-| `kind` | `dictionary` (default when absent) or `thesaurus` |
+| `kind` | `dictionary` (default when absent) or `thesaurus`; another value reads as "other", and `dict catalog` hides such items (a later kind does not break this build) |
 
 New item, built by `dictbuild` (R2):
 
