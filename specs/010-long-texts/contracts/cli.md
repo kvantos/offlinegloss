@@ -11,10 +11,10 @@ of [http-api.md](http-api.md). Exit codes as in 008.
 | `--section <N\|HEADING>` | `check`, `review` | check only this section; repeatable. Unknown or twice-matching heading: exit 2 and the section list on stderr, nothing runs |
 
 Both work without `--ai`: the instant rules then run only for the chosen categories and sections.
-Chosen model categories without `--ai` are named on one line: `grammar, tone need the AI check; add
---ai`. With `--ai` and more than 30,000 characters (whole text or chosen sections together): rule
-part, then exit 2: `the AI check reads at most 30,000 characters; this text has 41,250. Choose
-sections with --section (see write sections).`
+Chosen model categories without `--ai` are named on one line: `not run: grammar, tone (they need
+the AI check; add --ai)`. With `--ai` and more than 30,000 characters (whole text or chosen sections
+together): rule part, then exit 2: `the text has 41250 characters; the AI check reads at most 30000.
+Choose sections to check a longer text`. *(Wording as implemented, 2026-12-18.)*
 
 ## `write sections`
 
@@ -42,28 +42,30 @@ Before the model starts (stderr, FR-020):
 
 ```
 ── AI check (gemma-4-e2b-q4km) ──
-Reading 24,033 characters: 15 tone parts, 1 frame, 6 pairs, 67 grammar batches (89 requests).
-About 21 minutes. Ctrl-C stops and keeps what is found.
+Reading 24,033 characters in 89 requests (15 tone parts, frame, pairs, grammar). About 21 minutes. Ctrl-C stops and keeps what is found.
 ```
 
 During the check, one line on stderr that is rewritten in a terminal (and printed every request when
-not a terminal): `[34/89] grammar · section 7 "Cloud costs" · about 12 min left`. Findings go to
+not a terminal): `[34/89] grammar · section 7 “Cloud costs” · about 12 minutes left`. *(As
+implemented: the plan event has no count per kind, so only tone parts are counted.)* Findings go to
 stdout as they arrive, grouped as in 008 (intent, missing parts, main message, tone, repeated
 sections, grammar), each with its place; tone and grammar findings also name their section.
 
 The summary adds what did not run (FR-018):
 
 ```
-not run: missing part, main message (only sections 3, 7 were chosen)
-not read: grammar in section 9 "Audit" (the model's answer could not be read)
+not run: missing part, main message (they need the whole text, and sections were chosen)
+not read: grammar in section 9 “Audit” (the model's answer could not be read)
 ```
 
-Ctrl-C: stops at once (130), keeps what was printed, and prints `not read:` with the parts left.
+Ctrl-C: stops at once (130), keeps what was printed, and prints `not read: 55 of 89 requests to the
+model did not run; check the rest with --section` on stderr. *(As implemented: the requests left
+are counted, not listed by section.)*
 
 ## `write review`
 
 Takes `--only` and `--section` and checks with them. Wordings (`w`) work in texts of up to 30,000
-characters; for texts over 10,000 the model sees the section of the finding (research R10).
+characters; the model sees only the sentence, as in 008 (research R10, corrected).
 
 ## `write wordings`
 

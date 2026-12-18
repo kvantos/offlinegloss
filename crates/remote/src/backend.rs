@@ -336,6 +336,7 @@ impl Backend for RemoteBackend {
         cancel: &CancelFlag,
         on_event: &mut dyn FnMut(StreamEvent),
     ) -> Result<(Analysis, ModelRun), LlmError> {
+        self.has_features(req)?;
         let body = CheckRequest {
             parts: vec![Part::Model],
             stream: true,
@@ -358,6 +359,41 @@ impl Backend for RemoteBackend {
         };
         self.stream("/v1/write/wordings", &body, cancel, on_event)
             .map_err(|e| self.llm_error(e, Operation::WriteWordings))
+    }
+}
+
+impl RemoteBackend {
+    /// A check that needs what servers before 010 cannot do is refused before it is sent:
+    /// they would cut it short or ignore the choice (specs/010-long-texts R11).
+    fn has_features(&self, req: &CheckRequest) -> Result<(), LlmError> {
+        let mut needed = Vec::new();
+        if req.text.chars().count() > offlinegloss_core::write::analyze::SINGLE_REQUEST_CHARS {
+            needed.push("write_long");
+        }
+        if req.only.is_some() {
+            needed.push("write_only");
+        }
+        if !req.sections.is_empty() {
+            needed.push("write_sections");
+        }
+        if needed.is_empty() {
+            return Ok(());
+        }
+        // Unreachable: the check itself says so.
+        let Ok(info) = self.server_info() else {
+            return Ok(());
+        };
+        if needed
+            .iter()
+            .all(|f| info.backend.features.iter().any(|g| g == f))
+        {
+            return Ok(());
+        }
+        Err(LlmError::ServerTooOld(
+            "the server is older than this client; update it to check long texts, choose \
+             checks or sections"
+                .into(),
+        ))
     }
 }
 
@@ -391,6 +427,9 @@ fn analysis(answer: serde_json::Value) -> Result<(Analysis, ModelRun), ClientErr
         findings: r.findings,
         skipped,
         answers: Vec::new(),
+        not_run: r.summary.not_run,
+        not_read: r.summary.not_read,
+        sections: r.summary.sections,
     };
     Ok((analysis, model))
 }

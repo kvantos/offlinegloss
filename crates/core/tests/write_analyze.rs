@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 
 use offlinegloss_core::cancel::CancelFlag;
 use offlinegloss_core::llm::{LlmError, PromptFormat};
-use offlinegloss_core::test_util::llm::{Script, ScriptedEngine, ScriptedTurn};
+use offlinegloss_core::test_util::llm::{Script, ScriptedEngine, ScriptedRule, ScriptedTurn};
 use offlinegloss_core::write::analyze::{Check, Checked, Step, analyze, corrections, parse_intent};
 use offlinegloss_core::write::eval::{EvalText, Set, eval_set};
 use offlinegloss_core::write::{
@@ -582,8 +582,8 @@ fn refused_before_any_request() {
     assert!(e.requests().is_empty());
 
     let e = script(&[]);
-    let err = run(&e, &request(&"We left. ".repeat(1_200), None)).unwrap_err();
-    assert!(err.to_string().contains("10000"), "{err}");
+    let err = run(&e, &request(&"We left. ".repeat(3_400), None)).unwrap_err();
+    assert!(err.to_string().contains("30000"), "{err}");
     assert!(run(&e, &request("Я читаю книгу.", None)).is_err());
     assert!(e.requests().is_empty());
 }
@@ -606,4 +606,529 @@ fn instructions_in_the_text_stay_data() {
         assert!(r.grammar.is_some() && r.json_schema.is_some());
         assert!(!r.messages()[0].content.contains("ignore all rules"));
     }
+}
+
+// ------------------------------------------------------------------ 010: long texts
+
+const LONG_GOAL: &str = "This report explains our year so that the board can decide the budget.";
+const LONG_NEXT: &str = "Please decide on the budget by 20 February.";
+const LONG_HARSH: &str = "If the other departments keep changing their wishes every week, they can build the tools themselves.";
+
+/// A made-up word that no other section uses, so sections share no words by chance.
+fn word(n: usize) -> String {
+    const C: &[u8] = b"bdfgklmnprstvz";
+    const V: &[u8] = b"aeiou";
+    let mut w = String::new();
+    let mut k = n;
+    for _ in 0..3 {
+        w.push(C[k % C.len()] as char);
+        w.push(V[(k / C.len()) % V.len()] as char);
+        k /= C.len() * V.len();
+    }
+    w
+}
+
+/// A report of about 25,000 characters: goal at the start, next steps at the end, a harsh
+/// sentence in the middle, two sections that say the same far apart, figures in the middle.
+fn long_report(with_next_steps: bool) -> String {
+    let mut t = format!("# Annual report\n\n{LONG_GOAL}\n\n");
+    for i in 0..30 {
+        let w: Vec<String> = (0..3).map(|j| word(i * 3 + j)).collect();
+        let heading = match i {
+            5 => "Billing system".to_owned(),
+            25 => "Invoice questions".to_owned(),
+            _ => format!("Topic {}", w[0]),
+        };
+        t.push_str(&format!("## {heading}\n\n"));
+        match i {
+            5 => t.push_str(
+                "In the first six weeks we received 1,900 questions about invoices. The new \
+                 billing system sent invoices late, and customers called about late invoices.\n\n",
+            ),
+            25 => t.push_str(
+                "From October, questions about invoices grew to 1,900 in six weeks. Customers \
+                 called because the billing system sent invoices late.\n\n",
+            ),
+            15 => t.push_str(&format!("{LONG_HARSH}\n\n")),
+            _ => {}
+        }
+        for k in 0..16 {
+            t.push_str(&format!(
+                "The {} of the {} was in the {} again{}.{}",
+                w[0],
+                w[1],
+                w[2],
+                if k % 2 == 0 { "" } else { " this time" },
+                if k % 4 == 3 { "\n\n" } else { " " }
+            ));
+        }
+        t.push_str("\n\n");
+    }
+    if with_next_steps {
+        t.push_str(&format!("## Next steps\n\n{LONG_NEXT}\n"));
+    } else {
+        t.push_str("## Outlook\n\nThe year ahead looks calm.\n");
+    }
+    t
+}
+
+fn long_engine(frame: &str) -> ScriptedEngine {
+    ScriptedEngine::new(long_script(frame))
+}
+
+/// Answers by kind of request; the harsh sentence gets its own tone answer.
+fn long_script(frame: &str) -> Script {
+    let rule = |contains: &str, answer: &str| ScriptedRule {
+        contains: contains.into(),
+        seq2seq: false,
+        turn: ScriptedTurn::text(&[answer]),
+    };
+    Script {
+        rules: vec![
+            rule("What kind of text", "report"),
+            rule("For each part, copy", frame),
+            rule(
+                "most alike",
+                r#"{"first":"In the first six weeks we received 1,900 questions about invoices.","second":"From October, questions about invoices grew to 1,900 in six weeks.","same":"yes"}"#,
+            ),
+            rule("You check English grammar", "[]"),
+            rule(
+                "keep changing their wishes",
+                r#"{"words":"they can build the tools themselves","tone":"demanding","reason":"It sounds like a threat."}"#,
+            ),
+            rule(
+                "You judge the tone",
+                r#"{"words":"","tone":"fits","reason":"Plain and factual."}"#,
+            ),
+        ],
+        ..Script::default()
+    }
+}
+
+fn frame_answer(next: &str) -> String {
+    serde_json::json!({
+        "goal": LONG_GOAL, "evidence": "", "next_steps": next, "main_message": LONG_GOAL
+    })
+    .to_string()
+}
+
+/// The kind of each request, by its prompt.
+fn kinds(e: &ScriptedEngine) -> Vec<&'static str> {
+    e.requests()
+        .iter()
+        .map(|r| {
+            let system = &r.messages()[0].content;
+            [
+                ("What kind of text", "intent"),
+                ("For each part, copy", "frame"),
+                ("You judge the tone", "tone"),
+                ("most alike", "pair"),
+                ("You check English grammar", "grammar"),
+            ]
+            .into_iter()
+            .find(|(m, _)| system.contains(m))
+            .map_or("other", |(_, k)| k)
+        })
+        .collect()
+}
+
+fn user_text(r: &offlinegloss_core::llm::GenRequest) -> String {
+    r.messages().last().unwrap().content.clone()
+}
+
+/// 010 US1, FR-004–FR-011: a long report is read part by part, in the order of research R3–R6,
+/// and every finding has its place in the whole text.
+#[test]
+fn a_long_report_is_read_in_parts() {
+    let text = long_report(true);
+    let chars = text.chars().count();
+    assert!((20_000..30_000).contains(&chars), "{chars}");
+    let e = long_engine(&frame_answer(LONG_NEXT));
+    let mut steps = Vec::new();
+    let a = analyze(
+        &e,
+        &request(&text, None),
+        &WriteSettings::default(),
+        &CancelFlag::new(),
+        &mut |s| steps.push(s),
+    )
+    .unwrap();
+
+    let k = kinds(&e);
+    assert_eq!(k[0], "intent");
+    assert_eq!(k[1], "frame");
+    let first = |kind| k.iter().position(|x| *x == kind).unwrap();
+    let last = |kind| k.iter().rposition(|x| *x == kind).unwrap();
+    assert!(last("tone") < first("pair") && last("pair") < first("grammar"));
+    assert!(k.iter().filter(|x| **x == "tone").count() >= 12);
+    assert!((1..=6).contains(&k.iter().filter(|x| **x == "pair").count()));
+
+    // The intent from the opening, the frame from the opening and the ending (R3).
+    let r = e.requests();
+    assert!(user_text(&r[0]).contains(LONG_GOAL) && user_text(&r[0]).len() < 2_200);
+    let frame = user_text(&r[1]);
+    assert!(frame.contains(LONG_GOAL) && frame.contains(LONG_NEXT));
+    assert!(!frame.contains("keep changing their wishes"));
+    // Grammar reads the whole text: its last sentence too.
+    let last_sentence = text.trim_end().rsplit(". ").next().unwrap().to_owned();
+    assert!(r.iter().any(|q| kinds_is(q, "You check English grammar")
+        && user_text(q).contains("decide on the budget")));
+    let _ = last_sentence;
+
+    // Nothing is missing: goal and next steps in the frame, figures outside it (R3).
+    assert!(
+        !a.findings
+            .iter()
+            .any(|f| f.category == Category::MissingPart),
+        "{:?}",
+        a.findings
+    );
+    assert!(a.main_message.as_ref().is_some_and(|m| m.early));
+
+    // One tone finding, in the section of the harsh sentence.
+    let tone: Vec<_> = a
+        .findings
+        .iter()
+        .filter(|f| f.category == Category::Tone)
+        .collect();
+    assert_eq!(tone.len(), 1, "{tone:?}");
+    let chars_of: Vec<char> = text.chars().collect();
+    let at = |p: &offlinegloss_core::write::Place| -> String {
+        chars_of[p.start..p.end].iter().collect()
+    };
+    assert_eq!(at(&tone[0].places[0]), tone[0].places[0].quote);
+    assert!(LONG_HARSH.contains(&tone[0].places[0].quote));
+    let sections = &a.sections;
+    let harsh_section = sections
+        .iter()
+        .find(|s| s.start <= tone[0].places[0].start && tone[0].places[0].start < s.end)
+        .unwrap();
+    assert_eq!(tone[0].section, Some(harsh_section.number));
+    assert!(!a.tone.as_ref().unwrap().fits);
+
+    // The two sections far apart that say the same, once (FR-008, FR-011).
+    let overlap: Vec<_> = a.findings.iter().filter(|f| f.rule == "overlap").collect();
+    assert_eq!(overlap.len(), 1, "{overlap:?}");
+    assert!(
+        overlap[0].reason.contains("Billing system")
+            && overlap[0].reason.contains("Invoice questions")
+    );
+    for p in &overlap[0].places {
+        assert_eq!(at(p), p.quote);
+    }
+    let mut seen = BTreeSet::new();
+    for f in &a.findings {
+        assert!(
+            seen.insert((f.category, f.rule.clone(), format!("{:?}", f.places))),
+            "twice: {f:?}"
+        );
+    }
+
+    // Plan first, then one progress step per request (FR-020).
+    let plan = steps
+        .iter()
+        .position(|s| matches!(s, Step::Plan { .. }))
+        .unwrap();
+    assert!(matches!(steps[0], Step::Intent { .. }) && plan == 1);
+    let Step::Plan {
+        requests, parts, ..
+    } = &steps[plan]
+    else {
+        unreachable!()
+    };
+    assert_eq!(*requests, r.len() - 1);
+    assert_eq!(*parts, k.iter().filter(|x| **x == "tone").count());
+    let progress: Vec<_> = steps
+        .iter()
+        .filter_map(|s| match s {
+            Step::Progress {
+                done,
+                requests,
+                remaining_secs,
+                ..
+            } => Some((*done, *requests, *remaining_secs)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(progress.len(), *requests);
+    assert_eq!(progress.last().unwrap(), &(*requests, *requests, 0));
+    assert!(
+        a.not_read.is_empty() && a.not_run.is_empty(),
+        "{:?} {:?}",
+        a.not_read,
+        a.not_run
+    );
+    assert_eq!(a.sections.len(), 32);
+}
+
+fn kinds_is(r: &offlinegloss_core::llm::GenRequest, marker: &str) -> bool {
+    r.messages()[0].content.contains(marker)
+}
+
+/// FR-006: next steps missing everywhere are reported once; an unreadable frame reports
+/// nothing missing and says so.
+#[test]
+fn missing_parts_of_a_long_report() {
+    let text = long_report(false);
+    let e = long_engine(&frame_answer(""));
+    let a = run(&e, &request(&text, Some(Intent::Report))).unwrap();
+    let missing: Vec<_> = a
+        .findings
+        .iter()
+        .filter(|f| f.category == Category::MissingPart)
+        .map(|f| f.rule.as_str())
+        .collect();
+    assert_eq!(missing, ["next_steps"]);
+    assert_eq!(kinds(&e)[0], "frame");
+
+    let e = long_engine("no idea");
+    let a = run(&e, &request(&text, Some(Intent::Report))).unwrap();
+    assert!(
+        !a.findings
+            .iter()
+            .any(|f| f.category == Category::MissingPart)
+    );
+    let not_run: Vec<_> = a
+        .not_run
+        .iter()
+        .map(|n| (n.check.as_str(), n.reason.as_str()))
+        .collect();
+    assert_eq!(
+        not_run,
+        [
+            ("missing_part", "unreadable"),
+            ("main_message", "unreadable")
+        ]
+    );
+    assert!(a.not_read.iter().any(|n| n.check == "frame"));
+}
+
+/// 010 research R4: a pair counts with one quote in each section, or with unplaced quotes
+/// when the sections share most words.
+#[test]
+fn pairs_need_a_quote_in_each_section() {
+    use offlinegloss_core::write::parts::{SectionInfo, sections};
+    use offlinegloss_core::write::text::Document;
+    let text = "# R\n\nIntro.\n\n## Billing\n\nWe got 1,900 invoice questions.\n\n## Team\n\nEleven agents.\n\n## Invoices\n\nInvoice questions rose to 1,900.\n";
+    let doc = Document::parse(text, false);
+    let s: Vec<SectionInfo> = sections(&doc);
+    let (billing, invoices) = (&s[1], &s[3]);
+    let c = Checked::new(text, false);
+    let answer = |a: &str, b: &str| format!(r#"{{"first":"{a}","second":"{b}","same":"yes"}}"#);
+    let found = c
+        .pair(
+            &answer(
+                "We got 1,900 invoice questions.",
+                "Invoice questions rose to 1,900.",
+            ),
+            billing,
+            invoices,
+            0.3,
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        found.headings,
+        ["Billing".to_owned(), "Invoices".to_owned()]
+    );
+    // The same sentence twice is no pair.
+    let same = answer(
+        "We got 1,900 invoice questions.",
+        "We got 1,900 invoice questions.",
+    );
+    assert_eq!(c.pair(&same, billing, invoices, 0.3), Some(None));
+    assert_eq!(c.pair(&same, billing, invoices, 0.9), Some(None));
+    let elsewhere = answer("Eleven agents.", "Questions went to 1,900.");
+    assert_eq!(c.pair(&elsewhere, billing, invoices, 0.9), Some(None));
+    // Rewritten quotes: only when the sections share most words; then the headings.
+    let rewritten = answer("They got 1,900 questions.", "Questions went to 1,900.");
+    assert_eq!(c.pair(&rewritten, billing, invoices, 0.3), Some(None));
+    let sure = c.pair(&rewritten, billing, invoices, 0.6).unwrap().unwrap();
+    assert_eq!(&text[sure.places[0].clone()], "Billing");
+    assert_eq!(&text[sure.places[1].clone()], "Invoices");
+    assert_eq!(
+        c.pair(
+            r#"{"first":"","second":"","same":"no"}"#,
+            billing,
+            invoices,
+            0.9
+        ),
+        Some(None)
+    );
+    assert_eq!(c.pair("nonsense", billing, invoices, 0.9), None);
+}
+
+/// 010 US2 (FR-013–FR-015): only the chosen checks ask the model; a model check that cannot
+/// run is named.
+#[test]
+fn only_the_chosen_checks_ask_the_model() {
+    let text = long_report(true);
+    let e = long_engine(&frame_answer(LONG_NEXT));
+    let mut req = request(&text, None);
+    req.only = Some(vec![Category::Spelling, Category::Grammar]);
+    let a = run(&e, &req).unwrap();
+    assert!(kinds(&e).iter().all(|k| *k == "grammar"), "{:?}", kinds(&e));
+    assert!(a.not_run.is_empty());
+
+    // Short text, 008 path: the same.
+    let e = long_engine("");
+    let mut req = request(MAIL, None);
+    req.only = Some(vec![Category::Grammar]);
+    run(&e, &req).unwrap();
+    assert_eq!(kinds(&e), ["grammar"]);
+
+    // Repetition for an e-mail: not run, and said why.
+    let e = long_engine("");
+    let mut req = request(MAIL, Some(Intent::Request));
+    req.only = Some(vec![Category::Report]);
+    let a = run(&e, &req).unwrap();
+    assert!(e.requests().is_empty());
+    let not_run: Vec<_> = a
+        .not_run
+        .iter()
+        .map(|n| (n.check.as_str(), n.reason.as_str()))
+        .collect();
+    assert_eq!(not_run, [("report", "not_report")]);
+}
+
+/// 010 US3 (FR-017): with chosen sections every finding lies in them with whole-text places,
+/// the parts of the whole text are not judged, and the intent comes from the opening.
+#[test]
+fn chosen_sections_only() {
+    use offlinegloss_core::write::parts::SectionRef;
+    let text = long_report(true);
+    let e = long_engine(&frame_answer(LONG_NEXT));
+    let mut req = request(&text, None);
+    req.sections = vec![
+        SectionRef::Heading("billing system".into()),
+        SectionRef::Heading("Invoice Questions".into()),
+        SectionRef::Number(17),
+    ];
+    let a = run(&e, &req).unwrap();
+    let k = kinds(&e);
+    assert_eq!(k[0], "intent");
+    assert!(!k.contains(&"frame"), "{k:?}");
+    assert!(user_text(&e.requests()[0]).contains(LONG_GOAL));
+    let chosen: Vec<_> = a.sections.iter().map(|s| s.number).collect();
+    assert_eq!(chosen.len(), 3, "{chosen:?}");
+    for f in &a.findings {
+        for p in &f.places {
+            assert!(
+                a.sections
+                    .iter()
+                    .any(|s| s.start <= p.start && p.end <= s.end),
+                "outside the chosen sections: {f:?}"
+            );
+        }
+    }
+    assert!(
+        a.tone.as_ref().is_some_and(|t| !t.fits),
+        "the harsh sentence is in section 17"
+    );
+    assert_eq!(a.findings.iter().filter(|f| f.rule == "overlap").count(), 1);
+    let not_run: Vec<_> = a
+        .not_run
+        .iter()
+        .map(|n| (n.check.as_str(), n.reason.as_str()))
+        .collect();
+    assert_eq!(
+        not_run,
+        [
+            ("missing_part", "whole_text"),
+            ("main_message", "whole_text")
+        ]
+    );
+
+    // The rules only report in the chosen sections, too.
+    let r = offlinegloss_core::write::check_rules(
+        &req,
+        &WriteSettings::default(),
+        &offlinegloss_core::write::Speller::default(),
+    )
+    .unwrap();
+    for f in &r.findings {
+        assert!(
+            a.sections
+                .iter()
+                .any(|s| s.start <= f.places[0].start && f.places[0].end <= s.end),
+            "{f:?}"
+        );
+    }
+
+    // Unknown and doubtful choices name the sections.
+    req.sections = vec![SectionRef::Heading("nothing like it".into())];
+    let err = run(&long_engine(""), &req).unwrap_err().to_string();
+    assert!(
+        err.contains("Billing system") && err.contains("Invoice questions"),
+        "{err}"
+    );
+    req.sections = vec![SectionRef::Number(99)];
+    assert!(run(&long_engine(""), &req).is_err());
+}
+
+/// 010 US5 (SC-009): the start and the end of a 30,000-character report reach the model.
+#[test]
+fn the_start_and_the_end_reach_the_model() {
+    let mut text = long_report(true);
+    while text.chars().count() < 29_000 {
+        text.insert_str(
+            text.find("## Next steps").unwrap(),
+            "## More\n\nThe fog of the hill was in the lake again.\n\n",
+        );
+    }
+    let e = long_engine(&frame_answer(LONG_NEXT));
+    run(&e, &request(&text, Some(Intent::Report))).unwrap();
+    let frame = user_text(&e.requests()[0]);
+    assert!(
+        frame.contains("This report explains our year") && frame.contains(LONG_NEXT),
+        "{frame}"
+    );
+}
+
+/// 010 research R7: an answer the context cut is unreadable, never half a finding: the 008
+/// path skips the check, the long path names the part as not read.
+#[test]
+fn a_cut_answer_is_not_read() {
+    let e = ScriptedEngine::new(Script {
+        rules: vec![
+            ScriptedRule {
+                contains: "You check English grammar".into(),
+                seq2seq: false,
+                turn: ScriptedTurn::cut(&[r#"[{"n":1,"corrected":"#]),
+            },
+            ScriptedRule {
+                contains: "You judge the tone".into(),
+                seq2seq: false,
+                turn: ScriptedTurn::text(&[FITS]),
+            },
+        ],
+        fallback: Some(ScriptedTurn::text(&[PARTS])),
+        ..Script::default()
+    });
+    let a = run(&e, &request(MAIL, Some(Intent::Request))).unwrap();
+    assert!(
+        a.skipped.iter().any(|s| s.check == "grammar"),
+        "{:?}",
+        a.skipped
+    );
+    assert!(!a.findings.iter().any(|f| f.category == Category::Grammar));
+
+    let mut rules = long_script(&frame_answer(LONG_NEXT)).rules;
+    for r in &mut rules {
+        if r.contains == "keep changing their wishes" {
+            r.turn = ScriptedTurn::cut(&[r#"{"words":"#]);
+        }
+    }
+    let e = ScriptedEngine::new(Script {
+        rules,
+        ..Script::default()
+    });
+    let a = run(&e, &request(&long_report(true), Some(Intent::Report))).unwrap();
+    let cut: Vec<_> = a
+        .not_read
+        .iter()
+        .map(|n| (n.check.as_str(), n.reason.as_str()))
+        .collect();
+    assert!(cut.contains(&("tone", "unreadable")), "{cut:?}");
+    assert!(a.tone.as_ref().is_some_and(|t| t.fits));
 }

@@ -206,6 +206,37 @@ fn ollama_error(status: Option<u16>, message: &str, model: &str) -> LlmError {
     }
 }
 
+/// The token count in Ollama's context error ("request (6120 tokens) exceeds…"); 0 when it
+/// gives none.
+fn tokens_in(message: &str) -> usize {
+    message
+        .split_once(" tokens")
+        .and_then(|(before, _)| before.rsplit(['(', ' ']).next())
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(0)
+}
+
+/// Older versions of Ollama cut a prompt that is too long from its start without an error;
+/// then far fewer tokens were read than were sent (010 research R7.5).
+fn check_prompt_read(read: u64, body: &Value) -> Result<(), LlmError> {
+    let sent: usize = body["messages"]
+        .as_array()
+        .map(|m| {
+            m.iter()
+                .filter_map(|m| m["content"].as_str())
+                .map(offlinegloss_core::llm::estimate_tokens)
+                .sum()
+        })
+        .unwrap_or(0);
+    if read > 0 && (read as usize) * 2 < sent {
+        return Err(LlmError::EngineUnavailable(format!(
+            "Ollama on the server read only {read} of about {sent} tokens of the request; it is \
+             too old for long texts, update it"
+        )));
+    }
+    Ok(())
+}
+
 /// Runs `f` until it completes or `cancel` is set (`None`); dropping `f` closes its
 /// connection, which makes Ollama stop generating.
 async fn or_cancel<F: Future>(f: F, cancel: &CancelFlag) -> Option<F::Output> {
@@ -227,14 +258,15 @@ pub struct OllamaEngine {
 }
 
 impl OllamaEngine {
-    fn new(client: Arc<Client>, model: &str) -> Self {
+    fn new(client: Arc<Client>, model: &str, n_ctx: u32) -> Self {
         Self {
             client,
             info: ModelInfo {
                 id: model.to_owned(),
                 name: model.to_owned(),
-                // Ollama decides the context; parts are cut by the device class (service).
-                n_ctx: 0,
+                // Sent as `num_ctx`, so requests are sized as for the own engine
+                // (specs/010-long-texts research R7).
+                n_ctx,
                 threads: 0,
                 prompt_format: PromptFormat::Chat,
             },
@@ -257,7 +289,10 @@ impl OllamaEngine {
                 "temperature": req.temperature,
                 "top_p": req.top_p,
                 "num_predict": req.max_tokens,
+                "num_ctx": self.info.n_ctx,
             },
+            // Refuse instead of cutting the prompt (010 R7); older versions ignore it.
+            "truncate": false,
             "keep_alive": self.client.keep_alive,
         });
         if let Some(schema) = &req.json_schema {
@@ -301,6 +336,12 @@ impl OllamaEngine {
                 .ok()
                 .and_then(|v| v["error"].as_str().map(str::to_owned))
                 .unwrap_or_else(|| status.to_string());
+            if status.as_u16() == 400 && message.to_lowercase().contains("context") {
+                return Err(LlmError::ContextFull {
+                    tokens: tokens_in(&message),
+                    n_ctx: self.info.n_ctx,
+                });
+            }
             return Err(ollama_error(Some(status.as_u16()), &message, model));
         }
         let mut buf: Vec<u8> = Vec::new();
@@ -331,11 +372,19 @@ impl OllamaEngine {
                     on_text(t);
                 }
                 if v["done"].as_bool() == Some(true) {
+                    out.tokens = v["eval_count"].as_u64().unwrap_or(0) as u32;
+                    let wanted = body["options"]["num_predict"].as_u64().unwrap_or(0);
                     out.end = match v["done_reason"].as_str() {
+                        // Stopped by the end of the context before `num_predict` (010 R7).
+                        Some("length") if u64::from(out.tokens) < wanted => {
+                            return Err(LlmError::AnswerCut);
+                        }
                         Some("length") => GenEnd::MaxTokens,
                         _ => GenEnd::Stop,
                     };
-                    out.tokens = v["eval_count"].as_u64().unwrap_or(0) as u32;
+                    if let Some(read) = v["prompt_eval_count"].as_u64() {
+                        check_prompt_read(read, &body)?;
+                    }
                     return Ok(out);
                 }
             }
@@ -370,6 +419,14 @@ pub struct OllamaBackend {
 }
 
 impl OllamaBackend {
+    /// The context sent as `num_ctx`: `model.context`, else the device class default.
+    fn context(&self) -> u32 {
+        match self.settings.model.context {
+            0 => DeviceClass::current().default_context(),
+            n => n,
+        }
+    }
+
     /// From the `[server]` settings; an error (for a usage error) when no model is set.
     pub fn new(paths: Paths, settings: Settings) -> Result<Self, String> {
         let s = &settings.server;
@@ -478,6 +535,7 @@ impl Backend for OllamaBackend {
             languages: Lang::ALL.to_vec(),
             dictionaries: backend::dictionary_infos(&self.paths)?,
             operations: Operation::ALL.to_vec(),
+            features: offlinegloss_core::api::FEATURES.map(str::to_owned).to_vec(),
         })
     }
 
@@ -492,7 +550,7 @@ impl Backend for OllamaBackend {
         let to = translate::target_lang(req.to, source, self.settings.translate.target)?;
         let (model, reason) = self.choose(req.model.as_deref(), self.translate_model())?;
         on_event(Self::meta(model, reason, detected.then_some(source)));
-        let engine = OllamaEngine::new(self.client.clone(), model);
+        let engine = OllamaEngine::new(self.client.clone(), model, self.context());
         let started = Instant::now();
         let t = service::translate(
             &engine,
@@ -539,7 +597,7 @@ impl Backend for OllamaBackend {
             reason,
             req.from.is_none().then_some(word_lang),
         ));
-        let engine = OllamaEngine::new(self.client.clone(), model);
+        let engine = OllamaEngine::new(self.client.clone(), model, self.context());
         let explanation = service::explain(
             &engine,
             &ExplainRequest {
@@ -566,10 +624,10 @@ impl Backend for OllamaBackend {
         on_event: &mut dyn FnMut(StreamEvent),
     ) -> Result<(Analysis, ModelRun), LlmError> {
         write::validate_text(&req.text)?;
-        analyze::validate_length(&req.text)?;
+        analyze::validate_request(req)?;
         let (model, reason) = self.choose(req.model.as_deref(), &self.model)?;
         on_event(Self::meta(model, reason, None));
-        let engine = OllamaEngine::new(self.client.clone(), model);
+        let engine = OllamaEngine::new(self.client.clone(), model, self.context());
         let started = Instant::now();
         let analysis = analyze::analyze(&engine, req, &self.settings.write, cancel, &mut |step| {
             on_event(backend::findings_event(step))
@@ -584,6 +642,40 @@ impl Backend for OllamaBackend {
         Ok((analysis, run))
     }
 
+    fn checks_in_steps(&self) -> bool {
+        true
+    }
+
+    fn write_model(
+        &self,
+        model: Option<&str>,
+        _cancel: &CancelFlag,
+        on_event: &mut dyn FnMut(StreamEvent),
+    ) -> Result<(ModelInfo, ModelRun), LlmError> {
+        let (model, reason) = self.choose(model, &self.model)?;
+        on_event(Self::meta(model, reason, None));
+        let engine = OllamaEngine::new(self.client.clone(), model, self.context());
+        let run = ModelRun {
+            id: model.to_owned(),
+            reason: reason.to_owned(),
+            notes: Vec::new(),
+            ms: 0,
+            error: None,
+        };
+        Ok((engine.info, run))
+    }
+
+    fn write_generate(
+        &self,
+        model_id: &str,
+        req: &GenRequest,
+        cancel: &CancelFlag,
+        on_text: &mut dyn FnMut(&str),
+    ) -> Result<GenOutcome, LlmError> {
+        OllamaEngine::new(self.client.clone(), model_id, self.context())
+            .generate(req, cancel, on_text)
+    }
+
     fn write_wordings(
         &self,
         req: &WordingsRequest,
@@ -596,7 +688,7 @@ impl Backend for OllamaBackend {
         }
         let (model, reason) = self.choose(req.model.as_deref(), &self.model)?;
         on_event(Self::meta(model, reason, None));
-        let engine = OllamaEngine::new(self.client.clone(), model);
+        let engine = OllamaEngine::new(self.client.clone(), model, self.context());
         let started = Instant::now();
         let found = wording::wordings(
             &engine,

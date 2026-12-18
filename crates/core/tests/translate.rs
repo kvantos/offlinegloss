@@ -324,3 +324,17 @@ mod seq2seq {
         assert!(t.text.starts_with("One two"), "{}", t.text);
     }
 }
+
+/// 010 research R7 (T052): a translation the context cut is an error, not a shorter text.
+#[test]
+fn a_cut_translation_is_an_error() {
+    let e = ScriptedEngine::new(Script::turns(vec![ScriptedTurn::cut(&["我在"])]));
+    let (out, streamed) = run(&e, &req("Я читаю книгу.", Some(Lang::Ru), Lang::Zh), 1000);
+    assert!(matches!(out, Err(LlmError::AnswerCut)), "{out:?}");
+    assert_eq!(streamed, "我在");
+    assert!(
+        LlmError::AnswerCut.to_string().contains("cut"),
+        "{}",
+        LlmError::AnswerCut
+    );
+}

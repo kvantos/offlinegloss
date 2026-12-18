@@ -361,7 +361,7 @@ impl LoadProgress {
 pub struct Spinner(Option<ProgressBar>);
 
 impl Spinner {
-    pub fn start(ctx: &Ctx, message: &'static str) -> Self {
+    pub fn start(ctx: &Ctx, message: impl Into<std::borrow::Cow<'static, str>>) -> Self {
         if ctx.out.json || !std::io::stderr().is_terminal() {
             return Self(None);
         }

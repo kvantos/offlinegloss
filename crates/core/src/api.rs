@@ -32,6 +32,8 @@ pub enum Operation {
     Explain,
     WriteCheck,
     WriteWordings,
+    /// `POST /v1/write/sections` (specs/010-long-texts).
+    WriteSections,
     /// An operation of a newer server this build does not know.
     #[serde(other)]
     Other,
@@ -39,13 +41,14 @@ pub enum Operation {
 
 impl Operation {
     /// Every operation of this version, in display order.
-    pub const ALL: [Operation; 6] = [
+    pub const ALL: [Operation; 7] = [
         Operation::Lookup,
         Operation::Suggest,
         Operation::Translate,
         Operation::Explain,
         Operation::WriteCheck,
         Operation::WriteWordings,
+        Operation::WriteSections,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -56,6 +59,7 @@ impl Operation {
             Operation::Explain => "explain",
             Operation::WriteCheck => "write_check",
             Operation::WriteWordings => "write_wordings",
+            Operation::WriteSections => "write_sections",
             Operation::Other => "other",
         }
     }
@@ -106,7 +110,14 @@ pub struct BackendInfo {
     pub languages: Vec<Lang>,
     pub dictionaries: Vec<DictInfo>,
     pub operations: Vec<Operation>,
+    /// What the operations can do beyond 008 (specs/010-long-texts R11): `write_long`,
+    /// `write_only`, `write_sections`. Missing from older servers.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub features: Vec<String>,
 }
+
+/// `info.features` of this version.
+pub const FEATURES: [&str; 3] = ["write_long", "write_only", "write_sections"];
 
 /// `GET /v1/info`: versions plus [`BackendInfo`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -312,6 +323,31 @@ pub enum StreamEvent {
     Dictionary(DictionaryEvent),
     Delta(DeltaEvent),
     Findings(Box<FindingsEvent>),
+    /// The requests of a writing check read in parts (specs/010-long-texts).
+    Plan(PlanEvent),
+    Progress(ProgressEvent),
+}
+
+/// `plan`: sent once before the requests of a text read in parts (010 FR-020).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlanEvent {
+    pub requests: usize,
+    /// Tone parts.
+    pub parts: usize,
+    /// The kinds of request that will run, in their order.
+    pub checks: Vec<String>,
+    pub estimate_secs: u32,
+}
+
+/// `progress`: after each request of a text read in parts.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProgressEvent {
+    pub done: usize,
+    pub requests: usize,
+    pub check: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section: Option<usize>,
+    pub remaining_secs: u32,
 }
 
 impl StreamEvent {
@@ -323,6 +359,8 @@ impl StreamEvent {
             StreamEvent::Dictionary(_) => "dictionary",
             StreamEvent::Delta(_) => "delta",
             StreamEvent::Findings(_) => "findings",
+            StreamEvent::Plan(_) => "plan",
+            StreamEvent::Progress(_) => "progress",
         }
     }
 
@@ -334,6 +372,8 @@ impl StreamEvent {
             StreamEvent::Dictionary(e) => serde_json::to_string(e),
             StreamEvent::Delta(e) => serde_json::to_string(e),
             StreamEvent::Findings(e) => serde_json::to_string(e),
+            StreamEvent::Plan(e) => serde_json::to_string(e),
+            StreamEvent::Progress(e) => serde_json::to_string(e),
         };
         v.expect("event serializes")
     }
@@ -347,6 +387,8 @@ impl StreamEvent {
             "dictionary" => StreamEvent::Dictionary(serde_json::from_str(data).ok()?),
             "delta" => StreamEvent::Delta(serde_json::from_str(data).ok()?),
             "findings" => StreamEvent::Findings(serde_json::from_str(data).ok()?),
+            "plan" => StreamEvent::Plan(serde_json::from_str(data).ok()?),
+            "progress" => StreamEvent::Progress(serde_json::from_str(data).ok()?),
             _ => return None,
         })
     }
@@ -437,12 +479,14 @@ pub fn api_error(e: &LlmError) -> ApiError {
     let code = match e {
         LlmError::ModelNeeded(_) => ErrorCode::ModelNeeded,
         LlmError::InsufficientMemory { .. } | LlmError::EngineMemory(_) => ErrorCode::Memory,
-        LlmError::EngineUnavailable(_) => ErrorCode::EngineUnavailable,
+        LlmError::EngineUnavailable(_) | LlmError::ServerTooOld(_) => ErrorCode::EngineUnavailable,
         LlmError::Cancelled => ErrorCode::Cancelled,
         LlmError::Api(a) => return a.clone(),
-        LlmError::ModelLoad(_) | LlmError::InvalidOutput { .. } | LlmError::Engine(_) => {
-            ErrorCode::Internal
-        }
+        LlmError::ModelLoad(_)
+        | LlmError::InvalidOutput { .. }
+        | LlmError::Engine(_)
+        | LlmError::AnswerCut => ErrorCode::Internal,
+        LlmError::ContextFull { .. } => ErrorCode::InvalidInput,
         LlmError::Core(c) => return core_api_error(c),
     };
     ApiError::new(code, e.to_string())

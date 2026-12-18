@@ -50,8 +50,12 @@ Tone parts: whole sections in order while the sum is ≤ `TONE_PART_CHARS`; a lo
 divided between paragraphs, a longer paragraph between sentences (FR-002). The frame: section 0
 and section 1 (or the first section with words), then whole sections from the end, newest first,
 while they fit in `FRAME_END_CHARS`; never the same section twice. Before a request is sent, its
-prompt tokens plus `max_tokens` must be below `n_ctx` (R6); a tone part that does not fit is
-divided further, anything else fails with `ContextFull` (§7).
+prompt tokens plus `max_tokens` must be below `n_ctx` (R6); a part sized for the context that
+still does not fit fails with `ContextFull` (§7), anything else that does not fit (a pair of long
+sections) is listed in `not_read` with `too_long`. *Changed during implementation*: a tone part is
+not divided further at that point; parts of 2,000 characters fit 2,048 tokens with room to spare,
+and a part the model's own count finds too long is listed in `not_read` with `too_long` instead of
+ending the check.
 
 **Pair** (internal): two own sections (not `summary`, not number 0), their similarity (Jaccard of
 their lower-case word sets without stop words, 0–1). The `PAIRS` most similar with similarity ≥

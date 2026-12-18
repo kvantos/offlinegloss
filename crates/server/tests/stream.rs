@@ -243,3 +243,44 @@ async fn wordings_stream() {
         "We use the new contract."
     );
 }
+
+/// 010 US1/US4: a long text streams `plan` once after `intent`, then a `progress` after each
+/// request, counting up to the plan's number; the result equals the one without streaming.
+#[tokio::test]
+async fn a_long_check_streams_its_plan_and_progress() {
+    let e = Env::new(write_script());
+    let router = e.router();
+    let mut text = String::from("# Notes\n\n");
+    for i in 0..60 {
+        text.push_str(&format!(
+            "## Part {i}\n\nCould you please check it? We left early on day {i}. "
+        ));
+        text.push_str(&"The team met and talked about the plan for the next weeks. ".repeat(4));
+        text.push_str("\n\n");
+    }
+    assert!((10_000..30_000).contains(&text.chars().count()));
+    let body = json!({"text": text, "parts": ["model"], "only": ["tone"], "intent": "request"});
+    let mut streamed = body.clone();
+    streamed["stream"] = json!(true);
+    let ev = send(&router, post("/v1/write/check", &streamed))
+        .await
+        .events();
+    let names: Vec<&str> = ev.iter().map(|(n, _)| n.as_str()).collect();
+    let plan = names.iter().position(|n| *n == "plan").expect("a plan");
+    assert_eq!(names.iter().filter(|n| **n == "plan").count(), 1);
+    let requests = ev[plan].1["requests"].as_u64().unwrap();
+    assert!(requests > 3, "{:?}", ev[plan].1);
+    assert_eq!(ev[plan].1["checks"], json!(["tone"]));
+    let done: Vec<u64> = ev
+        .iter()
+        .filter(|(n, _)| n == "progress")
+        .map(|(_, d)| d["done"].as_u64().unwrap())
+        .collect();
+    assert_eq!(done, (1..=requests).collect::<Vec<_>>());
+    assert!(names[..plan].iter().all(|n| *n != "progress"));
+    let last = &ev.last().unwrap().1;
+    let mut plain = send(&router, post("/v1/write/check", &body)).await.json();
+    plain["model"]["ms"] = last["model"]["ms"].clone();
+    assert_eq!(&plain, last);
+    assert!(last["summary"]["sections"].as_array().unwrap().len() > 50);
+}

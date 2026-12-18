@@ -64,6 +64,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/explain", post(explain_handler))
         .route("/v1/write/check", post(write_check_handler))
         .route("/v1/write/wordings", post(wordings_handler))
+        .route("/v1/write/sections", post(sections_handler))
         .route_service("/mcp", mcp_service(&state))
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
@@ -331,6 +332,17 @@ async fn explain_handler(
         .map_err(|e| Failure(core_api_error(&e)))?;
     let stream = req.stream || sse::accepts_event_stream(&headers);
     generate(st, start, JobRequest::Explain(req), stream).await
+}
+
+/// `POST /v1/write/sections`: instant, without the model or the generation permit
+/// (specs/010-long-texts FR-016).
+async fn sections_handler(
+    headers: HeaderMap,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Response, Failure> {
+    let req: offlinegloss_core::write::parts::SectionsRequest = json_body(&headers, body)?;
+    let list = ops::sections(&req)?;
+    Ok(axum::Json(list).into_response())
 }
 
 async fn wordings_handler(

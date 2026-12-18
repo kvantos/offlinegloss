@@ -178,6 +178,7 @@ async fn same_tools_and_results_as_the_api() {
             "check_text",
             "explain",
             "info",
+            "list_sections",
             "lookup",
             "suggest",
             "suggest_wordings",
@@ -323,4 +324,51 @@ async fn writing_tools_equal_the_api() {
     .await;
     (got["ms"], want["ms"]) = (0.into(), 0.into());
     assert_eq!(got, want);
+}
+
+/// 010 US3 (contracts/mcp-tools.md): `list_sections`, and `only` and `sections` in
+/// `check_text`, give what the API gives.
+#[tokio::test]
+async fn sections_and_choices_equal_the_api() {
+    let env = Env::new(common::write_script());
+    let running = env.spawn(quick()).await;
+    let mut s = Session::open(&running).await;
+    let post = |path: &str, body: Value| {
+        let req = Running::client().post(running.url(path)).json(&body);
+        async move { req.send().await.unwrap().json::<Value>().await.unwrap() }
+    };
+    let text = "Intro words here.\n\n# Costs\n\nWe utilize the tool.\n\n# Plans\n\nIn order to grow we hire.\n";
+    let got = s.call("list_sections", json!({"text": text})).await;
+    let want = post("/v1/write/sections", json!({"text": text})).await;
+    assert_eq!(got["structuredContent"], want);
+    assert!(
+        got["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("1  Costs"),
+        "{got}"
+    );
+
+    let args = json!({"text": text, "only": ["simpler_word", "tone"], "sections": ["costs"]});
+    let got = s.call("check_text", args).await;
+    let want = post(
+        "/v1/write/check",
+        json!({"text": text, "only": ["simpler_word", "tone"], "sections": ["costs"]}),
+    )
+    .await;
+    assert_eq!(got["structuredContent"], want);
+    assert!(
+        got["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("Not run: tone (needs_ai)"),
+        "{got}"
+    );
+    let quotes: Vec<&str> = want["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["places"][0]["quote"].as_str().unwrap())
+        .collect();
+    assert_eq!(quotes, ["utilize"]);
 }

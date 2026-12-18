@@ -8,6 +8,7 @@ pub mod log;
 pub mod mcp;
 pub mod ollama;
 pub mod ops;
+pub mod queued;
 pub mod routes;
 pub mod sse;
 pub mod token;

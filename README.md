@@ -94,7 +94,9 @@ the reason. It works offline without a model and never changes your text. With `
 also looks for missing parts (a request without a date), a late main message, tone, grammar and
 sections of a report that repeat each other; `offlinegloss write wordings` asks it for other wordings of
 one sentence. A small model misses things and is sometimes wrong, so read its findings as questions
-([details](docs/cli.md#checking-your-own-english-text)).
+([details](docs/cli.md#checking-your-own-english-text)). Reports of up to 30,000 characters are
+read part by part, which takes minutes; `--only spelling,grammar` or `--section 3` (see
+`write sections`) make it shorter.
 
 ## Home server and AI assistants
 

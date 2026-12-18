@@ -287,7 +287,15 @@ fn summary(r: &CheckResult) -> String {
         format!("reads in {}", duration(m.reading_secs)),
         format!("profile {}", r.profile.as_str()),
     ];
-    if !m.off.is_empty() {
+    if m.off.len() * 2 > Category::ALL.len() {
+        // `--only`: the shorter side.
+        let only: Vec<_> = Category::ALL
+            .iter()
+            .filter(|c| !m.off.contains(c))
+            .map(|c| c.label())
+            .collect();
+        parts.push(format!("only: {}", only.join(", ")));
+    } else if !m.off.is_empty() {
         let off: Vec<_> = m.off.iter().map(|c| c.label()).collect();
         parts.push(format!("off: {}", off.join(", ")));
     }

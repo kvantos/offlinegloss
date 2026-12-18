@@ -275,6 +275,11 @@ from the chosen sections.
 
 ## R10. Wordings and review in long texts (FR-019)
 
+*Corrected during implementation (2026-12-18)*: wordings of 008 send only the sentence to the model;
+the whole text is used on the device alone, to tell names already in it from new ones. A long text
+therefore needs no change there: wordings work in texts up to 30,000 characters with the same small
+request (test `wordings_in_a_long_text`). The rest of this section is the original plan.
+
 Wordings of 008 send the whole text as context. **Decision**: for texts over 10,000 characters, the
 context is the section that holds the finding (with its heading), divided like a part when it is
 longer than 2,000 characters. `write review` passes `--only` and `--section` to its check, and asks
@@ -295,3 +300,82 @@ The context stays at the device class default (4,096 desktop, 2,048 phone); part
 (R6) instead of growing it. The memory check of 002 already counts the KV cache for `n_ctx`
 (`llm/memory.rs`), so nothing changes there; a test pins that a long check loads with the same
 `n_ctx` as a short one.
+
+## E1. Evaluation of the implementation (T023, 2026-12-18)
+
+`offlinegloss eval --only write` with Gemma 4 E2B (Q4_K_M), own engine, context 4,096, 4 threads,
+the same laptop; a data folder of its own. 48 texts: 23 dev, 19 held out and the six long reports
+L3–L5 A/B (`long1`–`long6`). All 620 model answers could be read. The items took 2 h 7 min together, the long texts 1 h 34 min.
+
+**Short texts (SC-006 met)**: every figure equals the 008 final run with Gemma (research of 008,
+T067): missing parts 14/16 and 16/16, false 1 and 1, tone 22/23 and 15/19, main message 19/20 and
+14/17, intent 20/23 and 16/19, wrong corrections 4 and 4, grammar sentences 10 found / 1 false,
+repeated sections 7/8 with no false one, wordings 27/30. Median per text 37 s and 35 s (008: 38 s and
+36 s). Texts under 10,000 characters still go in one request (R2), so this was expected.
+
+**Long texts**:
+
+| Text | Characters | Requests (tone / pairs / grammar) | Time | Estimate from the plan | Per 1,000 characters |
+|---|---|---|---|---|---|
+| long1 (L3A) | 12,866 | 7 / 1 / 35 | 589 s | 648 s (+10 %) | 46 s |
+| long2 (L3B) | 12,999 | 8 / 1 / 35 | 649 s | 658 s (+1 %) | 50 s |
+| long3 (L4A) | 19,996 | 12 / 0 / 53 | 1,004 s | 949 s (−5 %) | 50 s |
+| long4 (L4B) | 20,111 | 12 / 2 / 53 | 1,013 s | 979 s (−3 %) | 50 s |
+| long5 (L5A) | 23,797 | 14 / 1 / 63 | 1,147 s | 1,131 s (−1 %) | 48 s |
+| long6 (L5B) | 24,033 | 15 / 2 / 64 | 1,211 s | 1,170 s (−3 %) | 50 s |
+
+The estimate column is the sum of the R1 figures over the requests the run made (the eval does not
+print the CLI's plan line). Grammar is 72–77 % of the time (12–15 s per batch).
+
+| | Found | Target |
+|---|---|---|
+| Missing parts, B texts | 3/6 (50 %) | ≥ 80 % (SC-002) — **missed** |
+| Parts reported missing that are there, A texts | 0 | ≤ 20 % (SC-002) — met |
+| Main message placed right / intent right | 6/6 / 6/6 | — |
+| Planted harsh sentences | 2/7 (29 %) | — |
+| … in the first third / last third | 2/3 / 0/3 | at most 15 points apart (SC-003) — **missed** |
+| Planted repeated sections | 3/7 (43 %) | ≥ 70 % (SC-004) — **missed** |
+| False repeated pairs | 0 in 6 texts | ≤ 1 per 3 texts (SC-004) — met |
+| Estimate within 40 % | 6/6, all within 10 % | 8 of 10 (SC-005) — met |
+| Polite request in a complete report called demanding | 1/3 (long1) | — |
+
+Why, from the answers:
+
+- **Missing parts**: in all three B texts the frame answer gave the goal as the single word
+  "inform". long2 does not contain that word, so its goal was reported missing; long4 and long6 (which
+  holds the chapters of long4) do, so the one-word quote counted as a goal. Next steps: empty in long2
+  and long6 (reported), and in long4 the real closing sentence "The details are in the chapters
+  above." The one-word quote is a weakness of the 008 quote check, not of the frame; it shows here
+  because a long text has more words to match by chance. A minimum length for a goal quote is the
+  obvious fix; it needs a new run of all texts.
+- **Harsh sentences**: the same sentence ("You must stop sending us customers …") was found twice, in
+  long2 and long6; the other two sentences ("Frankly, people who complain …", "If the other
+  departments keep changing their wishes …") were never found, wherever they stood: every tone part
+  that held them was judged "fits". With three sentences of which one is easy, the first-vs-last
+  comparison says more about the sentences than about the place; SC-003 is not shown either way.
+- **Repeated sections**: "Cloud costs" / "Costs for cloud services" was found in all three B texts.
+  "Billing system" / "Billing questions after October" was never asked: its sections share under
+  0.25 of their words, so it is not among the pairs (R4). "Network and IT" / "Delays with the cables"
+  was asked in long4 and long6, and the model answered "same", but it quoted the second section twice
+  (once slightly changed); the changed quote is not in the text and the sections share under 0.5 of
+  their words, so the fallback of R4 (headings as places) did not apply. Lowering either threshold
+  risks false pairs, which were 0 here.
+- **Wrong corrections**: 100 grammar changes in the six long texts, which have no planted grammar
+  mistakes, against 4 in each short set. About a third are right: the long texts have phrasings like
+  "4.3 of 5", "sick on 11.2 days" and "save 2,900 euros a month" (past), which are not clean English
+  as M1 claims. The rest are the known errors of 008 at a larger scale: changed tenses (18), "22 %" to
+  "22%" (12), "metres" to "meters" (3), "it" to "they" for the board. Per 1,000 words, long texts get
+  about six times the changes of short ones. Fixing the texts is part of the follow-up below.
+- **Time**: about 50 s per 1,000 characters, as R1 measured. A 30,000-character report: see SC-001
+  below.
+
+**Follow-up** (not in this feature): a minimum length for part quotes; tone prompts tried on the two
+missed sentences; the L-texts' own wording fixed so that grammar changes can be counted; a pair
+selection that also catches repeats in other words (e.g. figures shared by two sections). Each needs
+an evaluation run of about three hours.
+
+**SC-001 met**: a report of 29,599 characters (L5A with chapters of L3B, 64 sections) checked with
+`write check --ai --intent report --audience manager`: plan line "105 requests (18 tone parts, frame,
+pairs, grammar). About 25 minutes"; the CLI reported "AI check: 33 findings · 26 min". The laptop
+suspended for 53 min during the run; wall time minus the suspend was 24.5 min including loading the
+model. Under the 35-minute target.

@@ -81,7 +81,8 @@ async fn info_lists_engine_models_dictionaries_operations() {
             "translate",
             "explain",
             "write_check",
-            "write_wordings"
+            "write_wordings",
+            "write_sections"
         ])
     );
 }
@@ -639,7 +640,7 @@ async fn a_failed_model_part_keeps_the_rule_findings() {
 async fn write_input_is_checked() {
     let e = Env::new(write_script());
     let router = e.router();
-    let long = "We left. ".repeat(1_200);
+    let long = "We left. ".repeat(3_400);
     let check = "/v1/write/check";
     let wordings = "/v1/write/wordings";
     for (path, body) in [
@@ -701,4 +702,63 @@ async fn write_wordings_shape() {
         .await
         .json();
     assert_eq!(v["suggestions"], json!([]), "no placeholder, so no help");
+}
+
+/// 010 US3: `/v1/write/sections` is instant and needs no model; a wrong choice of sections is
+/// `invalid_input` with the list; `info` names the operation and the features.
+#[tokio::test]
+async fn write_sections_and_choices() {
+    let e = Env::without_model(script());
+    let router = e.router();
+    let text = "Intro words here.\n\n# Costs\n\nWe utilize the tool.\n\n# Plans\n\nIn order to grow we hire.\n";
+    let r = send(&router, post("/v1/write/sections", &json!({"text": text}))).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let v = r.json();
+    assert_eq!(v["chars"], text.chars().count());
+    let headings: Vec<&str> = v["sections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["heading"].as_str().unwrap())
+        .collect();
+    assert_eq!(headings, ["", "Costs", "Plans"]);
+    assert_eq!(v["sections"][1]["start"], text.find("# Costs").unwrap());
+
+    let r = send(
+        &router,
+        post("/v1/write/check", &json!({"text": text, "sections": [7]})),
+    )
+    .await;
+    assert_eq!(r.code(), "invalid_input");
+    assert!(r.text().contains("Plans"), "{}", r.text());
+    let r = send(&router, post("/v1/write/check", &json!({"text": text, "sections": ["Plans"], "only": ["redundant", "filler", "simpler_word", "grammar"]}))).await;
+    let v = r.json();
+    assert!(
+        v["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|f| f["places"][0]["start"].as_u64().unwrap() as usize
+                >= text.find("# Plans").unwrap()),
+        "{v}"
+    );
+    assert_eq!(
+        v["summary"]["not_run"],
+        json!([{"check": "grammar", "reason": "needs_ai"}])
+    );
+    let r = send(&router, post("/v1/write/sections", &json!({"text": "  "}))).await;
+    assert_eq!(r.code(), "invalid_input");
+
+    let info = send(&router, get("/v1/info")).await.json();
+    assert!(
+        info["operations"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("write_sections")),
+        "{info}"
+    );
+    assert_eq!(
+        info["features"],
+        json!(["write_long", "write_only", "write_sections"])
+    );
 }

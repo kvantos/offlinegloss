@@ -39,12 +39,14 @@ the server's network address instead.
 - **JSON.** Bodies are JSON in UTF-8. POST requests must send
   `Content-Type: application/json`, otherwise the answer is `400 invalid_input`.
 - **Limits.** A request body may be at most 256 KiB (`413 payload_too_large`). Text limits:
-  `text` up to 10,000 characters (100,000 for a writing check without the model), `word` up to 100, `context` up to 1,000, `q` up to 200.
+  `text` up to 10,000 characters (100,000 for a writing check without the model, 30,000 with it), `word` up to 100, `context` up to 1,000, `q` up to 200.
 - **One generation at a time.** The server runs one translation, explanation or writing check
   with the model at a time.
   Other generation requests wait up to `server.queue_wait_secs` (default 10 seconds), then get
   `503 busy` with `Retry-After: 5`. Dictionary requests and the rules of the writing
-  check never wait.
+  check never wait. The model part of a writing check asks the model request by request and
+  lets other requests in between; a request waiting behind one of its requests does not get
+  `busy`.
 - **Cancelling.** Closing the connection stops the generation within a second.
 - **Privacy.** The server keeps and logs no request text. Its log has one line per request
   with the time, operation, status, duration and model.
@@ -67,7 +69,10 @@ curl -s http://127.0.0.1:7737/v1/health
 The engine, the models with their roles, the languages, the dictionaries and the operations
 of this server. A role is `translate`, `explain`, or `lang:<code>` for a model that a
 language rule picks (`model.by_language`). `operations` lists what the server can do beyond
-`health` and `info`; newer servers may list more.
+`health` and `info`; newer servers may list more. `features` says what the writing check can
+do beyond its first version: `write_long` (texts up to 30,000 characters with the model),
+`write_only` (the `only` field) and `write_sections` (the `sections` field); older servers
+leave it out.
 
 <!-- example: info -->
 ```sh
@@ -88,7 +93,9 @@ curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:7737/v1/info
     { "id": "cc-cedict", "name": "CC-CEDICT Chinese–English", "langs": ["zh", "en"],
       "license": "CC BY-SA 4.0", "entries": 125552 }
   ],
-  "operations": ["lookup", "suggest", "translate", "explain", "write_check", "write_wordings"]
+  "operations": ["lookup", "suggest", "translate", "explain", "write_check", "write_wordings",
+                 "write_sections"],
+  "features": ["write_long", "write_only", "write_sections"]
 }
 ```
 
@@ -353,16 +360,24 @@ rewritten: your app shows the findings and the writer decides.
 
 | Field | Meaning |
 |---|---|
-| `text` | the text, 1–100,000 characters; 1–10,000 with the model part (required) |
+| `text` | the text, 1–100,000 characters; 1–30,000 with the model part, or 30,000 in the chosen `sections` (required) |
 | `parts` | `["rules"]` (default): instant, no model; `["rules", "model"]`: also missing parts, the main message, tone, grammar and repeated sections of a report; `["model"]`: only those |
 | `intent` | `email`, `request`, `introduction`, `announcement`, `apology`, `reply`, `out_of_office` or `report`; the model proposes one when left out |
 | `audience` | who reads it: `co_worker`, `manager`, `external` or `general`; default the server's `write.audience` |
 | `profile` | limits of an `email` or a `document`; default from the intent, the server's `write.profile` or the text |
 | `indirect` | `true`: the main message comes late on purpose |
 | `model` | a general model installed on the server |
+| `only` | run only these categories, for example `["spelling", "grammar"]`; the server's `write.off` is not used then |
+| `sections` | check only these sections, by number or heading, as [`/v1/write/sections`](#post-v1writesections) lists them, for example `[3, "Cloud costs"]`; places stay in the whole text |
 | `stream` | `true` for an event stream |
 
 The server's `write.*` settings decide the limits and which categories are off.
+
+A text over 10,000 characters is read part by part: the model sees the start and the end for
+the missing parts and the main message, each part of up to 2,000 characters for its tone, the
+most alike sections in pairs for repetition, and every sentence for grammar. That takes minutes
+(about 25 for 30,000 characters on a laptop); `only` and `sections` make it shorter. Requests of
+other clients are let in between the requests of a long check.
 
 <!-- example: write-check -->
 ```sh
@@ -397,6 +412,40 @@ curl -s -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
 - `suggestions`: replacements for the place, or phrases to add when there is no place.
 - `skipped` lists checks that did not run and why, for example spelling without an
   English–English dictionary.
+- `not_run` lists checks that were chosen but did not run, with a `reason`: `needs_ai` (a
+  model check in `only` without the model part), `whole_text` (missing parts and the main
+  message when `sections` are chosen), `not_report` (repeated sections of a text that is not a
+  report), `unreadable` (the model's answer could not be read).
+- For a long text or chosen sections, `sections` lists the sections read (`number`, `heading`,
+  `start`, `end`), `not_read` the parts the model could not read (`number`, `heading`, `check`,
+  `reason`), and a tone or grammar finding has the `section` it is in.
+
+<!-- example: write-check-only -->
+```sh
+curl -s -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"text": "# Costs\n\nWe utilize it.\n\n# Plans\n\nIn order to grow, we hire.", "only": ["simpler_word", "grammar"], "sections": ["Costs"]}' \
+  http://127.0.0.1:7737/v1/write/check
+```
+
+```json
+{
+  "profile": "document",
+  "intent": null,
+  "intent_proposed": false,
+  "audience": "general",
+  "summary": { "sentences": 4, "words": 11, "grade": 0.5, "reading_secs": 4,
+               "by_category": { "simpler_word": 1 }, "off": ["long_sentence", "…"], "skipped": [],
+               "not_run": [{ "check": "grammar", "reason": "needs_ai" }], "…": "…" },
+  "findings": [
+    { "id": "r1", "category": "simpler_word", "rule": "simpler_word", "origin": "rule",
+      "priority": "normal", "places": [{ "start": 12, "end": 19, "quote": "utilize" }],
+      "reason": "A shorter word reads faster.", "suggestions": ["use"] }
+  ],
+  "main_message": null,
+  "tone": null,
+  "model": null
+}
+```
 
 With the model part, `model` says which model ran. If that part fails, the answer is still
 200 with the rule findings, and `model.error` has the `code` and `message`. Only when you ask for
@@ -409,6 +458,8 @@ A streamed check sends the rule findings at once, then each result of the model:
 | `findings` | `{"check": "rules", "findings", "summary"}` | first, before waiting for the model |
 | `meta`, `status` | as for translations | the model is chosen and loaded |
 | `findings` | `{"check", "findings", …}` with only the new findings | after each request to the model: `intent` (with `intent`, `intent_proposed`), `parts` (with `main_message`), `tone` (with `tone`), `overlap` (repeated sections, only for a `report` with several headings), `grammar` (every five sentences) |
+| `plan` | `{"requests", "parts", "checks", "estimate_secs"}` | a long text or chosen sections: once, before the first request after `intent` |
+| `progress` | `{"done", "requests", "check", "section", "remaining_secs"}` | a long text or chosen sections: after each request; `section` when the request was about one |
 | `done` | the full answer, as without streaming | last event |
 
 <!-- example: write-check-stream -->
@@ -442,6 +493,30 @@ data: {"check":"grammar","findings":[{"id":"m3","category":"grammar","rule":"sen
 
 event: done
 data: {"profile":"document","intent":"request","intent_proposed":true,"audience":"general","summary":{"…":"…"},"findings":[{"…":"…"}],"main_message":{"…":"…"},"tone":{"fits":true,"reason":"Polite and short."},"model":{"id":"gemma-4-e2b-q4km","reason":"active","notes":[],"ms":21400,"error":null}}
+```
+
+## `POST /v1/write/sections`
+
+The sections of a text, for the `sections` field of a check: instant, without the model.
+Section 0 is the text before the first heading, when there is one. `start` and `end` count
+characters as in `places`.
+
+<!-- example: write-sections -->
+```sh
+curl -s -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"text": "Intro words.\n\n# Costs\n\nWe utilize it.\n\n# Plans\n\nWe hire."}' \
+  http://127.0.0.1:7737/v1/write/sections
+```
+
+```json
+{
+  "chars": 56,
+  "sections": [
+    { "number": 0, "heading": "", "start": 0, "end": 14, "chars": 14 },
+    { "number": 1, "heading": "Costs", "start": 14, "end": 39, "chars": 25 },
+    { "number": 2, "heading": "Plans", "start": 39, "end": 56, "chars": 17 }
+  ]
+}
 ```
 
 ## `POST /v1/write/wordings`

@@ -342,3 +342,49 @@ async fn leaving_stops_all_requests_of_an_analysis() {
         .count();
     assert_eq!(left, 2, "{log:?}");
 }
+
+/// 010 US4 (FR-023, SC-008): a request that arrives during a writing check runs after the
+/// check's current request, not after the whole check, and gets no `busy` while it waits
+/// behind a check request, even past `queue_wait`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn others_take_turns_with_a_writing_check() {
+    use offlinegloss_core::test_util::llm::{ScriptedTurn, WRITE_ANSWERS};
+    let mut script = common::write_script();
+    for r in &mut script.rules {
+        // Tone and grammar take 1.5 s each.
+        if r.contains == WRITE_ANSWERS[2].0 || r.contains == WRITE_ANSWERS[3].0 {
+            let answer = if r.contains == WRITE_ANSWERS[2].0 {
+                WRITE_ANSWERS[2].1
+            } else {
+                WRITE_ANSWERS[3].1
+            };
+            let mut parts = vec![" "; 59];
+            parts.push(answer);
+            r.turn = ScriptedTurn::slow(&parts, 25);
+        }
+    }
+    let e = Env::new(script);
+    let s = e.spawn(waits(500)).await;
+    let check = start_check(&s, json!(["model"]), "\"check\":\"parts\"").await;
+    let started = Instant::now();
+    let rest = tokio::spawn(async move {
+        let text = check.text().await.unwrap();
+        (text, started.elapsed())
+    });
+    let (status, took) = quick_translate(&s).await;
+    assert_eq!(status, 200, "no busy behind a check request");
+    assert!(
+        took > Duration::from_millis(500),
+        "it waited for the tone request: {took:?}"
+    );
+    let (text, check_took) = rest.await.unwrap();
+    assert!(text.contains("event: done"), "{text}");
+    assert!(
+        text.contains("She has waited for long."),
+        "the check went on: {text}"
+    );
+    assert!(
+        took + Duration::from_millis(800) < check_took,
+        "the translation ran between tone and grammar: {took:?} vs {check_took:?}"
+    );
+}

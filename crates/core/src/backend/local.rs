@@ -20,7 +20,9 @@ use crate::llm::explain::{self, ExplainRequest};
 use crate::llm::memory::{self, Fit};
 use crate::llm::registry::{self, InstalledModel, ModelChoice};
 use crate::llm::translate::{self, TranslateRequest};
-use crate::llm::{LlmEngine, LlmError, PromptFormat, fmt_bytes, service};
+use crate::llm::{
+    GenOutcome, GenRequest, LlmEngine, LlmError, ModelInfo, PromptFormat, fmt_bytes, service,
+};
 use crate::paths::Paths;
 use crate::settings::Settings;
 use crate::sysmem::{self, DeviceClass};
@@ -327,6 +329,7 @@ impl Backend for LocalBackend {
             languages: Lang::ALL.to_vec(),
             dictionaries,
             operations: Operation::ALL.to_vec(),
+            features: crate::api::FEATURES.map(str::to_owned).to_vec(),
         })
     }
 
@@ -421,7 +424,7 @@ impl Backend for LocalBackend {
     ) -> std::result::Result<(Analysis, ModelRun), LlmError> {
         // Before a model is loaded for nothing.
         crate::write::validate_text(&req.text)?;
-        analyze::validate_length(&req.text)?;
+        analyze::validate_request(req)?;
         let choice = registry::choose_write(
             &self.db()?,
             &self.paths,
@@ -449,6 +452,47 @@ impl Backend for LocalBackend {
             error: None,
         };
         Ok((result?, run))
+    }
+
+    fn checks_in_steps(&self) -> bool {
+        true
+    }
+
+    fn write_model(
+        &self,
+        model: Option<&str>,
+        cancel: &CancelFlag,
+        on_event: &mut dyn FnMut(StreamEvent),
+    ) -> std::result::Result<(ModelInfo, ModelRun), LlmError> {
+        let choice = registry::choose_write(&self.db()?, &self.paths, &self.settings, model)?;
+        on_event(Self::meta(&choice, None));
+        let mut slot = self.state();
+        let loaded = self.ensure_loaded(&mut slot, &choice.model, cancel, on_event)?;
+        let info = loaded.engine.model_info().clone();
+        let run = ModelRun {
+            id: choice.model.id.clone(),
+            reason: choice.reason.as_str().to_owned(),
+            notes: choice.notes,
+            ms: 0,
+            error: None,
+        };
+        Ok((info, run))
+    }
+
+    fn write_generate(
+        &self,
+        model_id: &str,
+        req: &GenRequest,
+        cancel: &CancelFlag,
+        on_text: &mut dyn FnMut(&str),
+    ) -> std::result::Result<GenOutcome, LlmError> {
+        let choice =
+            registry::choose_write(&self.db()?, &self.paths, &self.settings, Some(model_id))?;
+        let mut slot = self.state();
+        let loaded = self.ensure_loaded(&mut slot, &choice.model, cancel, &mut |_| {})?;
+        let out = loaded.engine.generate(req, cancel, on_text);
+        loaded.last_used = Instant::now();
+        out
     }
 
     fn write_wordings(

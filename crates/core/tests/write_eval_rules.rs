@@ -1,7 +1,7 @@
 //! 008 T013: the rules against the expected findings of the writing evaluation set
 //! (SC-002). Spelling is left out: CI has no English–English dictionary.
 
-use offlinegloss_core::write::eval::eval_set;
+use offlinegloss_core::write::eval::{Set, eval_set};
 use offlinegloss_core::write::{CheckRequest, Speller, WriteSettings, check_rules};
 
 #[test]
@@ -9,7 +9,8 @@ fn rules_find_what_the_evaluation_set_expects() {
     let set = eval_set();
     let (mut expected, mut hit, mut reported, mut wrong) = (0, 0, 0, 0);
     let mut log = String::new();
-    for t in &set.texts {
+    // Long texts have no expected rule findings; they are for the model part (010).
+    for t in set.texts.iter().filter(|t| t.set != Set::Long) {
         let mut req = CheckRequest::new(t.text.clone());
         req.intent = Some(t.intent);
         let r = check_rules(&req, &WriteSettings::default(), &Speller::default()).unwrap();
@@ -49,7 +50,6 @@ fn rules_find_what_the_evaluation_set_expects() {
 #[test]
 fn evaluation_set_has_the_texts_the_spec_asks_for() {
     use offlinegloss_core::write::Intent;
-    use offlinegloss_core::write::eval::Set;
     let set = eval_set();
     assert!(set.texts.len() >= 40);
     let complete = set
@@ -69,6 +69,31 @@ fn evaluation_set_has_the_texts_the_spec_asks_for() {
     for t in &set.texts {
         for m in &t.missing {
             assert!(t.intent.parts().contains(&m.as_str()), "{} {m}", t.id);
+        }
+    }
+
+    // 010 FR-028: at least 6 long texts of 10,000 to 30,000 characters, at least 2 complete;
+    // the planted sentences and sections are in them.
+    let long: Vec<_> = set.texts.iter().filter(|t| t.set == Set::Long).collect();
+    assert!(long.len() >= 6);
+    assert!(
+        long.iter()
+            .filter(|t| t.missing.is_empty() && t.tone_fits && t.overlaps.is_empty())
+            .count()
+            >= 2
+    );
+    for t in &long {
+        let chars = t.text.chars().count();
+        assert!((10_000..=30_000).contains(&chars), "{} {chars}", t.id);
+        for s in &t.planted_tone {
+            assert!(t.text.contains(s.as_str()), "{} {s}", t.id);
+        }
+        for [a, b] in &t.overlaps {
+            assert!(
+                t.text.contains(&format!("# {a}\n")) && t.text.contains(&format!("# {b}\n")),
+                "{}",
+                t.id
+            );
         }
     }
 }
