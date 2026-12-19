@@ -63,7 +63,9 @@ the first kept.
 
 **Checks on model answers** (R4), applied before results are shown:
 
-1. Drop a result whose `text` equals the query or the marked word, or repeats an earlier one.
+1. Drop a result whose `text` equals the query or the marked word, or repeats an earlier one
+   (compared without case, extra spaces and final punctuation), and a result of a kind that was
+   not asked for (also after check 5); at most 3 per kind (2 sayings).
 2. Drop a result without `meaning` (ideas) or without `sentence` (US4).
 3. US4: drop a result whose `sentence` differs from the user's sentence outside the marked span,
    compared after normalizing spaces and quotes; at most 8 kept.
@@ -71,8 +73,9 @@ the first kept.
    kept (most synonyms have no mark, R3), so `--register formal` never shows an informal result.
 5. Phrasal verb not of the shape "verb + 1–2 particles" (R4): relabelled idiom when the dictionary
    tags it idiomatic, else phrasing.
-6. Idiom, phrasal verb, saying: look up `text` (R5) and set `confirmed`; a saying that is not
-   confirmed is dropped (FR-013); take `register` from the dictionary when it has an
+6. Idiom, phrasal verb, saying: look up `text` (R5) and set `confirmed`; only entries of 2+
+   words count, and a saying needs a whole match on an entry of word class `phrase` or
+   `proverb`; a saying that is not confirmed is dropped (FR-013); take `register` from the dictionary when it has an
    `informal`/`formal` tag and the model said otherwise.
 
 ## 3. Thesaurus data

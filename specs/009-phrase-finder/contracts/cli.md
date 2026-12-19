@@ -48,11 +48,12 @@ Phrases and idioms need the model: add --ai.
 
 ```
 $ offlinegloss phrase "start again from the beginning" --ai
-No thesaurus entry for this. Asking gemma-4-e2b … (Ctrl-C to stop)
+Nothing found offline.
+Asking gemma-4-e2b … (Ctrl-C to stop)
 
 PHRASINGS (AI)
- start over                    neutral   begin again from the start
-   "The file was corrupted, so we had to start over."
+ begin again                   neutral   start once more from the start
+   "The file was corrupted, so we had to begin again."
 IDIOMS (AI)
  go back to the drawing board  informal  start planning again after a failure
    "The client rejected the design, so it's back to the drawing board."

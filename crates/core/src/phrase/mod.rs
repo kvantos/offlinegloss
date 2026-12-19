@@ -14,8 +14,11 @@ pub mod thesaurus;
 
 use serde::{Deserialize, Serialize};
 
+use crate::cancel::CancelFlag;
 use crate::dict::registry::OpenDict;
 use crate::lang::{ScriptGuess, detect_script};
+use crate::llm::{LlmEngine, LlmError, PromptFormat};
+use crate::write::analyze::{Answer, Check, ask_twice};
 use crate::write::{ModelRun, Skipped};
 use crate::{CoreError, Result};
 
@@ -373,4 +376,68 @@ pub fn search_offline(q: &PhraseQuery, thesauri: &[OpenDict]) -> Result<PhraseRe
     }
     out.sort_groups();
     Ok(out)
+}
+
+/// What the model part adds (data-model.md §2): checked groups of model kinds, checks that
+/// did not run, and which model ran.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PhraseModelResult {
+    pub groups: Vec<Group>,
+    #[serde(default)]
+    pub skipped: Vec<Skipped>,
+    pub model: ModelRun,
+}
+
+/// The checked answer of one model request, for the backends and the evaluation.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ModelPart {
+    pub groups: Vec<Group>,
+    pub skipped: Vec<Skipped>,
+    pub answers: Vec<Answer>,
+}
+
+/// Declines a model request that cannot run, before a model is loaded.
+pub fn validate_model_query(q: &PhraseQuery) -> Result<()> {
+    q.validate()?;
+    if prompt::model_kinds(q).is_empty() {
+        return Err(CoreError::InvalidInput(
+            "the model finds phrasings, idioms, phrasal verbs and sayings; none was asked for"
+                .into(),
+        ));
+    }
+    if q.sentence.is_some() {
+        return Err(CoreError::InvalidInput(
+            "replacements in a sentence are not available yet".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Asks `engine` for other ways to say `q` and checks the answer against `dicts`, the
+/// English dictionaries (R4, R5). An answer that cannot be read twice is an error the caller
+/// shows after the offline results.
+pub fn ask_model(
+    engine: &dyn LlmEngine,
+    q: &PhraseQuery,
+    dicts: &[OpenDict],
+    cancel: &CancelFlag,
+) -> std::result::Result<ModelPart, LlmError> {
+    validate_model_query(q)?;
+    if engine.model_info().prompt_format == PromptFormat::LangTag {
+        return Err(LlmError::ModelNeeded(
+            "the phrase finder needs a general model; a translation-only model cannot do it".into(),
+        ));
+    }
+    let req = prompt::ideas(q.text(), &prompt::model_kinds(q), q.register);
+    let (raw, answers) = ask_twice(engine, cancel, Check::Wordings, req, checks::parse_ideas)?;
+    let Some(raw) = raw else {
+        let last = answers.last().map(|a| a.raw.clone()).unwrap_or_default();
+        return Err(LlmError::InvalidOutput { raw: last });
+    };
+    let c = checks::check_ideas(q, raw, dicts)?;
+    Ok(ModelPart {
+        groups: c.groups,
+        skipped: c.skipped,
+        answers,
+    })
 }

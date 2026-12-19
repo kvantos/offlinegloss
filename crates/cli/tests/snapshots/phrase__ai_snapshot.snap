@@ -1,0 +1,17 @@
+---
+source: crates/cli/tests/phrase.rs
+expression: out
+---
+PHRASINGS (AI)
+ begin again  neutral   start once more
+   "We had to begin again."
+
+IDIOMS (AI)
+ start from scratch     informal  begin with nothing
+   "We started from scratch."
+ burn the midnight oil  informal  work late
+   "We burned the midnight oil."  (not confirmed)
+
+PHRASAL VERBS (AI)
+ go back over  neutral   look at it again
+   "Let's go back over the plan."  (not confirmed)

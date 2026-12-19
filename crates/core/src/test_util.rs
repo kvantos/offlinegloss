@@ -498,6 +498,10 @@ pub fn fixture_en_idioms(paths: &Paths) -> Result<()> {
             e("go back to the drawing board", "verb", &["idiomatic"]),
             e("reboot", "verb", &[]),
             e("keep an eye on", "verb", &["idiomatic"]),
+            // Listed, but not sayings, and a one-word entry (009 checks on real answers).
+            e("busy as a bee", "adj", &[]),
+            e("start afresh", "verb", &[]),
+            e("swamped", "adj", &["informal"]),
         ],
     )
 }

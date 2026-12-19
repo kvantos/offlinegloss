@@ -4,7 +4,21 @@ mod common;
 
 use common::Env;
 use offlinegloss_core::test_util::install_phrase_fixtures;
+use offlinegloss_core::test_util::llm::{Script, ScriptedTurn};
 use serde_json::Value;
+
+const ANSWER: &str = r#"{"results":[{"kind":"phrasing","text":"begin again","meaning":"start once more","register":"neutral","example":"We had to begin again."},{"kind":"idiom","text":"start from scratch","meaning":"begin with nothing","register":"informal","example":"We started from scratch."},{"kind":"idiom","text":"burn the midnight oil","meaning":"work late","register":"informal","example":"We burned the midnight oil."},{"kind":"phrasal_verb","text":"go back over","meaning":"look at it again","register":"neutral","example":"Let's go back over the plan."},{"kind":"saying","text":"Rome was not built in a day.","meaning":"big things take time","register":"neutral","example":"Be patient."}]}"#;
+
+/// Fixtures and a scripted model that always gives [`ANSWER`].
+fn env_ai() -> Env {
+    let env = env();
+    env.model("gen");
+    env.set_script(&Script {
+        fallback: Some(ScriptedTurn::text(&[ANSWER])),
+        ..Script::default()
+    });
+    env
+}
 
 fn env() -> Env {
     let env = Env::new();
@@ -153,4 +167,105 @@ fn bank_and_synonyms_together_and_the_chosen_function() {
     assert!(out.starts_with("PHRASE BANK · appreciation —"), "{out}");
     let (_, out, _) = env.run(&["phrase", "request"]);
     assert!(out.lines().nth(1).unwrap().starts_with(" 1 "), "{out}");
+}
+
+#[test]
+fn ai_results_after_the_offline_ones() {
+    let env = env_ai();
+    let (code, out, err) = env.run(&["phrase", "issue", "--ai"]);
+    assert_eq!(code, 0, "{err}");
+    let syn = out.find("SYNONYMS").unwrap();
+    let ai = out.find("PHRASINGS (AI)").unwrap();
+    assert!(syn < ai, "{out}");
+    assert!(
+        out.contains("IDIOMS (AI)") && out.contains("PHRASAL VERBS (AI)"),
+        "{out}"
+    );
+    assert!(out.contains("(not confirmed)"), "{out}");
+    // Invented saying dropped, confirmed idiom unmarked.
+    assert!(!out.contains("Rome"), "{out}");
+    let line = out
+        .lines()
+        .find(|l| l.contains("start from scratch"))
+        .unwrap();
+    assert!(!line.contains("not confirmed"));
+    assert!(err.contains("Asking gen"), "{err}");
+    assert!(err.contains("AI results can be wrong"), "{err}");
+}
+
+#[test]
+fn ai_snapshot() {
+    let env = env_ai();
+    let (code, out, err) = env.run(&["phrase", "start again from the beginning", "--ai"]);
+    assert_eq!(code, 0, "{err}");
+    insta::assert_snapshot!(out);
+}
+
+#[test]
+fn model_kinds_imply_ai_and_register_filters() {
+    let env = env_ai();
+    let (code, out, err) = env.run(&["phrase", "start again", "--kind", "idiom"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        out.contains("IDIOMS (AI)") && !out.contains("PHRASINGS"),
+        "{out}"
+    );
+    let (code, out, _) = env.run(&["phrase", "start again", "--ai", "--register", "formal"]);
+    assert_eq!(code, 0);
+    assert!(!out.contains("informal"), "{out}");
+}
+
+#[test]
+fn ai_json_has_the_model_run() {
+    let env = env_ai();
+    let (code, out, _) = env.run(&["--json", "phrase", "start again", "--ai"]);
+    assert_eq!(code, 0);
+    let v: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["model"]["id"], "gen");
+    let kinds: Vec<&str> = v["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| g["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(kinds, ["phrasing", "idiom", "phrasal_verb"]);
+}
+
+#[test]
+fn without_a_model_the_offline_results_stay() {
+    let env = env();
+    let (code, out, err) = env.run(&["phrase", "issue", "--ai"]);
+    assert_ne!(code, 0);
+    assert!(out.contains("SYNONYMS"), "{out}");
+    assert!(err.contains("model"), "{err}");
+    let (_, out, _) = env.run(&["--json", "phrase", "issue", "--ai"]);
+    let v: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["model"]["error"]["code"], "model_needed");
+    assert!(!v["groups"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn an_unreadable_answer_keeps_the_offline_results() {
+    let env = env();
+    env.model("gen");
+    env.set_script(&Script {
+        fallback: Some(ScriptedTurn::text(&["not json"])),
+        ..Script::default()
+    });
+    let (code, out, err) = env.run(&["phrase", "issue", "--ai"]);
+    assert_ne!(code, 0);
+    assert!(out.contains("SYNONYMS"), "{out}");
+    assert!(err.contains("could not be read"), "{err}");
+}
+
+#[test]
+fn on_a_terminal_nothing_found_asks_for_the_model() {
+    let env = env_ai();
+    let (code, out) = env.run_tty(&["phrase", "start again from the beginning"], "y\n");
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("Ask the model?"), "{out}");
+    assert!(out.contains("IDIOMS (AI)"), "{out}");
+    let (code, out) = env.run_tty(&["phrase", "start again from the beginning"], "n\n");
+    assert_eq!(code, 0, "{out}");
+    assert!(!out.contains("IDIOMS (AI)"), "{out}");
 }

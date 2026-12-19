@@ -19,6 +19,7 @@ use crate::dict::{self, EntryHit, LookupQuery};
 use crate::lang::Lang;
 use crate::llm::{GenOutcome, GenRequest, LlmEngine, LlmError, ModelInfo, PromptFormat, explain};
 use crate::paths::Paths;
+use crate::phrase::{PhraseModelResult, PhraseQuery};
 use crate::userdata::db::UserDb;
 use crate::write::analyze::{Analysis, Step};
 use crate::write::{CheckRequest, ModelRun};
@@ -68,6 +69,19 @@ pub trait Backend: Send + Sync {
         cancel: &CancelFlag,
         on_event: &mut dyn FnMut(StreamEvent),
     ) -> Result<WordingsResult, LlmError>;
+
+    /// The model part of a phrase search (specs/009-phrase-finder research R7): `on_event`
+    /// gets `meta` and `status`. The offline part never goes through a backend.
+    fn phrase_model(
+        &self,
+        _req: &PhraseQuery,
+        _cancel: &CancelFlag,
+        _on_event: &mut dyn FnMut(StreamEvent),
+    ) -> Result<PhraseModelResult, LlmError> {
+        Err(LlmError::EngineUnavailable(
+            "phrase search with the model is not available here".into(),
+        ))
+    }
 
     /// Whether [`Backend::write_model`] and [`Backend::write_generate`] work, so that a
     /// server can let other requests in between a check's requests.

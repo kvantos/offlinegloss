@@ -170,6 +170,14 @@ objects as "someone"/"something". For idioms and phrasal verbs, a shorter run of
 multi-word or idiomatic entry also confirms ("start from scratch" → "from scratch"). Sayings need
 the whole expression. Without such a dictionary, nothing is confirmed and the note says so.
 
+**Refined in US3 (2026-12-18)**, after replaying the 20 recorded spike answers through the checks
+against the real `wikt-en-en`: only entries of 2+ words confirm (the one-word entry "swamped" had
+confirmed the "idiom" "swamped"), and a saying needs an entry of word class `phrase` (where
+Wiktionary puts proverbs; also `proverb`): "Start afresh" (verb), "Busy as a bee" (adjective) and
+"Take care of something" had passed as sayings. After the change, of 141 results 127 are kept (53
+confirmed, 7 marked not confirmed, the rest phrasings), and the only saying left is "No pain, no
+gain".
+
 **Rationale**: S1 finding 5; uses data most users already have for spelling (008).
 
 **Alternatives considered**: putting Wiktionary's idioms into `oewn-en` (duplicates data the user

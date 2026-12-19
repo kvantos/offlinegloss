@@ -100,12 +100,12 @@ pub fn run(ctx: &Ctx, args: &PhraseArgs) -> CliResult {
     let db = ctx.db()?;
     let thesauri = registry::open_enabled_kind(&db, &ctx.paths, &[], DictKind::Thesaurus)?;
     drop(db);
-    let mut result = phrase::search_offline(&q, &thesauri)?;
+    let result = phrase::search_offline(&q, &thesauri)?;
 
     if ai {
         let mut mq = q.clone();
         mq.parts = vec![Part::Model];
-        return super::phrase_ai::run(ctx, args, &mq, result);
+        return super::phrase_ai::run(ctx, args, &mq, result, false);
     }
 
     if ctx.out.json {
@@ -119,8 +119,7 @@ pub fn run(ctx: &Ctx, args: &PhraseArgs) -> CliResult {
             if super::confirm("Nothing found offline. Ask the model?") {
                 let mut mq = q.clone();
                 mq.parts = vec![Part::Model];
-                result.groups.clear();
-                return super::phrase_ai::run(ctx, args, &mq, result);
+                return super::phrase_ai::run(ctx, args, &mq, result, true);
             }
         } else {
             crate::errln!("Nothing found offline. Phrasings and idioms need the model: add --ai.");
