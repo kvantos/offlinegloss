@@ -147,19 +147,19 @@ dropped results; with Gemma 4 E2B, run the ideas of the evaluation set (quicksta
 
 ### Tests (write first)
 
-- [ ] T038 [P] [US4] Tests in `crates/core/tests/phrase_checks.rs` and `crates/core/src/phrase/prompt.rs`: `replace` prompt snapshot; a result whose sentence differs outside the marked span is dropped, also after normalizing spaces and quotes; at most 8 kept; the word not in the sentence and a sentence over 500 characters are `invalid_input`; offline fallback picks the word class from simple cues ("to"/modal → verb, article/possessive → noun) and shows all classes otherwise, with the "fit not checked" note (data-model.md §1 PhraseQuery.sentence, §2 Result.sentence; check 3)
-- [ ] T039 [P] [US4] CLI tests in `crates/cli/tests/phrase.rs`: `--in` output per contracts/cli.md; `--in` without the word exits 2
+- [X] T038 [P] [US4] Tests in `crates/core/tests/phrase_checks.rs` and `crates/core/src/phrase/prompt.rs`: `replace` prompt snapshot; a result whose sentence differs outside the marked span is dropped, also after normalizing spaces and quotes; at most 8 kept; the word not in the sentence and a sentence over 500 characters are `invalid_input`; offline fallback picks the word class from simple cues ("to"/modal → verb, article/possessive → noun) and shows all classes otherwise, with the "fit not checked" note (data-model.md §1 PhraseQuery.sentence, §2 Result.sentence; check 3)
+- [X] T039 [P] [US4] CLI tests in `crates/cli/tests/phrase.rs`: `--in` output per contracts/cli.md; `--in` without the word exits 2
 
 ### Implementation
 
-- [ ] T040 [US4] `replace` request in `crates/core/src/phrase/prompt.rs` from `spike/run.py` (data-model.md §5)
-- [ ] T041 [US4] Replacement check and word-class cue in `crates/core/src/phrase/checks.rs` and `crates/core/src/phrase/thesaurus.rs`
-- [ ] T042 [US4] `--in` in `crates/cli/src/cmd/phrase.rs`, through `Backend::phrase_model`
+- [X] T040 [US4] `replace` request in `crates/core/src/phrase/prompt.rs` from `spike/run.py` (data-model.md §5)
+- [X] T041 [US4] Replacement check and word-class cue in `crates/core/src/phrase/checks.rs` and `crates/core/src/phrase/thesaurus.rs`
+- [X] T042 [US4] `--in` in `crates/cli/src/cmd/phrase.rs`, through `Backend::phrase_model`
 
 ### Evaluation (covers US3 and US4)
 
-- [ ] T043 [US4] Evaluation set `crates/core/src/phrase/eval_phrase_v1.json` (30 words, 20 ideas with the 8 held out of S1 marked, 10 sentences with 4 held out) and the report in `crates/core/src/phrase/eval.rs`: usable answers, median and maximum time, dropped and relabelled results by check, confirmed share, Markdown rating sheet (data-model.md §6; R9)
-- [ ] T044 [US4] `eval --only phrase` in `crates/cli/src/cmd/eval.rs`; tests in `crates/cli/tests/eval.rs` with the scripted engine
+- [X] T043 [US4] Evaluation set `crates/core/src/phrase/eval_phrase_v1.json` (30 words, 20 ideas with the 8 held out of S1 marked, 10 sentences with 4 held out) and the report in `crates/core/src/phrase/eval.rs`: usable answers, median and maximum time, dropped and relabelled results by check, confirmed share, Markdown rating sheet (data-model.md §6; R9)
+- [X] T044 [US4] `eval --only phrase` in `crates/cli/src/cmd/eval.rs`; tests in `crates/cli/tests/eval.rs` with the scripted engine
 - [ ] T045 [US4] Run `eval --only phrase` with Gemma 4 E2B (and E4B when it fits in memory); record figures in research.md as E1 (SC-003, SC-004); maintainer fills the rating sheet (SC-005, SC-006). If SC-005 fails because of unconfirmed idioms, decide whether to hide them (plan Risks)
 
 **Checkpoint**: P2 stories done and measured.

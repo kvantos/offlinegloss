@@ -74,6 +74,12 @@ pub fn run(
             }
             print(ctx, &added);
             crate::errln!();
+            if q.sentence.is_some() {
+                crate::errln!(
+                    "AI results can be wrong; only replacements that change nothing else in the sentence are shown."
+                );
+                return Ok(exit::OK);
+            }
             crate::errln!(
                 "AI results can be wrong; \"not confirmed\" means no installed dictionary lists it."
             );

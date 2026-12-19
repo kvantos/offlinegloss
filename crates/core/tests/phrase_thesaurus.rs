@@ -167,3 +167,31 @@ fn kinds_filter_and_query_errors() {
     }
     assert!(search_offline(&PhraseQuery::new("a".repeat(200)), &thesauri(&t)).is_ok());
 }
+
+/// US4 without a model: the word class from a cue before the word; no cue, every class; no
+/// phrase bank (spec US4 scenario 3).
+#[test]
+fn a_sentence_picks_the_word_class() {
+    let t = data();
+    let pos_of = |sentence: &str| {
+        let mut q = PhraseQuery::new("issue");
+        q.sentence = Some(sentence.into());
+        let r = search(&t, q);
+        assert!(r.groups.iter().all(|g| g.kind == Kind::Synonym));
+        let mut pos: Vec<String> = synonyms(&r).iter().filter_map(|g| g.pos.clone()).collect();
+        pos.dedup();
+        pos
+    };
+    assert_eq!(pos_of("We will issue a statement."), ["verb"]);
+    assert_eq!(pos_of("This issue is new."), ["noun"]);
+    assert_eq!(pos_of("Issue resolved."), ["noun", "verb"]);
+}
+
+/// A headword without synonyms that is also an inflected form: the base form is shown.
+#[test]
+fn a_headword_without_synonyms_falls_back_to_the_base_form() {
+    let t = data();
+    let r = search(&t, PhraseQuery::new("improved"));
+    assert_eq!(r.base_form.as_deref(), Some("improve"));
+    assert_eq!(words(synonyms(&r)[0]), ["better", "enhance"]);
+}

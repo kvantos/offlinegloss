@@ -96,6 +96,11 @@ pub fn run(ctx: &Ctx, args: &PhraseArgs) -> CliResult {
     }
     let q = args.query();
     q.validate()?;
+    if ai {
+        let mut mq = q.clone();
+        mq.parts = vec![Part::Model];
+        phrase::validate_model_query(&mq)?;
+    }
 
     let db = ctx.db()?;
     let thesauri = registry::open_enabled_kind(&db, &ctx.paths, &[], DictKind::Thesaurus)?;
@@ -152,8 +157,11 @@ pub(super) fn notes(r: &PhraseResult) {
     }
 }
 
-fn heading(kind: Kind) -> &'static str {
-    match kind {
+fn heading(g: &Group) -> &'static str {
+    if g.results.iter().any(|i| i.sentence.is_some()) {
+        return "REPLACEMENTS (AI)";
+    }
+    match g.kind {
         Kind::Synonym => "SYNONYMS",
         Kind::Bank => "PHRASE BANK",
         Kind::Phrasing => "PHRASINGS (AI)",
@@ -186,7 +194,7 @@ pub(super) fn print(ctx: &Ctx, r: &PhraseResult) {
             if last.is_some() {
                 crate::outln!();
             }
-            let mut h = heading(g.kind).to_owned();
+            let mut h = heading(g).to_owned();
             if let Some(f) = &g.function {
                 h = format!(
                     "{h} · {} — {}",

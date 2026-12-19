@@ -393,7 +393,16 @@ pub struct PhraseModelResult {
 pub struct ModelPart {
     pub groups: Vec<Group>,
     pub skipped: Vec<Skipped>,
+    /// What the checks dropped and relabelled, for the evaluation report.
+    pub checked: CheckCounts,
     pub answers: Vec<Answer>,
+}
+
+/// Results dropped by check and phrasal verbs relabelled (checks::Checked).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct CheckCounts {
+    pub dropped_by: std::collections::BTreeMap<&'static str, usize>,
+    pub relabelled: usize,
 }
 
 /// Declines a model request that cannot run, before a model is loaded.
@@ -405,9 +414,10 @@ pub fn validate_model_query(q: &PhraseQuery) -> Result<()> {
                 .into(),
         ));
     }
-    if q.sentence.is_some() {
+    if q.sentence.is_some() && !q.wants(Kind::Phrasing) {
         return Err(CoreError::InvalidInput(
-            "replacements in a sentence are not available yet".into(),
+            "with a sentence the model gives replacements, of kind phrasing; ask for that kind"
+                .into(),
         ));
     }
     Ok(())
@@ -428,16 +438,37 @@ pub fn ask_model(
             "the phrase finder needs a general model; a translation-only model cannot do it".into(),
         ));
     }
-    let req = prompt::ideas(q.text(), &prompt::model_kinds(q), q.register);
-    let (raw, answers) = ask_twice(engine, cancel, Check::Wordings, req, checks::parse_ideas)?;
-    let Some(raw) = raw else {
-        let last = answers.last().map(|a| a.raw.clone()).unwrap_or_default();
-        return Err(LlmError::InvalidOutput { raw: last });
+    let unreadable = |answers: &[Answer]| LlmError::InvalidOutput {
+        raw: answers.last().map(|a| a.raw.clone()).unwrap_or_default(),
     };
-    let c = checks::check_ideas(q, raw, dicts)?;
+    let (c, answers) = if let Some(sentence) = q.sentence.as_deref() {
+        let req = prompt::replace(sentence, q.text(), q.register);
+        let (raw, answers) = ask_twice(
+            engine,
+            cancel,
+            Check::Wordings,
+            req,
+            checks::parse_replacements,
+        )?;
+        let Some(raw) = raw else {
+            return Err(unreadable(&answers));
+        };
+        (checks::check_replacements(q, raw), answers)
+    } else {
+        let req = prompt::ideas(q.text(), &prompt::model_kinds(q), q.register);
+        let (raw, answers) = ask_twice(engine, cancel, Check::Wordings, req, checks::parse_ideas)?;
+        let Some(raw) = raw else {
+            return Err(unreadable(&answers));
+        };
+        (checks::check_ideas(q, raw, dicts)?, answers)
+    };
     Ok(ModelPart {
         groups: c.groups,
         skipped: c.skipped,
+        checked: CheckCounts {
+            dropped_by: c.dropped_by,
+            relabelled: c.relabelled,
+        },
         answers,
     })
 }

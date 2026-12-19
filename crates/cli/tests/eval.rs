@@ -387,3 +387,97 @@ fn a_translation_model_cannot_check_texts() {
     assert_eq!(code, 2);
     assert!(err.contains("cannot check texts"), "{err}");
 }
+
+/// 009 T044: the phrase set with the fixture thesaurus and idiom dictionary.
+fn phrase_env() -> Env {
+    let e = Env::new();
+    offlinegloss_core::test_util::install_phrase_fixtures(&e.t.paths).unwrap();
+    e.model("tiny");
+    let rule = |contains: &str, answer: &str| ScriptedRule {
+        contains: contains.into(),
+        seq2seq: false,
+        turn: ScriptedTurn::text(&[answer]),
+    };
+    e.set_script(&Script {
+        rules: vec![
+            rule(
+                "Marked word: \"address\"",
+                r#"{"results":[{"text":"tackle","register":"neutral","sentence":"We need to tackle the billing problem."},{"text":"fix","register":"neutral","sentence":"We must fix the billing problem."}]}"#,
+            ),
+            rule("Marked word: \"quick\"", "not readable"),
+            rule(
+                "Idea: \"stop trying\"",
+                r#"{"results":[{"kind":"idiom","text":"start from scratch","meaning":"begin with nothing","register":"informal","example":"We started from scratch."},{"kind":"phrasal_verb","text":"reboot","meaning":"start again","register":"neutral","example":"Reboot the plan."},{"kind":"saying","text":"Rome was not built in a day.","meaning":"big things take time","register":"neutral","example":"Be patient."}]}"#,
+            ),
+        ],
+        fallback: Some(ScriptedTurn::text(&["not readable"])),
+        ..Script::default()
+    });
+    e
+}
+
+#[test]
+fn phrase_set_has_its_own_report_and_rating_sheet() {
+    let e = phrase_env();
+    let dir = e.t.dir.path().join("p");
+    let out = dir.to_str().unwrap();
+    let (code, stdout, err) = e.run(&["eval", "--only", "phrase", "--limit", "1", "--out", out]);
+    assert_eq!(code, 0, "{err}");
+    assert!(err.contains("phrase set v1"), "{err}");
+    assert!(!err.contains("eval set v1"), "{err}");
+    assert!(err.contains("[1/5] word \"issues\""), "{err}");
+    assert!(err.contains("[5/5] sentence [quick]"), "{err}");
+    assert!(stdout.starts_with("| Phrase finder |"), "{stdout}");
+    for row in [
+        "| Words with synonyms | 1/1 (100%) |",
+        "| Inflected forms resolved | 1/1 (100%) |",
+        // The unreadable answer for "quick" (asked twice).
+        "| Usable answers | 3/4 (75%) |",
+        "| Idioms, phrasal verbs, sayings confirmed | 2/2 (100%) |",
+        "| Phrasal verbs relabelled | 2 |",
+        "| Dropped: sentence changed outside the word | 1 |",
+        "| Dropped: saying no dictionary lists | 2 |",
+    ] {
+        assert!(stdout.contains(row), "{row} in:\n{stdout}");
+    }
+    let (md, jsonl) = reports(&dir);
+    assert!(
+        md.contains("# OfflineGloss phrase finder evaluation report"),
+        "{md}"
+    );
+    assert!(md.contains("## Rating sheet: ideas"));
+    assert!(
+        md.contains(
+            "| dev | start again from the beginning | idiom | start from scratch | informal | begin with nothing | yes | | | |"
+        ),
+        "{md}"
+    );
+    assert!(
+        md.contains(
+            "| dev | address | tackle | neutral | We need to tackle the billing problem. | |"
+        ),
+        "{md}"
+    );
+    assert!(md.contains("| held out | quick | **error:**"), "{md}");
+    assert_eq!(jsonl.lines().count(), 5);
+    let first: serde_json::Value = serde_json::from_str(jsonl.lines().next().unwrap()).unwrap();
+    assert_eq!(first["type"], "word");
+    assert_eq!(first["base_form"], "issue");
+
+    let (code, v) = e.json(&["eval", "--only", "phrase", "--limit", "1", "--out", out]);
+    assert_eq!(code, 0);
+    assert_eq!((&v["kind"], &v["done"]), (&"phrase".into(), &5.into()));
+    let s = v["summary"].as_str().unwrap().to_owned();
+    let (code, _, err) = e.run(&["eval", "compare", &s, &s, "--out", out]);
+    assert_eq!(code, 2);
+    assert!(err.contains("cannot be compared yet"), "{err}");
+}
+
+#[test]
+fn a_translation_model_cannot_find_phrases() {
+    let e = Env::new();
+    e.translation_model("mt");
+    let (code, _, err) = e.run(&["eval", "--only", "phrase", "--model", "mt"]);
+    assert_eq!(code, 2);
+    assert!(err.contains("cannot find phrases"), "{err}");
+}

@@ -68,7 +68,8 @@ the first kept.
    not asked for (also after check 5); at most 3 per kind (2 sayings).
 2. Drop a result without `meaning` (ideas) or without `sentence` (US4).
 3. US4: drop a result whose `sentence` differs from the user's sentence outside the marked span,
-   compared after normalizing spaces and quotes; at most 8 kept.
+   compared after normalizing spaces and quotes, or whose `text` is not what stands in the span
+   (case aside); at most 8 kept.
 4. Register filter: drop results whose register differs from the one asked for; `unknown` is
    kept (most synonyms have no mark, R3), so `--register formal` never shows an informal result.
 5. Phrasal verb not of the shape "verb + 1–2 particles" (R4): relabelled idiom when the dictionary

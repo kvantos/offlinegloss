@@ -1,11 +1,12 @@
 //! Checks on model answers and confirmation against dictionaries (009 data-model.md §2
 //! checks 1–6; research R4, R5). Nothing the model says is shown before it passed here.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use serde_json::Value;
 
 use super::en::{self, FUNCTION_WORDS, OBJECTS, PARTICLES, PLACEHOLDERS, POSSESSIVES};
+use super::find_words;
 use super::prompt::max_per_kind;
 use super::{Group, Kind, PhraseItem, PhraseQuery, Register, Source};
 use crate::Result;
@@ -70,7 +71,24 @@ pub struct Checked {
     pub skipped: Vec<Skipped>,
     /// Results that did not pass.
     pub dropped: usize,
+    /// The same, by the check that dropped them (for the evaluation report): `repeat`,
+    /// `incomplete`, `changed_sentence`, `register`, `kind`, `unconfirmed_saying`, `cap`.
+    pub dropped_by: BTreeMap<&'static str, usize>,
+    /// Phrasal verbs given another kind (check 5).
+    pub relabelled: usize,
 }
+
+impl Checked {
+    fn drop(&mut self, check: &'static str, n: usize) {
+        if n > 0 {
+            self.dropped += n;
+            *self.dropped_by.entry(check).or_default() += n;
+        }
+    }
+}
+
+/// At most this many replacements are kept (data-model.md §5).
+pub const MAX_REPLACEMENTS: usize = 8;
 
 /// The enabled English dictionaries (kind `dictionary`) that can confirm expressions.
 pub fn english_dictionaries(db: &UserDb, paths: &Paths) -> Result<Vec<OpenDict>> {
@@ -104,12 +122,12 @@ pub fn check_ideas(q: &PhraseQuery, raw: Vec<Raw>, dicts: &[OpenDict]) -> Result
         // 1–2: the query, repeats, results without meaning or example.
         let key = norm(&r.text);
         if key.is_empty() || key == query || !seen.insert(key) {
-            out.dropped += 1;
+            out.drop("repeat", 1);
             continue;
         }
         let filled = |s: Option<String>| s.filter(|s| !s.trim().is_empty());
         let (Some(meaning), Some(example)) = (filled(r.meaning), filled(r.example)) else {
-            out.dropped += 1;
+            out.drop("incomplete", 1);
             continue;
         };
         let mut kind = r.kind;
@@ -121,10 +139,13 @@ pub fn check_ideas(q: &PhraseQuery, raw: Vec<Raw>, dicts: &[OpenDict]) -> Result
         // 5: phrasal verbs of another shape.
         if kind == Kind::PhrasalVerb {
             kind = phrasal_verb_kind(dicts, &item.text)?;
+            if kind != Kind::PhrasalVerb {
+                out.relabelled += 1;
+            }
         }
         // A kind that was not asked for (an engine without the grammar, or a relabel).
         if !q.wants(kind) {
-            out.dropped += 1;
+            out.drop("kind", 1);
             continue;
         }
         // 6: confirmation; the dictionary's register wins.
@@ -140,7 +161,7 @@ pub fn check_ideas(q: &PhraseQuery, raw: Vec<Raw>, dicts: &[OpenDict]) -> Result
                 }
             }
             if kind == Kind::Saying && item.confirmed != Some(true) {
-                out.dropped += 1;
+                out.drop("unconfirmed_saying", 1);
                 continue;
             }
         }
@@ -149,7 +170,7 @@ pub fn check_ideas(q: &PhraseQuery, raw: Vec<Raw>, dicts: &[OpenDict]) -> Result
             && item.register != r
             && item.register != Register::Unknown
         {
-            out.dropped += 1;
+            out.drop("register", 1);
             continue;
         }
         items.push((kind, item));
@@ -167,7 +188,7 @@ pub fn check_ideas(q: &PhraseQuery, raw: Vec<Raw>, dicts: &[OpenDict]) -> Result
             .map(|(_, i)| i.clone())
             .collect();
         if results.len() > max_per_kind(kind) {
-            out.dropped += results.len() - max_per_kind(kind);
+            out.drop("cap", results.len() - max_per_kind(kind));
             results.truncate(max_per_kind(kind));
         }
         if !results.is_empty() {
@@ -182,6 +203,136 @@ pub fn check_ideas(q: &PhraseQuery, raw: Vec<Raw>, dicts: &[OpenDict]) -> Result
         }
     }
     Ok(out)
+}
+
+/// One result of a `replace` answer, before the checks.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RawReplacement {
+    pub text: String,
+    pub register: Register,
+    pub sentence: Option<String>,
+}
+
+/// Reads a `replace` answer; `None` when it cannot be read. Results without text are left out.
+pub fn parse_replacements(raw: &str) -> Option<Vec<RawReplacement>> {
+    let v = crate::write::analyze::json_value(raw, '{', '}')?;
+    let items = v.get("results")?.as_array()?;
+    let s = |item: &Value, key: &str| {
+        item.get(key)
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+            .filter(|s| !s.trim().is_empty())
+    };
+    Some(
+        items
+            .iter()
+            .filter_map(|item| {
+                Some(RawReplacement {
+                    text: s(item, "text")?
+                        .split_whitespace()
+                        .collect::<Vec<_>>()
+                        .join(" "),
+                    register: s(item, "register")
+                        .and_then(|r| Register::parse(&r))
+                        .unwrap_or(Register::Unknown),
+                    sentence: s(item, "sentence"),
+                })
+            })
+            .collect(),
+    )
+}
+
+/// Curly quotes as straight ones and runs of white space as one space; ends are kept, so the
+/// parts of a sentence can be compared one by one.
+fn plain(s: &str) -> String {
+    let s: String = s
+        .chars()
+        .map(|c| match c {
+            '’' | '‘' => '\'',
+            '“' | '”' => '"',
+            c if c.is_whitespace() => ' ',
+            c => c,
+        })
+        .collect();
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        if !(c == ' ' && out.ends_with(' ')) {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// What `result` puts where `user` has the marked `span`, when it changed nothing else
+/// (check 3), compared after normalizing spaces and quotes.
+fn replaced_part(user: &str, span: std::ops::Range<usize>, result: &str) -> Option<String> {
+    let before = plain(&user[..span.start]);
+    let after = plain(&user[span.end..]);
+    let result = plain(result.trim());
+    let rest = result.strip_prefix(before.trim_start())?;
+    let middle = rest.strip_suffix(after.trim_end())?;
+    Some(middle.trim().to_owned())
+}
+
+/// Checks 1–4 on the results of a `replace` answer for `q`, which has a sentence: only the
+/// marked words may change, and what stands there must be the result's text.
+pub fn check_replacements(q: &PhraseQuery, raw: Vec<RawReplacement>) -> Checked {
+    let mut out = Checked::default();
+    let Some(sentence) = q.sentence.as_deref() else {
+        out.drop("incomplete", raw.len());
+        return out;
+    };
+    let Some(span) = find_words(sentence, q.text()) else {
+        out.drop("changed_sentence", raw.len());
+        return out;
+    };
+    let query = norm(q.text());
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut results: Vec<PhraseItem> = Vec::new();
+    for r in raw {
+        let key = norm(&r.text);
+        if key.is_empty() || key == query || !seen.insert(key.clone()) {
+            out.drop("repeat", 1);
+            continue;
+        }
+        let Some(full) = r.sentence else {
+            out.drop("incomplete", 1);
+            continue;
+        };
+        match replaced_part(sentence, span.clone(), &full) {
+            Some(middle) if norm(&middle) == key => {}
+            _ => {
+                out.drop("changed_sentence", 1);
+                continue;
+            }
+        }
+        if let Some(want) = q.register
+            && r.register != want
+            && r.register != Register::Unknown
+        {
+            out.drop("register", 1);
+            continue;
+        }
+        results.push(PhraseItem {
+            sentence: Some(full.trim().to_owned()),
+            ..PhraseItem::new(r.text, r.register, Source::Model)
+        });
+    }
+    if results.len() > MAX_REPLACEMENTS {
+        out.drop("cap", results.len() - MAX_REPLACEMENTS);
+        results.truncate(MAX_REPLACEMENTS);
+    }
+    if !results.is_empty() {
+        out.groups.push(Group {
+            kind: Kind::Phrasing,
+            pos: None,
+            meaning: None,
+            example: None,
+            function: None,
+            results,
+        });
+    }
+    out
 }
 
 fn words(s: &str) -> Vec<String> {

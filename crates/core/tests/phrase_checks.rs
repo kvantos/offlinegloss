@@ -265,3 +265,185 @@ fn spike_answers() {
         assert!(ideas >= 12, "{file}: {ideas}");
     }
 }
+
+// ---- US4: replacements in a sentence (data-model.md §2 checks 1–4, §5; FR-014) ----
+
+fn replacement(text: &str, register: Register, sentence: &str) -> checks::RawReplacement {
+    checks::RawReplacement {
+        text: text.into(),
+        register,
+        sentence: Some(sentence.into()),
+    }
+}
+
+fn in_sentence(word: &str, sentence: &str) -> PhraseQuery {
+    let mut q = PhraseQuery::new(word);
+    q.sentence = Some(sentence.into());
+    q
+}
+
+fn kept(c: &checks::Checked) -> Vec<(&str, &str)> {
+    all(&c.groups)
+        .into_iter()
+        .map(|(k, i)| {
+            assert_eq!(k, Kind::Phrasing);
+            (i.text.as_str(), i.sentence.as_deref().unwrap())
+        })
+        .collect()
+}
+
+/// The answers of Gemma 4 E2B recorded in the spike (answers-e2b-v1.jsonl).
+#[test]
+fn a_change_outside_the_marked_word_is_dropped() {
+    let q = in_sentence("help", "Can you help me understand the report?");
+    let raw = checks::parse_replacements(
+        r#"{"results":[{"text":"assist","register":"formal","sentence":"Can you assist me understand the report?"},{"text":"aid","register":"neutral","sentence":"Can you aid me understand the report?"},{"text":"clarify","register":"neutral","sentence":"Can you clarify the report for me?"},{"text":"explain","register":"neutral","sentence":"Can you explain the report to me?"},{"text":"guide","register":"neutral","sentence":"Can you guide me through the report?"}]}"#,
+    )
+    .unwrap();
+    let c = checks::check_replacements(&q, raw);
+    let texts: Vec<_> = kept(&c).iter().map(|(t, _)| *t).collect();
+    assert_eq!(texts, ["assist", "aid"]);
+    assert_eq!(c.dropped_by.get("changed_sentence"), Some(&3));
+
+    let q = in_sentence("address", "We need to address the billing problem.");
+    let c = checks::check_replacements(
+        &q,
+        vec![
+            replacement(
+                "deal with",
+                Register::Neutral,
+                "We need to deal with the billing problem.",
+            ),
+            // The text does not match what stands in the sentence.
+            replacement(
+                "tackle",
+                Register::Neutral,
+                "We need to handle the billing problem.",
+            ),
+            // Something else changed too.
+            replacement("fix", Register::Neutral, "We must fix the billing problem."),
+            replacement(
+                "solve",
+                Register::Neutral,
+                "We need to solve the billing issue.",
+            ),
+            replacement(
+                "resolve",
+                Register::Formal,
+                "We need to resolve the billing problem",
+            ),
+        ],
+    );
+    assert_eq!(
+        kept(&c),
+        [("deal with", "We need to deal with the billing problem.")]
+    );
+    assert_eq!(c.dropped, 4);
+}
+
+#[test]
+fn spaces_quotes_and_case_are_normalized() {
+    let q = in_sentence("address", "Let’s  address the “billing” problem.");
+    let c = checks::check_replacements(
+        &q,
+        vec![
+            replacement(
+                "tackle",
+                Register::Neutral,
+                "Let's tackle the \"billing\" problem.",
+            ),
+            replacement(
+                "handle",
+                Register::Neutral,
+                "  Let’s handle   the “billing” problem.  ",
+            ),
+        ],
+    );
+    assert_eq!(kept(&c).len(), 2, "{c:?}");
+    // A marked word at the start may be capitalized.
+    let q = in_sentence("check", "Check the figures.");
+    let c = checks::check_replacements(
+        &q,
+        vec![replacement(
+            "review",
+            Register::Neutral,
+            "Review the figures.",
+        )],
+    );
+    assert_eq!(kept(&c), [("review", "Review the figures.")]);
+}
+
+#[test]
+fn repeats_the_word_itself_and_missing_sentences_are_dropped() {
+    let q = in_sentence("issues", "Any issues with it?");
+    let mut no_sentence = replacement("concerns", Register::Neutral, "");
+    no_sentence.sentence = None;
+    let c = checks::check_replacements(
+        &q,
+        vec![
+            replacement("Issues", Register::Neutral, "Any Issues with it?"),
+            replacement("problems", Register::Neutral, "Any problems with it?"),
+            replacement("Problems", Register::Neutral, "Any Problems with it?"),
+            no_sentence,
+        ],
+    );
+    assert_eq!(kept(&c), [("problems", "Any problems with it?")]);
+    assert_eq!(c.dropped_by.get("repeat"), Some(&2));
+    assert_eq!(c.dropped_by.get("incomplete"), Some(&1));
+}
+
+#[test]
+fn at_most_eight_and_the_register_asked_for() {
+    let words = [
+        "fix", "solve", "handle", "tackle", "resolve", "settle", "sort", "mend", "repair", "cure",
+    ];
+    let raw: Vec<_> = words
+        .iter()
+        .map(|w| replacement(w, Register::Neutral, &format!("We {w} it.")))
+        .collect();
+    let q = in_sentence("address", "We address it.");
+    let c = checks::check_replacements(&q, raw);
+    assert_eq!(kept(&c).len(), checks::MAX_REPLACEMENTS);
+    assert_eq!(c.dropped_by.get("cap"), Some(&2));
+
+    let mut q = in_sentence("address", "We address it.");
+    q.register = Some(Register::Formal);
+    let c = checks::check_replacements(
+        &q,
+        vec![
+            replacement("sort out", Register::Informal, "We sort out it."),
+            replacement("resolve", Register::Formal, "We resolve it."),
+            replacement("fix", Register::Unknown, "We fix it."),
+        ],
+    );
+    let texts: Vec<_> = kept(&c).iter().map(|(t, _)| *t).collect();
+    assert_eq!(texts, ["resolve", "fix"]);
+}
+
+#[test]
+fn the_word_must_be_in_a_sentence_of_at_most_500_characters() {
+    let code = |q: &PhraseQuery| match q.validate() {
+        Err(offlinegloss_core::CoreError::InvalidInput(_)) => "invalid_input",
+        other => panic!("{other:?}"),
+    };
+    let q = in_sentence("address", "We fix it.");
+    assert_eq!(code(&q), "invalid_input");
+    // Whole words only.
+    let q = in_sentence("add", "We address it.");
+    assert_eq!(code(&q), "invalid_input");
+    let long = format!("We address it {}.", "and more ".repeat(60));
+    assert!(long.chars().count() > 500);
+    let q = in_sentence("address", &long);
+    assert_eq!(code(&q), "invalid_input");
+    in_sentence("Address", "address it now.")
+        .validate()
+        .unwrap();
+}
+
+#[test]
+fn unreadable_replacements() {
+    assert!(checks::parse_replacements("no json").is_none());
+    let r = checks::parse_replacements(r#"{"results":[{"text":" ","register":"formal","sentence":"x"},{"text":"fix","register":"odd","sentence":"We fix it."}]}"#).unwrap();
+    assert_eq!(r.len(), 1);
+    assert_eq!(r[0].register, Register::Unknown);
+}

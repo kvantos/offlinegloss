@@ -378,6 +378,19 @@ pub fn fixture_thesaurus_en(paths: &Paths) -> Result<()> {
                 )],
                 &["issues", "issued", "issuing"],
             ),
+            // WordNet has "improved" as an adjective without other words.
+            e(
+                "improved",
+                "adj",
+                vec![thes_sense("Made better.", None, &[])],
+                &[],
+            ),
+            e(
+                "improve",
+                "verb",
+                vec![thes_sense("To make better.", None, &["better", "enhance"])],
+                &["improved", "improves"],
+            ),
             e(
                 "however",
                 "adv",

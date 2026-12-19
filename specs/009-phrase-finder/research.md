@@ -136,6 +136,11 @@ rule never mislabels a word, at the price of many "unknown" (spec assumption).
 mechanism next to form keys; misses irregular forms Wiktionary has); matching Wiktionary senses to
 WordNet senses for register (unreliable).
 
+**Refined in US4 (2026-12-19)**: `form` keys are tried also when the headwords found give no
+synonyms. WordNet has "improved" and "increasing" as adjectives of their own without synonyms, so
+they showed nothing instead of "improve" and "increase". A headword that has synonyms of its own
+still wins ("thought" shows the noun, not "think").
+
 ## R4. Model requests and answer checks
 
 **Decision**: two requests, each with a worked example and a JSON grammar
@@ -228,3 +233,17 @@ done once before merge; SC-005 and SC-006 are judged on it.
 
 **Rationale**: S1 finding 4: meaning and invented idioms can only be judged by a person; the
 automatic figures guard the rest and allow model comparison (007).
+
+**Measured on the real data (T043, 2026-12-19)**: with `oewn-en` installed, 28 of the 30 words have
+synonyms (SC-002: at least 27) and all 10 inflected forms resolve. The two without:
+- "increase" (verb): WordNet has only the word itself in each sense;
+- "obvious" (adjective): WordNet keeps "evident", "apparent" and "plain" in its "similar to"
+  synsets, which the builder does not read.
+
+Reading "similar to" for adjectives would be a builder change and a new build of `oewn-en`
+(follow-up, not done). The word item "thought" was replaced by "thinks": "thought" is a noun with
+synonyms of its own, so it tests no inflected form.
+
+The check on replacements, replayed on the 6 recorded spike answers, keeps 24 of 27. The 3 it
+drops all come from "Can you help me understand the report?", where "clarify", "explain" and
+"guide" rewrote the rest of the sentence (FR-014).

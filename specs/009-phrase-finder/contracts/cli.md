@@ -80,10 +80,23 @@ PHRASE BANK · request — asking someone to do something, from direct to most p
 
 ```
 $ offlinegloss phrase address --in "We need to address the billing problem." --ai
- deal with   neutral   We need to deal with the billing problem.
- tackle      neutral   We need to tackle the billing problem.
- resolve     formal    We need to resolve the billing problem.
+SYNONYMS
+ verb  deal with a problem
+       tackle · handle · take on
+Asking gemma-4-e2b … (Ctrl-C to stop)
+
+REPLACEMENTS (AI)
+ deal with  neutral   We need to deal with the billing problem.
+ tackle     neutral   We need to tackle the billing problem.
+ resolve    formal    We need to resolve the billing problem.
+
+AI results can be wrong; only replacements that change nothing else in the sentence are shown.
 ```
+
+With `--in`, the synonyms are those of the word class a cue before the word shows ("to" or a
+modal verb: verb; an article or possessive: noun), all classes otherwise; without `--ai` they are
+followed by "Fit to the sentence was not checked: add --ai." `--in` with only model kinds other
+than `phrasing` exits 2: the model gives replacements, which are of kind `phrasing`.
 
 - Results go to stdout; notes (base form, hidden count, loading, skipped parts) to stderr. A
   sense without synonyms in WordNet is not shown.

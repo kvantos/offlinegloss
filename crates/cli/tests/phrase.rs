@@ -269,3 +269,81 @@ fn on_a_terminal_nothing_found_asks_for_the_model() {
     assert_eq!(code, 0, "{out}");
     assert!(!out.contains("IDIOMS (AI)"), "{out}");
 }
+
+const REPLACE_ANSWER: &str = r#"{"results":[{"text":"deal with","register":"neutral","sentence":"We need to deal with the billing problem."},{"text":"tackle","register":"neutral","sentence":"We need to tackle the billing problem."},{"text":"resolve","register":"formal","sentence":"We need to resolve the billing problem."},{"text":"fix","register":"neutral","sentence":"We must fix the billing problem."}]}"#;
+
+fn env_replace() -> Env {
+    let env = env();
+    env.model("gen");
+    env.set_script(&Script {
+        fallback: Some(ScriptedTurn::text(&[REPLACE_ANSWER])),
+        ..Script::default()
+    });
+    env
+}
+
+#[test]
+fn in_a_sentence_without_the_model() {
+    let env = env();
+    let (code, out, err) = env.run(&["phrase", "issue", "--in", "We will issue a statement."]);
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains(" verb ") && !out.contains(" noun "), "{out}");
+    assert!(err.contains("Fit to the sentence was not checked"), "{err}");
+}
+
+#[test]
+fn in_a_sentence_with_the_model() {
+    let env = env_replace();
+    let (code, out, err) = env.run(&[
+        "phrase",
+        "address",
+        "--in",
+        "We need to address the billing problem.",
+        "--ai",
+    ]);
+    assert_eq!(code, 0, "{err}");
+    insta::assert_snapshot!(out);
+    assert!(!out.contains("fix"), "{out}");
+    assert!(err.contains("change nothing else"), "{err}");
+    assert!(!err.contains("not confirmed"), "{err}");
+
+    let (code, out, _) = env.run(&[
+        "--json",
+        "phrase",
+        "address",
+        "--in",
+        "We need to address the billing problem.",
+        "--ai",
+    ]);
+    assert_eq!(code, 0);
+    let v: Value = serde_json::from_str(&out).unwrap();
+    let g = v["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["kind"] == "phrasing")
+        .unwrap();
+    assert_eq!(g["results"].as_array().unwrap().len(), 3, "{out}");
+    assert_eq!(
+        g["results"][0]["sentence"],
+        "We need to deal with the billing problem."
+    );
+}
+
+#[test]
+fn in_a_sentence_without_the_word() {
+    let env = env_replace();
+    let (code, _, err) = env.run(&["phrase", "address", "--in", "We fix it.", "--ai"]);
+    assert_eq!(code, 2, "{err}");
+    assert!(err.contains("not in the sentence"), "{err}");
+    let (code, _, err) = env.run(&[
+        "phrase",
+        "address",
+        "--in",
+        "We address it.",
+        "--kind",
+        "idiom",
+    ]);
+    assert_eq!(code, 2, "{err}");
+    assert!(err.contains("replacements"), "{err}");
+}

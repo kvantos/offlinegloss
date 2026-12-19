@@ -178,3 +178,42 @@ fn wrong_queries_are_refused_before_loading() {
     assert_eq!(api_error(&e).code, ErrorCode::InvalidInput);
     assert!(loader.loads().is_empty());
 }
+
+#[test]
+fn a_sentence_asks_for_replacements() {
+    let env = Env::new();
+    install_test_model(&env.data.paths, &env.config, "gen");
+    let answer = r#"{"results":[{"text":"deal with","register":"neutral","sentence":"We need to deal with the billing problem."},{"text":"tackle","register":"neutral","sentence":"We must tackle the billing problem."}]}"#;
+    let loader = ScriptedLoader::new(Script::turns(vec![ScriptedTurn::text(&[answer])]));
+    let b = env.backend(&loader);
+    let mut q = query("address");
+    q.sentence = Some("We need to address the billing problem.".into());
+    let r = b.phrase_model(&q, &CancelFlag::new(), &mut |_| {}).unwrap();
+    assert_eq!(r.groups.len(), 1);
+    let g = &r.groups[0];
+    assert_eq!(g.kind, Kind::Phrasing);
+    let got: Vec<_> = g
+        .results
+        .iter()
+        .map(|i| (i.text.as_str(), i.sentence.as_deref()))
+        .collect();
+    assert_eq!(
+        got,
+        [(
+            "deal with",
+            Some("We need to deal with the billing problem.")
+        )]
+    );
+    let asked = loader.requests();
+    let grammar = asked[0].grammar.as_deref().unwrap();
+    assert!(
+        grammar.contains("sentence") && !grammar.contains("idiom"),
+        "{grammar}"
+    );
+    // Only model kinds other than phrasing: nothing to ask.
+    q.kinds = vec![Kind::Idiom];
+    let e = b
+        .phrase_model(&q, &CancelFlag::new(), &mut |_| {})
+        .unwrap_err();
+    assert_eq!(api_error(&e).code, ErrorCode::InvalidInput);
+}

@@ -4,9 +4,13 @@
 use std::path::{Path, PathBuf};
 
 use clap::{Args, Subcommand, ValueEnum};
+use offlinegloss_core::dict::ogdict::DictKind;
 use offlinegloss_core::dict::registry as dict_registry;
 use offlinegloss_core::llm::ModelKind;
 use offlinegloss_core::llm::eval::{self, EvalKind, EvalSet, EvalSummary};
+use offlinegloss_core::phrase::checks::english_dictionaries;
+use offlinegloss_core::phrase::eval as phrase_eval;
+use offlinegloss_core::phrase::prompt::PHRASE_PROMPT_VERSION;
 use offlinegloss_core::write::eval as write_eval;
 use offlinegloss_core::write::prompt::WRITE_PROMPT_VERSION;
 use serde_json::{Value, json};
@@ -20,6 +24,7 @@ pub enum Only {
     Translate,
     Explain,
     Write,
+    Phrase,
 }
 
 #[derive(Debug, Args)]
@@ -30,7 +35,8 @@ pub struct EvalArgs {
     /// Directory for the report files (default: <data>/eval)
     #[arg(long, value_name = "DIR")]
     pub out: Option<PathBuf>,
-    /// Run only translations or only word explanations, or the writing check (its own set)
+    /// Run only translations or only word explanations, or the writing check or the phrase
+    /// finder (each its own set)
     #[arg(long, value_enum)]
     pub only: Option<Only>,
     /// Only the first N items per direction and per word language (quick check)
@@ -61,6 +67,7 @@ pub fn run(ctx: &Ctx, args: &EvalArgs) -> CliResult {
         Only::Translate => EvalKind::Translate,
         Only::Explain => EvalKind::Explain,
         Only::Write => EvalKind::Write,
+        Only::Phrase => EvalKind::Phrase,
     });
     let limit = args.limit.map(|n| n as usize);
     let out_dir = match &args.out {
@@ -82,6 +89,12 @@ pub fn run(ctx: &Ctx, args: &EvalArgs) -> CliResult {
     if kind == ModelKind::Translation && only == Some(EvalKind::Write) {
         return Err(CliError::Usage(format!(
             "{} is a translation-only model; it cannot check texts",
+            model.id
+        )));
+    }
+    if kind == ModelKind::Translation && only == Some(EvalKind::Phrase) {
+        return Err(CliError::Usage(format!(
+            "{} is a translation-only model; it cannot find phrases",
             model.id
         )));
     }
@@ -123,7 +136,7 @@ pub fn run(ctx: &Ctx, args: &EvalArgs) -> CliResult {
                 set.version
             );
         }
-    } else if !ctx.out.json {
+    } else if !ctx.out.json && only != Some(EvalKind::Phrase) {
         crate::errln!(
             "Evaluating {} on eval set v{} ({} items). Ctrl-C stops after the current item.",
             model.id,
@@ -132,6 +145,71 @@ pub fn run(ctx: &Ctx, args: &EvalArgs) -> CliResult {
         );
     }
     let json = ctx.out.json;
+    if only == Some(EvalKind::Phrase) {
+        let set = phrase_eval::eval_set();
+        header.eval_set = set.version;
+        header.prompt_version = PHRASE_PROMPT_VERSION;
+        let thesauri = dict_registry::open_enabled_kind(&db, &ctx.paths, &[], DictKind::Thesaurus)?;
+        let english = english_dictionaries(&db, &ctx.paths)?;
+        if !json {
+            crate::errln!(
+                "Evaluating {} on phrase set v{}. Ctrl-C stops after the current item.",
+                model.id,
+                set.version
+            );
+            if thesauri.is_empty() {
+                crate::errln!(
+                    "note: no thesaurus installed; the words are left out (offlinegloss dict install oewn-en)"
+                );
+            }
+            if english.is_empty() {
+                crate::errln!(
+                    "note: no English dictionary installed; nothing can be confirmed (offlinegloss dict install wikt-en-en)"
+                );
+            }
+        }
+        let report = phrase_eval::run(
+            engine.as_ref(),
+            header,
+            &set,
+            &thesauri,
+            &english,
+            &interrupt.cancel,
+            &mut jsonl,
+            &mut |done, planned, i| {
+                if !json {
+                    let mark = if i.error().is_some() { " error" } else { "" };
+                    crate::errln!(
+                        "[{done}/{planned}] {} {:.1} s{mark}",
+                        i.label(),
+                        i.ms() as f64 / 1000.0
+                    );
+                }
+            },
+        )
+        .map_err(|e| io_err(&jsonl_path, e))?;
+        let files = Files {
+            md: md_path,
+            jsonl: jsonl_path,
+            summary: summary_path,
+        };
+        return finish(
+            ctx,
+            &files,
+            &phrase_eval::render_markdown(&report),
+            &phrase_eval::summary(&report),
+            &phrase_eval::render_summary(&report),
+            json!({
+                "kind": EvalKind::Phrase,
+                "model": model.id,
+                "eval_set": set.version,
+                "planned": report.planned,
+                "done": report.items.len(),
+                "incomplete": report.incomplete,
+                "items": report.items,
+            }),
+        );
+    }
     if let Some(set) = &writing {
         let report = write_eval::run(
             engine.as_ref(),
@@ -300,6 +378,12 @@ fn read_summary(arg: &Path) -> CliResult<Summary> {
         CliError::Data(format!("{}: unreadable summary: {e}", path.display()))
     };
     let v: Value = serde_json::from_str(&text).map_err(unreadable)?;
+    if v["kind"] == json!(EvalKind::Phrase) {
+        return Err(CliError::Usage(format!(
+            "{}: phrase finder runs cannot be compared yet; read their reports",
+            arg.display()
+        )));
+    }
     Ok(if v["kind"] == json!(EvalKind::Write) {
         Summary::Write(serde_json::from_value(v).map_err(unreadable)?)
     } else {

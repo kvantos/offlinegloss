@@ -1,7 +1,7 @@
 //! Synonyms from installed thesauri (009 research R3).
 //!
-//! A query matches headwords and variants first; only when none matches are inflected forms
-//! tried, and their headword becomes the base form ("issued" → "issue"). Each sense with
+//! A query matches headwords and variants first; only when they give no synonyms are
+//! inflected forms tried, and their headword becomes the base form ("issued" → "issue"). Each sense with
 //! other words is one group. Per word class at most [`MAX_SENSES`] groups are shown, and
 //! dated and offensive words only with `all`; what is left out is counted in `hidden`.
 
@@ -27,30 +27,23 @@ pub struct ThesaurusHits {
     pub hidden: usize,
 }
 
-/// Entries of `key` in `dicts`: headword and variant matches, else inflected forms.
-/// Returns the entries and whether they were found through a form.
-pub fn entries(dicts: &[OpenDict], key: &str) -> Result<(Vec<Entry>, bool)> {
-    for (kinds, by_form) in [
-        (&[KeyKind::Headword, KeyKind::Variant][..], false),
-        (&[KeyKind::Form][..], true),
-    ] {
-        let mut out = Vec::new();
-        for d in dicts {
-            let mut seen = HashSet::new();
-            for hit in d.dict.find(key, kinds)? {
-                if seen.insert(hit.entry_id) {
-                    out.push(d.dict.entry(hit.entry_id)?);
-                }
+/// Entries of `key` in `dicts` with one of the key `kinds`.
+pub fn entries(dicts: &[OpenDict], key: &str, kinds: &[KeyKind]) -> Result<Vec<Entry>> {
+    let mut out = Vec::new();
+    for d in dicts {
+        let mut seen = HashSet::new();
+        for hit in d.dict.find(key, kinds)? {
+            if seen.insert(hit.entry_id) {
+                out.push(d.dict.entry(hit.entry_id)?);
             }
         }
-        if !out.is_empty() {
-            return Ok((out, by_form));
-        }
     }
-    Ok((Vec::new(), false))
+    Ok(out)
 }
 
-/// Synonym groups of `query`, limited to word class `pos` when given.
+/// Synonym groups of `query`, limited to word class `pos` when given. Headwords and
+/// variants first; inflected forms only when those give no group ("improved" is an adjective
+/// without synonyms in WordNet, so the verb "improve" is shown).
 pub fn search(
     dicts: &[OpenDict],
     query: &str,
@@ -58,14 +51,29 @@ pub fn search(
     pos: Option<&str>,
 ) -> Result<ThesaurusHits> {
     let key = normalize_key(query);
-    let mut out = ThesaurusHits::default();
     if key.is_empty() {
-        return Ok(out);
+        return Ok(ThesaurusHits::default());
     }
-    let (found, by_form) = entries(dicts, &key)?;
-    if by_form && let Some(e) = found.first() {
-        out.base_form = Some(e.headword.clone());
+    for (kinds, by_form) in [
+        (&[KeyKind::Headword, KeyKind::Variant][..], false),
+        (&[KeyKind::Form][..], true),
+    ] {
+        let found = entries(dicts, &key, kinds)?;
+        let base_form = found
+            .first()
+            .filter(|_| by_form)
+            .map(|e| e.headword.clone());
+        let mut out = groups_of(found, &key, all, pos);
+        if !out.groups.is_empty() {
+            out.base_form = base_form;
+            return Ok(out);
+        }
     }
+    Ok(ThesaurusHits::default())
+}
+
+fn groups_of(found: Vec<Entry>, key: &str, all: bool, pos: Option<&str>) -> ThesaurusHits {
+    let mut out = ThesaurusHits::default();
     // Senses shown so far per word class.
     let mut shown: Vec<(String, usize)> = Vec::new();
     for e in found {
@@ -76,7 +84,7 @@ pub fn search(
         let EntryBody::Structured { senses, .. } = &e.body else {
             continue;
         };
-        let own = [key.clone(), normalize_key(&e.headword)];
+        let own = [key.to_owned(), normalize_key(&e.headword)];
         for sense in senses {
             let (results, left_out) = sense_results(&sense.synonyms, &own, all);
             if results.is_empty() {
@@ -105,7 +113,7 @@ pub fn search(
             });
         }
     }
-    Ok(out)
+    out
 }
 
 /// Order of a synonym inside its group (data-model.md §2): unknown, neutral and formal
