@@ -1,0 +1,17 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/phrase/functions"
+  },
+  "status": 200,
+  "response": {
+    "functions": [
+      {
+        "id": "request",
+        "name": "Polite request",
+        "description": "asking someone to do something, from direct to most polite",
+        "phrases": 8
+      }
+    ]
+  }
+}

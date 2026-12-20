@@ -20,6 +20,7 @@ use offlinegloss_core::api::{
 use offlinegloss_core::dict::LookupResult;
 use offlinegloss_core::llm::{explain, translate};
 use offlinegloss_core::paths::Paths;
+use offlinegloss_core::phrase::{self, PhraseQuery};
 use offlinegloss_core::write::{CheckRequest, Part, WriteSettings};
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
@@ -65,6 +66,8 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/write/check", post(write_check_handler))
         .route("/v1/write/wordings", post(wordings_handler))
         .route("/v1/write/sections", post(sections_handler))
+        .route("/v1/phrase", post(phrase_handler))
+        .route("/v1/phrase/functions", get(phrase_functions_handler))
         .route_service("/mcp", mcp_service(&state))
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
@@ -384,6 +387,51 @@ async fn write_check_handler(
         Ok(Ok((check, job))) => sse::write_check(check, st.worker, job, entry),
         Ok(Err(result)) => {
             entry.finish(200, sse::model_of(&result));
+            axum::Json(result).into_response()
+        }
+        Err(e) => {
+            let e: ApiError = e;
+            entry.finish(e.code.http_status(), None);
+            Failure(e).into_response()
+        }
+    };
+    res.extensions_mut().insert(LoggedByBody);
+    Ok(res)
+}
+
+/// `GET /v1/phrase/functions`: the built-in phrase bank, without the model.
+async fn phrase_functions_handler() -> axum::Json<offlinegloss_core::api::PhraseFunctions> {
+    axum::Json(ops::phrase_functions())
+}
+
+/// `POST /v1/phrase` (specs/009-phrase-finder contracts/http-api.md): the offline part never
+/// waits for the model (FR-020). A `busy` model is a plain 503 only when nothing but the model
+/// part was asked for.
+async fn phrase_handler(
+    State(st): State<AppState>,
+    Extension(start): Extension<RequestStart>,
+    headers: HeaderMap,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Response, Failure> {
+    let req: PhraseQuery = json_body(&headers, body)?;
+    let stream = req.stream || sse::accepts_event_stream(&headers);
+    let mut entry = LogEntry::new(st.log.clone(), start.op, start.started);
+    let answer = async {
+        let search = ops::PhraseSearch::start(st.paths, req).await?;
+        if !stream {
+            return Ok(Err(search.run(&st.worker, None, |_| {}).await?));
+        }
+        let job = match search.has(phrase::Part::Offline) || !search.has(phrase::Part::Model) {
+            true => None,
+            false => Some(search.submit(&st.worker).await?),
+        };
+        Ok(Ok((search, job)))
+    }
+    .await;
+    let mut res = match answer {
+        Ok(Ok((search, job))) => sse::phrase(search, st.worker, job, entry),
+        Ok(Err(result)) => {
+            entry.finish(200, sse::phrase_model_of(&result));
             axum::Json(result).into_response()
         }
         Err(e) => {

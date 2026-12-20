@@ -160,7 +160,7 @@ dropped results; with Gemma 4 E2B, run the ideas of the evaluation set (quicksta
 
 - [X] T043 [US4] Evaluation set `crates/core/src/phrase/eval_phrase_v1.json` (30 words, 20 ideas with the 8 held out of S1 marked, 10 sentences with 4 held out) and the report in `crates/core/src/phrase/eval.rs`: usable answers, median and maximum time, dropped and relabelled results by check, confirmed share, Markdown rating sheet (data-model.md §6; R9)
 - [X] T044 [US4] `eval --only phrase` in `crates/cli/src/cmd/eval.rs`; tests in `crates/cli/tests/eval.rs` with the scripted engine
-- [ ] T045 [US4] Run `eval --only phrase` with Gemma 4 E2B (and E4B when it fits in memory); record figures in research.md as E1 (SC-003, SC-004); maintainer fills the rating sheet (SC-005, SC-006). If SC-005 fails because of unconfirmed idioms, decide whether to hide them (plan Risks)
+- [X] T045 [US4] Run `eval --only phrase` with Gemma 4 E2B (and E4B when it fits in memory); record figures in research.md as E1 (SC-003, SC-004); maintainer fills the rating sheet (SC-005, SC-006). If SC-005 fails because of unconfirmed idioms, decide whether to hide them (plan Risks)
 
 **Checkpoint**: P2 stories done and measured.
 
@@ -175,19 +175,19 @@ clients pass (quickstart §5).
 
 ### Tests (write first)
 
-- [ ] T046 [P] [US5] Route tests in `crates/server/tests/routes.rs` and `crates/server/tests/stream.rs`: `POST /v1/phrase` offline answers while a generation runs; `parts: ["offline","model"]`; `["model"]` alone and a failing model (status 200 with `model.error` when offline was asked); `phrases` event first in a stream; `GET /v1/phrase/functions`; `info.operations` has `phrase`; `invalid_input` cases (contracts/http-api.md; data-model.md §1 PhraseQuery.parts)
-- [ ] T047 [P] [US5] `docs/api.md` examples for both paths, exercised by `crates/server/tests/api_doc.rs` (constitution IV)
-- [ ] T048 [P] [US5] Compatibility and MCP tests: recorded 003 and 008 clients unchanged in `crates/server/tests/compat.rs`; `find_phrases` listed and answering over stdio in `crates/cli/tests/mcp.rs` and over HTTP in `crates/server/tests/mcp_http.rs`; `ai: false` loads no model (contracts/mcp-tools.md)
-- [ ] T049 [P] [US5] Remote tests in `crates/cli/tests/server_client.rs`: with a server configured, offline groups from local data and model groups from the server; a server without `phrase` gives offline results and the message of contracts/cli.md (FR-021)
+- [X] T046 [P] [US5] Route tests in `crates/server/tests/routes.rs` and `crates/server/tests/stream.rs`: `POST /v1/phrase` offline answers while a generation runs; `parts: ["offline","model"]`; `["model"]` alone and a failing model (status 200 with `model.error` when offline was asked); `phrases` event first in a stream; `GET /v1/phrase/functions`; `info.operations` has `phrase`; `invalid_input` cases (contracts/http-api.md; data-model.md §1 PhraseQuery.parts)
+- [X] T047 [P] [US5] `docs/api.md` examples for both paths, exercised by `crates/server/tests/api_doc.rs` (constitution IV)
+- [X] T048 [P] [US5] Compatibility and MCP tests: recorded 003 and 008 clients unchanged in `crates/server/tests/compat.rs`; `find_phrases` listed and answering over stdio in `crates/cli/tests/mcp.rs` and over HTTP in `crates/server/tests/mcp_http.rs`; `ai: false` loads no model (contracts/mcp-tools.md)
+- [X] T049 [P] [US5] Remote tests in `crates/cli/tests/server_client.rs`: with a server configured, offline groups from local data and model groups from the server; a server without `phrase` gives offline results and the message of contracts/cli.md (FR-021)
 
 ### Implementation
 
-- [ ] T050 [US5] `Operation::Phrase` (`phrase`, added to `ALL`), `PhrasesEvent` and the `phrases` `StreamEvent` variant, request and response types in `crates/core/src/api.rs` (contracts/http-api.md)
-- [ ] T051 [US5] Routes and handlers in `crates/server/src/routes.rs` and `crates/server/src/ops.rs`; offline part outside the worker queue, model part as a worker job in `crates/server/src/worker.rs` (FR-020; R7)
-- [ ] T052 [P] [US5] `phrase_model` for the Ollama engine in `crates/server/src/ollama.rs`, with `num_ctx` and the JSON schema of the two requests
-- [ ] T053 [P] [US5] `phrase_model` in the remote client `crates/remote/src/backend.rs` over `/v1/phrase` with `parts: ["model"]`
-- [ ] T054 [US5] MCP tool `find_phrases` in `crates/server/src/mcp.rs` (stdio and HTTP), description and hints of contracts/mcp-tools.md
-- [ ] T055 [US5] Server mode in `crates/cli/src/cmd/phrase.rs`: `--server`, `--token`, local offline data, operation check
+- [X] T050 [US5] `Operation::Phrase` (`phrase`, added to `ALL`), `PhrasesEvent` and the `phrases` `StreamEvent` variant, request and response types in `crates/core/src/api.rs` (contracts/http-api.md)
+- [X] T051 [US5] Routes and handlers in `crates/server/src/routes.rs` and `crates/server/src/ops.rs`; offline part outside the worker queue, model part as a worker job in `crates/server/src/worker.rs` (FR-020; R7)
+- [X] T052 [P] [US5] `phrase_model` for the Ollama engine in `crates/server/src/ollama.rs`, with `num_ctx` and the JSON schema of the two requests
+- [X] T053 [P] [US5] `phrase_model` in the remote client `crates/remote/src/backend.rs` over `/v1/phrase` with `parts: ["model"]`
+- [X] T054 [US5] MCP tool `find_phrases` in `crates/server/src/mcp.rs` (stdio and HTTP), description and hints of contracts/mcp-tools.md
+- [X] T055 [US5] Server mode in `crates/cli/src/cmd/phrase.rs`: `--server`, `--token`, local offline data, operation check
 
 **Checkpoint**: all stories done.
 

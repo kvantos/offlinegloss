@@ -1,0 +1,48 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1/phrase",
+    "body": {
+      "query": "request",
+      "register": "formal"
+    }
+  },
+  "status": 200,
+  "response": {
+    "query": "request",
+    "base_form": null,
+    "groups": [
+      {
+        "kind": "bank",
+        "pos": null,
+        "meaning": "asking someone to do something, from direct to most polite",
+        "example": null,
+        "function": {
+          "id": "request",
+          "name": "Polite request"
+        },
+        "results": [
+          {
+            "text": "Would it be possible to …?",
+            "meaning": "a polite request about what can be done",
+            "register": "formal",
+            "labels": [],
+            "example": "Would it be possible to send the report by Friday?",
+            "source": "phrase_bank",
+            "confirmed": null,
+            "level": 3,
+            "sentence": null
+          }
+        ]
+      }
+    ],
+    "hidden": 0,
+    "skipped": [
+      {
+        "check": "synonyms",
+        "reason": "no thesaurus installed"
+      }
+    ],
+    "model": null
+  }
+}

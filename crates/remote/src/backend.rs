@@ -18,6 +18,7 @@ use offlinegloss_core::api::{
 use offlinegloss_core::backend::Backend;
 use offlinegloss_core::cancel::CancelFlag;
 use offlinegloss_core::llm::LlmError;
+use offlinegloss_core::phrase::{self, PhraseModelResult, PhraseQuery, PhraseResult};
 use offlinegloss_core::settings::{MAX_QUEUE_WAIT_SECS, check_http_url};
 use offlinegloss_core::write::{Analysis, CheckRequest, CheckResult, ModelRun, Part, Skipped};
 use serde::de::DeserializeOwned;
@@ -216,6 +217,7 @@ impl RemoteBackend {
                     Operation::Explain => "explaining",
                     Operation::WriteCheck => "the AI check",
                     Operation::WriteWordings => "other wordings",
+                    Operation::Phrase => "phrase search with the model",
                     _ => "this",
                 }
             )),
@@ -253,6 +255,7 @@ impl RemoteBackend {
                 match op {
                     Operation::WriteCheck => "the AI writing check",
                     Operation::WriteWordings => "other wordings",
+                    Operation::Phrase => "phrase search",
                     op => op.as_str(),
                 }
             ),
@@ -359,6 +362,33 @@ impl Backend for RemoteBackend {
         };
         self.stream("/v1/write/wordings", &body, cancel, on_event)
             .map_err(|e| self.llm_error(e, Operation::WriteWordings))
+    }
+
+    /// Asks for the model part only: the offline part runs where the thesaurus is
+    /// (specs/009-phrase-finder FR-021).
+    fn phrase_model(
+        &self,
+        req: &PhraseQuery,
+        cancel: &CancelFlag,
+        on_event: &mut dyn FnMut(StreamEvent),
+    ) -> Result<PhraseModelResult, LlmError> {
+        let body = PhraseQuery {
+            parts: vec![phrase::Part::Model],
+            stream: true,
+            ..req.clone()
+        };
+        self.stream::<PhraseResult>("/v1/phrase", &body, cancel, on_event)
+            .and_then(|r| {
+                let model = r.model.ok_or_else(|| {
+                    ClientError::Protocol("unexpected answer: no result of the model".into())
+                })?;
+                Ok(PhraseModelResult {
+                    groups: r.groups,
+                    skipped: r.skipped,
+                    model,
+                })
+            })
+            .map_err(|e| self.llm_error(e, Operation::Phrase))
     }
 }
 

@@ -48,12 +48,22 @@ const DOC: &str = include_str!("../../../docs/api.md");
 /// The explanation the documentation shows.
 const EXPLANATION: &str = r#"{"lemma":"книга","pos":"noun","pronunciation":"кни́гами","meaning_in_context":"books (instrumental: 'with books')","senses":["book"],"examples":[{"source":"Я читаю книгу.","translation":"I am reading a book."}],"notes":"Instrumental plural of книга."}"#;
 
+/// The replacements the documentation shows.
+const REPLACEMENTS: &str =
+    r#"{"results":[{"text":"matter","register":"neutral","sentence":"We discussed the matter."}]}"#;
+
 fn doc_script() -> Script {
     let mut rules = vec![ScriptedRule {
         contains: "книгами".into(),
         seq2seq: false,
         turn: ScriptedTurn::text(&[EXPLANATION]),
     }];
+    // Before the writing check's rules: both prompts start "You help a writer".
+    rules.push(ScriptedRule {
+        contains: "We discussed the issue.".into(),
+        seq2seq: false,
+        turn: ScriptedTurn::text(&[REPLACEMENTS]),
+    });
     rules.extend(write_rules());
     Script {
         rules,
@@ -345,6 +355,7 @@ async fn every_example_in_api_md_matches_the_server() {
             ex.name
         );
         let e = Env::new(doc_script());
+        offlinegloss_core::test_util::install_phrase_fixtures(&e.data.paths).unwrap();
         let r = send(&e.router(), request(ex)).await;
         assert_eq!(
             r.status.as_u16(),

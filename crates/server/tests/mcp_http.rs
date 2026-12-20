@@ -177,6 +177,7 @@ async fn same_tools_and_results_as_the_api() {
         [
             "check_text",
             "explain",
+            "find_phrases",
             "info",
             "list_sections",
             "lookup",
@@ -219,6 +220,19 @@ async fn same_tools_and_results_as_the_api() {
     let expected: Value = api
         .post(running.url("/v1/explain"))
         .json(&args)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(r["structuredContent"], expected);
+
+    let r = s.call("find_phrases", json!({"query": "request"})).await;
+    assert_ne!(r["isError"], true, "{r}");
+    let expected: Value = api
+        .post(running.url("/v1/phrase"))
+        .json(&json!({"query": "request"}))
         .send()
         .await
         .unwrap()

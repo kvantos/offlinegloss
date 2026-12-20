@@ -25,8 +25,10 @@ use offlinegloss_core::llm::{
     GenEnd, GenInput, GenOutcome, GenRequest, LlmEngine, LlmError, ModelInfo, PromptFormat, service,
 };
 use offlinegloss_core::paths::Paths;
+use offlinegloss_core::phrase::{self, PhraseModelResult, PhraseQuery};
 use offlinegloss_core::settings::Settings;
 use offlinegloss_core::sysmem::DeviceClass;
+use offlinegloss_core::userdata::db::UserDb;
 use offlinegloss_core::write::{self, Analysis, CheckRequest, ModelRun, analyze, wording};
 use serde::ser::{Serialize, SerializeMap, Serializer};
 use serde_json::{Map, Value, json};
@@ -706,6 +708,37 @@ impl Backend for OllamaBackend {
             model_reason: reason.to_owned(),
             notes: Vec::new(),
             ms: started.elapsed().as_millis() as u64,
+        })
+    }
+
+    /// Uses the model for explanations, like the local engine; the answer is checked against
+    /// the server's English dictionaries (specs/009-phrase-finder R5).
+    fn phrase_model(
+        &self,
+        req: &PhraseQuery,
+        cancel: &CancelFlag,
+        on_event: &mut dyn FnMut(StreamEvent),
+    ) -> Result<PhraseModelResult, LlmError> {
+        phrase::validate_model_query(req)?;
+        let dicts = phrase::checks::english_dictionaries(
+            &UserDb::open(&self.paths.user_db())?,
+            &self.paths,
+        )?;
+        let (model, reason) = self.choose(req.model.as_deref(), &self.model)?;
+        on_event(Self::meta(model, reason, None));
+        let engine = OllamaEngine::new(self.client.clone(), model, self.context());
+        let started = Instant::now();
+        let part = phrase::ask_model(&engine, req, &dicts, cancel)?;
+        Ok(PhraseModelResult {
+            groups: part.groups,
+            skipped: part.skipped,
+            model: ModelRun {
+                id: model.to_owned(),
+                reason: reason.to_owned(),
+                notes: Vec::new(),
+                ms: started.elapsed().as_millis() as u64,
+                error: None,
+            },
         })
     }
 }

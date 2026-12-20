@@ -235,7 +235,8 @@ done once before merge; SC-005 and SC-006 are judged on it.
 automatic figures guard the rest and allow model comparison (007).
 
 **Measured on the real data (T043, 2026-12-19)**: with `oewn-en` installed, 28 of the 30 words have
-synonyms (SC-002: at least 27) and all 10 inflected forms resolve. The two without:
+synonyms (SC-002: at least 27) and 9 of the 10 inflected forms resolve ("increasing": its
+base form has no synonyms either). The two without:
 - "increase" (verb): WordNet has only the word itself in each sense;
 - "obvious" (adjective): WordNet keeps "evident", "apparent" and "plain" in its "similar to"
   synsets, which the builder does not read.
@@ -247,3 +248,74 @@ synonyms of its own, so it tests no inflected form.
 The check on replacements, replayed on the 6 recorded spike answers, keeps 24 of 27. The 3 it
 drops all come from "Can you help me understand the report?", where "clarify", "explain" and
 "guide" rewrote the rest of the sentence (FR-014).
+
+### E1: `eval --only phrase` with Gemma 4 E2B (T045, 2026-12-19)
+
+Own engine on the development laptop (4 threads, nothing else running), `oewn-en` and
+`wikt-en-en` installed. Two runs gave the same answers; the times are of the second.
+
+| | Result | Target |
+|---|---|---|
+| Words with synonyms | 28/30 | SC-002: ≥ 27 |
+| Inflected forms resolved | 9/10 | |
+| Usable answers | 30/30 (100 %) | SC-004: ≥ 95 % |
+| Time per idea, median / max | 42.1 s / 53.7 s | SC-003: ≤ 40 s |
+| Time per sentence, median / max | 11.3 s / 14.8 s | |
+| Results shown, ideas / sentences | 122 / 32 | |
+| Idioms, phrasal verbs, sayings confirmed | 61/73 (84 %) | |
+| Phrasal verbs relabelled | 12 | |
+| Dropped: over the limit / repeat or the query / saying no dictionary lists | 2 / 4 / 7 | |
+
+- **SC-003 is missed by a little, and accepted as it is** (maintainer, 2026-12-20). All the time
+  is generation: an answer is about 1,300 characters (about 300 tokens) at about 7 tokens/s. The
+  spike was faster (17 s) because Ollama generated about 13 tokens/s there and the answers were
+  shorter (224 tokens median). Ways to meet it if it matters later: fewer results per kind, a
+  shorter `example`, or leaving `meaning` out of phrasings. Replacements, at 11 s, are well
+  within it.
+- **No replacement was dropped as a changed sentence** in this run: Gemma kept the rest of each
+  sentence. But the check cannot see grammar: "Can you assist me understand the report?" and
+  "much improved than the old one" pass it. The rating sheet decides SC-006.
+- Rating sheet: `target/llm-check/phrase-eval/20261219T064355Z-gemma-4-e2b.md` (not in the
+  repository), rated by the maintainer on 2026-12-20; see below.
+
+**The maintainer's rating of the E2B results:**
+
+| | Result | Target |
+|---|---|---|
+| Ideas: right meaning and register | 114/122 (93 %); 114 of the 115 rated (99 %) | SC-005: ≥ 80 % |
+| Ideas: idioms and sayings that are real | 43/44 (98 %); 43 of the 43 rated | SC-005: ≥ 90 % |
+| Ideas: phrasal verbs that are real | 25/29; 25 of the 25 rated | |
+| Sentences: alternatives that fit | 28/32 (88 %) | SC-006: ≥ 80 % |
+| Sentences: words changed outside the marked one | 0 | SC-006: none |
+
+- **SC-005 and SC-006 are met.** All 9 unconfirmed idioms were rated real, so unconfirmed idioms
+  stay shown, with their "not confirmed" mark (the plan's risk does not apply).
+- **One wrong meaning:** "face up to" was given as "confront the reality of being wrong"; it
+  means accepting something unpleasant instead of avoiding it.
+- **Ambiguous expressions, left unrated (7):** "lay out", "keep up with", "bring back",
+  "knock out", "get through", "learn from" and "take away" have more than one meaning. The
+  meaning given is one of them and right for the idea, but a reader may take another. This is a
+  quarter of the phrasal verbs. A possible follow-up: mark an expression whose dictionary entry
+  lists several senses ("also means …"), from the senses `wikt-en-en` already has.
+- **The misfits are grammar, not meaning:** three of the four are in one sentence, where "help"
+  takes a bare infinitive ("help me understand") and "aid", "clarify" and "explain" do not; the
+  fourth is "felt great interest". A word that fits the meaning can still break the sentence's
+  construction, and the checks cannot see it.
+
+**Gemma 4 E4B** (same machine, 4 threads; 8.5 GB of memory, which fits on 16 GB):
+
+| | E2B | E4B |
+|---|---|---|
+| Words with synonyms / forms resolved | 28/30, 9/10 | 28/30, 9/10 |
+| Usable answers | 30/30 | 30/30 |
+| Time per idea, median / max | 42.1 s / 53.7 s | 64.4 s / 85.4 s |
+| Time per sentence, median / max | 11.3 s / 14.8 s | 17.9 s / 21.0 s |
+| Results shown, ideas / sentences | 122 / 32 | 124 / 30 |
+| Idioms, phrasal verbs, sayings confirmed | 61/73 (84 %) | 69/78 (88 %) |
+| Phrasal verbs relabelled | 12 | 5 |
+| Dropped: over the limit / repeat or the query / saying no dictionary lists | 2 / 4 / 7 | 1 / 0 / 4 |
+
+E4B's idioms are confirmed more often and it mislabels fewer phrasal verbs, but it is half again
+as slow and misses SC-003 clearly. Its replacements have the same grammar slips ("Can you lend
+a hand me understand", "much superior than"). E2B stays the recommended model. Rating sheet:
+`target/llm-check/phrase-eval/20261219T070049Z-gemma-4-e4b.md`.

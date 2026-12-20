@@ -107,7 +107,10 @@ than `phrasing` exits 2: the model gives replacements, which are of kind `phrasi
   to add `--ai`; exit 0.
 - With a server configured, offline results come from local data when the thesaurus is installed;
   the model part goes to the server (FR-021). Server without the `phrase` operation: offline
-  results, then "the server does not offer phrase search; update it or use --local".
+  results, then "the server at URL (OfflineGloss X) does not offer phrase search; update
+  OfflineGloss on the server", exit 6. Unreachable server: offline results, then "server URL is
+  unreachable; phrase search with the model needs the server or a local model (use --local)",
+  exit 6. With `--json` the error is `model.error` and the offline results stay.
 
 ## `eval --only phrase`
 
