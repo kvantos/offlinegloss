@@ -547,13 +547,8 @@ impl Backend for LocalBackend {
         // Before a model is loaded for nothing.
         phrase::validate_model_query(req)?;
         let db = self.db()?;
-        let choice = registry::choose_explain(
-            &db,
-            &self.paths,
-            &self.settings,
-            req.model.as_deref(),
-            Some(Lang::En),
-        )?;
+        let choice =
+            registry::choose_phrase(&db, &self.paths, &self.settings, req.model.as_deref())?;
         let dicts = phrase::checks::english_dictionaries(&db, &self.paths)?;
         drop(db);
         on_event(Self::meta(&choice, None));

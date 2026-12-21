@@ -9,6 +9,12 @@ Builds the curated OfflineGloss dictionary catalog from openly licensed upstream
 | `wikt-en-ru`, `wikt-en-zh`, `wikt-en-en` | English Wiktionary (kaikki.org per-language extracts) | ru→en, zh→en, en→en |
 | `wikt-ru-ru`, `wikt-ru-en`, `wikt-ru-zh` | Russian Wiktionary (kaikki.org `ru-extract`) | ru→ru, en→ru, zh→ru |
 | `wikt-zh-zh`, `wikt-zh-en`, `wikt-zh-ru` | Chinese Wiktionary (kaikki.org `zh-extract`) | zh→zh, en→zh, ru→zh |
+| `oewn-en` | Open English WordNet 2026 (WN-LMF XML from GitHub releases), with forms and register marks from the English Wiktionary extract | en thesaurus |
+
+`oewn-en` has `kind = "thesaurus"`: one entry per word and word class with its synonyms by
+sense, in WordNet's order, and the inflected forms of the English extract (`forms_source`) as
+extra keys, so `issues` finds `issue`. Building it needs both cached sources (11 MB and 0.5 GB);
+the result is 61 MB, 12 MB compressed.
 
 Directions with fewer than `min_entries` (1,000) entries are built but not published.
 
@@ -49,7 +55,9 @@ cargo run --release -p dictbuild -- publish --base-url URL  # → target/dictbui
 
 ## Licenses
 
-The code is MIT. The dictionaries are CC BY-SA 4.0 (Wiktionary content also GFDL): built files
+The code is MIT. The dictionaries are CC BY-SA 4.0 (Wiktionary content also GFDL; `oewn-en`
+combines Open English WordNet, CC BY 4.0, and Princeton WordNet, WordNet License, with
+Wiktionary data, so it is CC BY-SA 4.0 as a whole): built files
 are derivative works, hosted as release assets separately from the code, and each carries
 `license`, `attribution` and `source_url` metadata shown by `offlinegloss dict info <id>`.
 

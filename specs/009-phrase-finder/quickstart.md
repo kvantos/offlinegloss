@@ -34,6 +34,16 @@ offlinegloss dict info oewn-en
 | `dict info` | kind `thesaurus`, license CC BY-SA 4.0, attribution names Open English WordNet, Princeton WordNet and Wiktionary |
 | `offlinegloss lookup issue` | no `oewn-en` entry among the hits (thesauri are not dictionaries) |
 
+**Results (2026-12-20, 16 GB laptop, release build; `pin` was done in T021, 2026-12-18):**
+
+- `build --only oewn-en --check-reproducible`: 135,965 entries, the same sha256 twice and the same
+  as the T021 build (`ce7b9cc0…`), 1 min 52 s. Published from a scratch folder to a local catalog:
+  12.1 MB; `dict install oewn-en` from it installs 135,965 entries.
+- `dict info`: kind `thesaurus`, CC BY-SA 4.0, the attribution names Open English WordNet,
+  Princeton WordNet and Wiktionary.
+- `lookup issue` finds only `wikt-en-en`; with only `oewn-en` installed it says no dictionaries
+  are installed.
+
 ## 3. Stories 1 and 2: offline
 
 With networking off and no model installed:
@@ -62,6 +72,18 @@ offlinegloss phrase idiot --all
 | thesaurus removed | install hint on stderr, bank results still shown, exit 0 |
 | `eval --only phrase` word items | at least 27 of 30 words have synonyms (SC-002) |
 
+**Results (2026-12-20):** all rows as expected; `issues` also ran without any network
+(`unshare -n`).
+
+- 0.014–0.022 s per command (SC-001); 16 functions; `request` levels 1–4 with examples; `however`
+  gives `contrast` and the synonyms; `thanks` shows "Showing results for "thank"" and
+  `appreciation`.
+- `idiot`: nothing without `--all` (all six synonyms are offensive); with it, all six marked
+  `(offensive)`.
+- Thesaurus disabled: the install hint, the bank still shown, exit 0. The hint says "No thesaurus
+  installed" also when it is installed but disabled.
+- Words: 28 of 30 (research R9, E1).
+
 ## 4. Stories 3 and 4: with the model
 
 ```sh
@@ -84,6 +106,18 @@ offlinegloss eval --only phrase
 | no model | offline results, then the message that the rest needs a model |
 | eval | usable answers ≥ 95 % (SC-004); median time for an idea under 40 s (SC-003); rating sheet filled by the maintainer for SC-005 and SC-006 |
 
+**Results (2026-12-20, Gemma 4 E2B, model loaded for each command):** as expected, with these notes.
+
+- Ideas: 61 s, 28 s (`--kind idiom`) and 57 s, loading included. Only idioms with `--kind idiom`;
+  `--register formal` gave two formal results. Unconfirmed idioms ("swamped", "buried under
+  work") marked.
+- `--in`: four replacements each (19 s), changing only the word. "help" gave "assist", "aid",
+  "clarify" and "explain me understand": the grammar slip of the rating (research E1).
+- Ctrl-C (SIGINT after 12 s, while loading): `[cancelled]` within 2 s, the synonyms stay.
+- No model: the synonyms, then the message, exit 6. It named "AI explanation"; fixed to "Phrase
+  search with the model needs a language model" (`registry::choose_phrase`).
+- Eval: research R9, E1 (SC-003 missed at 42 s and accepted; SC-004 to SC-006 met).
+
 ## 5. Story 5: server and MCP
 
 ```sh
@@ -100,3 +134,16 @@ offlinegloss phrase "be very busy" --ai --server http://127.0.0.1:7737
 | `--server` | offline results from local data, model part from the server |
 | MCP host | `find_phrases` listed; `ai: false` answers without loading a model |
 | 003 and 008 recorded clients | pass unchanged |
+
+**Results (2026-12-20, `serve --listen 127.0.0.1:7799 --no-auth`):** as expected.
+
+- `/v1/info` lists `phrase`; `POST /v1/phrase {"query":"issue"}` is identical to
+  `phrase issue --json` on the same data (SC-008); `/v1/phrase/functions` lists 16.
+- `--server` from a data directory with no model: synonyms from local data, the model part from
+  the server in 48 s. The server logged `phrase 200 48293ms gemma-4-e2b`, no text.
+- `offlinegloss mcp --local` (stdio): `find_phrases` listed; `{"query":"request","register":"formal"}`
+  answered in 0.01 s without loading a model, nothing on stderr. Synonyms without a register mark
+  stay with `register` (data-model §3).
+- For an expression ("look into"), three of the five model results were the query with words
+  added ("look into the matter"); only exact repeats are dropped.
+- Recorded clients: the full test run (T059).

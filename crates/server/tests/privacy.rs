@@ -163,3 +163,76 @@ async fn no_request_text_in_files_or_log() {
         }
     }
 }
+
+/// 009: the phrase finder's queries, sentences and the model's results (SC-007, R8).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn no_phrase_text_in_files_or_log() {
+    let idea = r#"{"results":[{"kind":"phrasing","text":"Qzvresult7735 again","meaning":"Qzvlemma7736","register":"neutral","example":"We did Qzvresult7735 again."}]}"#;
+    let replacements = r#"{"results":[{"text":"Qzvresult7735","register":"neutral","sentence":"We discussed the Qzvresult7735 today."}]}"#;
+    let script = Script {
+        rules: vec![
+            ScriptedRule {
+                contains: "We discussed the Qzvword7732 today.".into(),
+                seq2seq: false,
+                turn: ScriptedTurn::text(&[replacements]),
+            },
+            ScriptedRule {
+                contains: "Qzvquery7734".into(),
+                seq2seq: false,
+                turn: ScriptedTurn::text(&[idea]),
+            },
+        ],
+        ..Script::default()
+    };
+    let e = Env::with_phrases(script, true);
+    let s = e.spawn(quick()).await;
+    let c = Running::client();
+    let asks = [
+        json!({"query": "start Qzvquery7734 over", "parts": ["offline", "model"]}),
+        json!({"query": "Qzvword7732", "sentence": "We discussed the Qzvword7732 today.",
+               "parts": ["offline", "model"]}),
+        json!({"query": "issue", "sentence": "We discussed the issue with Qzvctx7733.",
+               "parts": ["offline"]}),
+        json!({"query": "Qzvtext7731", "kinds": ["synonym"]}),
+    ];
+    for stream in [false, true] {
+        for ask in &asks {
+            let mut ask = ask.clone();
+            ask["stream"] = json!(stream);
+            let r = c.post(s.url("/v1/phrase")).json(&ask).send().await.unwrap();
+            assert_eq!(r.status(), 200);
+            let body = r.text().await.unwrap();
+            let model = ask["parts"].to_string().contains("model");
+            assert!(!model || body.contains("Qzvresult7735"), "{ask} {body}");
+        }
+    }
+    // An error: a sentence without the word.
+    let r = c
+        .post(s.url("/v1/phrase"))
+        .json(&json!({"query": "Qzvword7732", "sentence": "Qzvctx7733 only."}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 400);
+
+    let mut all = Vec::new();
+    files(e.data.dir.path(), &mut all);
+    assert!(all.iter().any(|p| p.ends_with("user.db")), "{all:?}");
+    for f in &all {
+        let bytes = std::fs::read(f).unwrap();
+        for m in MARKERS {
+            assert!(
+                !bytes.windows(m.len()).any(|w| w == m.as_bytes()),
+                "{m} found in {}",
+                f.display()
+            );
+        }
+    }
+    let log = e.log_lines();
+    assert_eq!(log.len(), 9, "{log:?}");
+    for line in &log {
+        for m in MARKERS {
+            assert!(!line.contains(m), "{line}");
+        }
+    }
+}

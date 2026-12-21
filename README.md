@@ -16,13 +16,16 @@ Privacy-first offline dictionary and translator for **Chinese, English and Russi
 - **History and favorites** stored locally; history can be turned off.
 - **Writing check** for your own English texts: long sentences, simpler words, spelling, missing
   parts and tone, each with the reason. It suggests; you decide.
+- **Phrase finder**: other ways to say a word or an idea. Synonyms by sense and polite phrases
+  for asking, thanking or refusing work offline; with the local model also phrasings, idioms,
+  phrasal verbs and sayings, each with its meaning, register and an example.
 - **Home server**: one machine with enough memory translates for your other devices, offers an
   [HTTP API](docs/api.md) to your scripts and apps, and gives AI assistants (Claude Code,
   GitHub Copilot) the dictionaries, translation and writing check as MCP tools. Ollama can be its engine.
 
 Status: dictionary lookup (001), local AI translation and explanations (002), home server, HTTP API
-and MCP (003), the choice of models (007) and the writing check (008) are implemented, on the command
-line. The desktop GUI and the Android app follow — see [docs/roadmap.md](docs/roadmap.md).
+and MCP (003), the choice of models (007), the writing check (008) and the phrase finder (009) are
+implemented, on the command line. The desktop GUI and the Android app follow — see [docs/roadmap.md](docs/roadmap.md).
 
 ## Quick start
 
@@ -98,6 +101,19 @@ one sentence. A small model misses things and is sometimes wrong, so read its fi
 read part by part, which takes minutes; `--only spelling,grammar` or `--section 3` (see
 `write sections`) make it shorter.
 
+### Find another way to say it
+
+```sh
+offlinegloss dict install oewn-en             # the thesaurus, 12 MB
+offlinegloss phrase issue                     # synonyms by sense
+offlinegloss phrase request                   # from "Please …" to "I would be grateful if …"
+offlinegloss phrase "be very busy" --ai       # phrasings, idioms, phrasal verbs, sayings
+offlinegloss phrase address --in "We need to address the billing problem." --ai
+```
+
+Model results take about 40 seconds and can be wrong: each has its meaning, and an idiom no
+installed dictionary lists is marked "not confirmed" ([details](docs/cli.md#finding-other-ways-to-say-something)).
+
 ## Home server and AI assistants
 
 Run the model on one machine and use it from the others:
@@ -112,7 +128,8 @@ offlinegloss translate "Я читаю книгу." --to zh   # runs on the serve
 ```
 
 Lookups stay local on each client. Let an AI assistant use OfflineGloss as MCP tools
-(`lookup`, `suggest`, `translate`, `explain`, `check_text`, `suggest_wordings`, `info`):
+(`lookup`, `suggest`, `translate`, `explain`, `check_text`, `list_sections`, `suggest_wordings`,
+`find_phrases`, `info`):
 
 ```sh
 claude mcp add offlinegloss -- offlinegloss mcp
@@ -147,18 +164,19 @@ MCP tools, Ollama engine), `crates/cli` (the `offlinegloss` command),
 Everything is stored in one data directory (override with `--data-dir` or
 `OFFLINEGLOSS_DATA_DIR`): the dictionaries, the downloaded models (`models/`), and `user.db`
 with your dictionary and model lists, history and favorites, your own words for the spelling check, and
-keyed hashes of the writing findings you dismissed. The texts you check are never stored. Default location: `~/.local/share/offlinegloss` on Linux,
+keyed hashes of the writing findings you dismissed. The texts you check and the phrases you
+search for are never stored. Default location: `~/.local/share/offlinegloss` on Linux,
 `~/Library/Application Support/offlinegloss` on macOS. Settings are in
 `config.toml` in the platform config directory (`OFFLINEGLOSS_CONFIG` to override).
 No telemetry; the download client sends no user or device information beyond a generic
 `offlinegloss/<version>` user agent. `translate`, `explain`, `write` and `eval` never open a network
 connection unless you set a home server (`remote.url`): then translations, explanations and the AI
-part of the writing check go to that server only, and it keeps no history and logs no text. Otherwise the text you give
+parts of the writing check and the phrase finder go to that server only, and it keeps no history and logs no text. Otherwise the text you give
 them stays on your device (the test suite checks both).
 
 Installed size of the catalog dictionaries (December 2026 sources; download in brackets):
 CC-CEDICT 37 MB (10 MB), `wikt-en-ru` 133 MB (21 MB), `wikt-en-zh` 73 MB (18 MB),
-`wikt-en-en` 431 MB (104 MB), `wikt-ru-ru` 663 MB (89 MB), the other ru/zh-Wiktionary
+`wikt-en-en` 431 MB (104 MB), `oewn-en` 61 MB (12 MB), `wikt-ru-ru` 663 MB (89 MB), the other ru/zh-Wiktionary
 directions 1–29 MB each.
 
 ## Dictionary data and licenses
@@ -170,9 +188,11 @@ under their own licenses, hosted as release assets and never bundled with the pr
 |---|---|---|
 | `cc-cedict` | [CC-CEDICT](https://cc-cedict.org/wiki/), © MDBG and CC-CEDICT contributors | CC BY-SA 4.0 |
 | `wikt-en-*`, `wikt-ru-*`, `wikt-zh-*` | [Wiktionary](https://www.wiktionary.org/) contributors, extracted with [wiktextract](https://github.com/tatuylonen/wiktextract) ([kaikki.org](https://kaikki.org)) | CC BY-SA 4.0 (and GFDL) |
+| `oewn-en` (thesaurus) | [Open English WordNet](https://en-word.net/) (CC BY 4.0), based on [Princeton WordNet](https://wordnet.princeton.edu/) (WordNet License); inflected forms and register marks from Wiktionary contributors | CC BY-SA 4.0 |
 
 `offlinegloss dict info <id>` shows the license, attribution and source of each installed
-dictionary. Imported StarDict dictionaries keep whatever license they came with.
+dictionary. Imported StarDict dictionaries keep whatever license they came with. The phrase
+bank's phrases were written for OfflineGloss and are MIT like the code.
 
 **Known gap**: direct Chinese↔Russian coverage is limited to what the Russian and Chinese
 Wiktionaries contain, which is small. Large zh↔ru dictionaries (e.g. BKRS) have no clear

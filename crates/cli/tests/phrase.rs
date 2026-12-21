@@ -237,7 +237,10 @@ fn without_a_model_the_offline_results_stay() {
     let (code, out, err) = env.run(&["phrase", "issue", "--ai"]);
     assert_ne!(code, 0);
     assert!(out.contains("SYNONYMS"), "{out}");
-    assert!(err.contains("model"), "{err}");
+    assert!(
+        err.contains("Phrase search with the model needs a language model"),
+        "{err}"
+    );
     let (_, out, _) = env.run(&["--json", "phrase", "issue", "--ai"]);
     let v: Value = serde_json::from_str(&out).unwrap();
     assert_eq!(v["model"]["error"]["code"], "model_needed");
@@ -346,4 +349,61 @@ fn in_a_sentence_without_the_word() {
     ]);
     assert_eq!(code, 2, "{err}");
     assert!(err.contains("replacements"), "{err}");
+}
+
+/// T056: queries, sentences and the model's results stay out of the data directory and the
+/// history (SC-007, R8).
+#[test]
+fn nothing_is_stored() {
+    let env = env();
+    env.model("gen");
+    let result = r#"{"results":[{"kind":"phrasing","text":"zorblequartz again","meaning":"zorblemeaning","register":"neutral","example":"We did zorblequartz again."}]}"#;
+    env.set_script(&Script {
+        fallback: Some(ScriptedTurn::text(&[result])),
+        ..Script::default()
+    });
+    let marks = [
+        "xylophonequartz",
+        "zorblequartz",
+        "zorblemeaning",
+        "quokkasentence",
+    ];
+    let sentence = "We discussed the issue with quokkasentence.";
+    for args in [
+        vec!["phrase", "start xylophonequartz over"],
+        vec!["phrase", "start xylophonequartz over", "--ai"],
+        vec!["--json", "phrase", "start xylophonequartz over", "--ai"],
+        vec!["phrase", "issue", "--in", sentence],
+        vec!["phrase", "issue", "--in", sentence, "--ai"],
+    ] {
+        env.run(&args);
+    }
+    let (_, out, _) = env.run(&["phrase", "start xylophonequartz over", "--ai"]);
+    assert!(out.contains("zorblequartz"), "{out}");
+
+    fn files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        for e in std::fs::read_dir(dir).unwrap() {
+            let p = e.unwrap().path();
+            if p.is_dir() {
+                files(&p, out)
+            } else {
+                out.push(p)
+            }
+        }
+    }
+    let mut all = Vec::new();
+    files(env.t.dir.path(), &mut all);
+    assert!(all.iter().any(|p| p.ends_with("user.db")), "{all:?}");
+    // The scripted model's answers are the test's own file, beside the data directory.
+    for p in all.iter().filter(|p| !p.ends_with("script.json")) {
+        let data = std::fs::read(p).unwrap();
+        for m in marks {
+            let found = data.windows(m.len()).any(|w| w == m.as_bytes());
+            assert!(!found, "{m} in {}", p.display());
+        }
+    }
+    let (_, out, _) = env.run(&["--json", "history", "list"]);
+    for m in marks {
+        assert!(!out.contains(m), "{out}");
+    }
 }

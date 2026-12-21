@@ -200,7 +200,7 @@ installed, the dictionary entries are printed and the command exits 6.
 ### Evaluate a model
 
 ```sh
-offlinegloss eval [--model <ID>] [--only translate|explain|write] [--limit N] [--out <DIR>]
+offlinegloss eval [--model <ID>] [--only translate|explain|write|phrase] [--limit N] [--out <DIR>]
 offlinegloss eval compare <REPORT> <REPORT>... [--out <DIR>]
 ```
 
@@ -218,6 +218,12 @@ reports with and without repeated sections, 20 sentences with and without gramma
 sentences that need another wording. The summary shows the missing parts found, false ones, tone,
 intent, grammar and time, separately for the texts the prompts were tuned on (`dev`) and the others
 (`held out`). The report has an empty `Rating` column for the wordings. Writing runs can only be compared with writing runs.
+
+`--only phrase` runs the set for the phrase finder: 30 words for the thesaurus, 10 inflected forms,
+20 ideas and 10 sentences with a marked word, again split into `dev` and `held out`. The summary
+shows words with synonyms, forms resolved, usable answers, time per idea and per sentence, and how
+many idioms, phrasal verbs and sayings a dictionary confirmed. The rating sheet has one block per
+result, with `Meaning`, `Register` and `Real` (ideas) or `Fits` (sentences) to fill in.
 
 `eval compare` puts two or more runs side by side, one column per model, and writes
 `<time>-compare.md`. A REPORT is a `.summary.json` file or a report (`.md`, `.jsonl` or the
@@ -379,6 +385,66 @@ Your own words are stored as a plain list. Dismissed findings are stored only as
 can be read from them. Someone with your data folder could still test whether a sentence they already
 know was dismissed.
 
+## Finding other ways to say something
+
+```sh
+offlinegloss phrase issue                              # synonyms, by sense
+offlinegloss phrase request                            # phrase bank: from direct to most polite
+offlinegloss phrase "start again from the beginning" --ai
+offlinegloss phrase address --in "We need to address the billing problem." --ai
+offlinegloss phrase --functions                        # the phrase bank's functions
+```
+
+Finds synonyms for a word or expression, polite and formal ways to do something in writing
+(ask, thank, refuse, remind: the *phrase bank*), and, with `--ai`, other phrasings of an idea,
+idioms, phrasal verbs and sayings. Each result has its register (`formal`, `neutral`,
+`informal`), and model results a meaning and an example. English only.
+
+| Option | Meaning |
+|---|---|
+| `<QUERY>` | a word, an expression, a phrase bank function or an idea in a few words (up to 200 characters; for a text use `write check`) |
+| `--in <SENTENCE>` | the sentence the word stands in: synonyms of the right word class, and with `--ai` replacements that fit the sentence |
+| `--kind <K>` | only `synonym`, `bank`, `phrasing`, `idiom`, `phrasal-verb` or `saying`; repeatable. Only model kinds imply `--ai` |
+| `--register <R>` | only `formal`, `neutral` or `informal` results; synonyms without a register mark stay |
+| `--ai` | also ask the language model |
+| `--all` | every sense, and dated and offensive synonyms |
+| `--functions` | list the phrase bank functions with their number of phrases |
+
+```
+$ offlinegloss phrase "start again from the beginning" --ai
+Nothing found offline.
+Asking gemma-4-e2b … (Ctrl-C to stop)
+
+PHRASINGS (AI)
+ begin again                   neutral   start once more from the start
+   "The file was corrupted, so we had to begin again."
+IDIOMS (AI)
+ go back to the drawing board  informal  start planning again after a failure
+   "The client rejected the design, so it's back to the drawing board."
+PHRASAL VERBS (AI)
+ start over                    neutral   begin a process again
+   "The upload failed, so I had to start over."
+ go back over                  neutral   look at or do something again from the start
+   "Let's go back over the plan before we begin again."  (not confirmed)
+```
+
+- Synonyms need the thesaurus: `offlinegloss dict install oewn-en` (12 MB download, 61 MB
+  installed). Inflected forms (`issues`, `began`) find their base form. The phrase bank is part of
+  the program and needs nothing.
+- An idiom, phrasal verb or saying is *confirmed* when an installed English dictionary
+  (`wikt-en-en`) lists it; otherwise it is marked `(not confirmed)`. A saying no dictionary lists is
+  not shown.
+- With `--in` and `--ai`, the model gives replacements for the word and shows the whole sentence
+  with each; a replacement that changes anything else in the sentence is dropped. Grammar around the
+  word is not checked: "help me understand" does not take "explain" instead of "help".
+- The model part takes about 40 seconds for an idea and 10 seconds for a sentence on a laptop
+  CPU with Gemma 4 E2B. A small model is sometimes wrong, and a phrasal verb often has other
+  meanings than the one given: read the meaning before you use it.
+- Nothing is written to the history. With `--ai` the options of `explain` apply (`--model`,
+  `--server`, `--local`, …); a home server gets only the model part.
+- No results and no `--ai`: on a terminal, `Ask the model? [y/N]`.
+- `--json` prints the same shape as the HTTP API ([api.md](api.md#post-v1phrase)).
+
 ## Home server
 
 One machine runs `offlinegloss serve`; other devices use its model for `translate` and
@@ -419,6 +485,8 @@ offlinegloss translate "Я читаю книгу." --to zh          # runs on th
 offlinegloss translate --local "Я читаю книгу." --to zh  # this machine's model
 ```
 
+- `phrase` finds synonyms and the phrase bank on this machine; with `--ai` only the model part goes
+  to the server. Server unreachable or too old: the offline results stay, then a message (exit 6).
 - `write check` and `write review` always check the rules on this machine; only with `--ai`, and
   for `write wordings`, is the text sent to the server. This machine's `write.*` settings count.
 - A server older than this client cannot check long texts or choose checks or sections; the rule
@@ -450,8 +518,8 @@ offlinegloss mcp [--server <URL>] [--token <T>] [--local]
 ```
 
 Runs an MCP server over stdin/stdout for an AI assistant (Claude Code, GitHub Copilot, …) to
-start: tools `lookup`, `suggest`, `translate`, `explain`, `check_text`, `suggest_wordings` and
-`info`. It uses this machine's dictionaries and writing rules, and a model like `translate` does
+start: tools `lookup`, `suggest`, `translate`, `explain`, `check_text`, `list_sections`,
+`suggest_wordings`, `find_phrases` and `info`. It uses this machine's dictionaries and writing rules, and a model like `translate` does
 (on `remote.url` when set).
 stdout carries only the protocol; messages go to stderr. A running `serve` offers the same
 tools at `http://<server>:7737/mcp`, behind the token. Setup for each assistant:
@@ -505,7 +573,7 @@ offlinegloss config set <KEY> <VALUE>      # empty value resets catalog_url / da
 | `server.ollama_url` | Ollama's address | `http://127.0.0.1:11434` |
 | `server.ollama_model` | Ollama model (needed with `ollama`) | none |
 | `server.ollama_translate_model` | Ollama model for translations | `server.ollama_model` |
-| `remote.url` | server for `translate`, `explain`, `write … --ai`, `write wordings` and `mcp` (`http(s)://host:port`) | none |
+| `remote.url` | server for `translate`, `explain`, `write … --ai`, `write wordings`, `phrase --ai` and `mcp` (`http(s)://host:port`) | none |
 | `remote.token` | that server's token; `config get` shows `(set)`, `--reveal` the token | none |
 | `write.profile` | usual kind of text: `auto`, `email` or `document` | `auto` |
 | `write.audience` | usual reader: `co-worker`, `manager`, `external` or `general` | `general` |

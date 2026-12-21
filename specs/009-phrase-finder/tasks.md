@@ -195,10 +195,10 @@ clients pass (quickstart §5).
 
 ## Phase 8: Polish & Cross-Cutting Concerns
 
-- [ ] T056 [P] Privacy test in `crates/server/tests/privacy.rs` and `crates/cli/tests/phrase.rs`: after searches with distinctive queries and sentences, none appears in the data directory, `user.db` or the server log (SC-007; R8)
-- [ ] T057 [P] Docs: `docs/cli.md` (`phrase`), `docs/server.md` (MCP tool), `README.md` (phrase finder, thesaurus license and attribution), `tools/dictbuild/README.md` (the `oewn-en` row and source)
-- [ ] T058 Run quickstart.md §2–§5 and record the results under each section, as 008 did
-- [ ] T059 `docs/roadmap.md`: 009 status line; full CI gate (`cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `cargo build -p offlinegloss-cli --no-default-features`)
+- [X] T056 [P] Privacy test in `crates/server/tests/privacy.rs` and `crates/cli/tests/phrase.rs`: after searches with distinctive queries and sentences, none appears in the data directory, `user.db` or the server log (SC-007; R8)
+- [X] T057 [P] Docs: `docs/cli.md` (`phrase`), `docs/server.md` (MCP tool), `README.md` (phrase finder, thesaurus license and attribution), `tools/dictbuild/README.md` (the `oewn-en` row and source)
+- [X] T058 Run quickstart.md §2–§5 and record the results under each section, as 008 did
+- [X] T059 `docs/roadmap.md`: 009 status line; full CI gate (`cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `cargo build -p offlinegloss-cli --no-default-features`)
 
 ---
 
