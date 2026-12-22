@@ -16,6 +16,7 @@ date = "2026-12-06"
 [sources.oewn]
 format = "wnlmf"
 url = "https://github.com/globalwordnet/english-wordnet/releases/download/2026-edition/english-wordnet-2026.xml.gz"
+mirror_url = "https://github.com/kvantos/offlinegloss/releases/download/dicts-20261221/src-oewn-english-wordnet-2026.xml.gz"
 sha256 = "4be64823834af267cb311995bcd46fca7a64f1c7d5b5f21c3fd747f78b861c5c"
 date = "2026-12-18"
 

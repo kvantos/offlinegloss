@@ -53,6 +53,24 @@ cargo run --release -p dictbuild -- publish --base-url URL  # → target/dictbui
    `catalog.json` (its URLs point to `dicts-YYYYMMDD`). The app's default `catalog_url` is
    `https://github.com/kvantos/offlinegloss/releases/download/dicts-latest/catalog.json`.
 
+### Adding one dictionary to a release
+
+A new catalog item (such as `oewn-en` in 009) can be released without rebuilding the others, so
+their versions stay and users see no updates for them:
+
+1. `dictbuild pin <source>` and `dictbuild build --only <id> --check-reproducible` for the new
+   item only. Sources it shares with existing items (`forms_source`) keep their pins.
+2. Put only the new `<id>.ogdict` in a folder and run `publish --out <folder> --dist <dir>`
+   with the new release's `--base-url`. Its `catalog.json` has the one item.
+3. Download the current `dicts-latest/catalog.json`, append that item to `dictionaries`, and set
+   `generated_at` to the new one. The other items keep their URLs into their own releases.
+   Before uploading, check the result with `catalog_url` pointing at a local copy:
+   `dict catalog` and `dict install <id>`.
+4. Create the release `dicts-YYYYMMDD` with the new `.ogdict.zst` and its source copy as
+   `src-<file name>`, set that source's `mirror_url`, and commit `sources.toml`.
+5. Replace `catalog.json` in `dicts-latest` only once the app that understands the item is on
+   `main` (an older build ignores `kind` and would treat a thesaurus as a dictionary).
+
 ## Licenses
 
 The code is MIT. The dictionaries are CC BY-SA 4.0 (Wiktionary content also GFDL; `oewn-en`

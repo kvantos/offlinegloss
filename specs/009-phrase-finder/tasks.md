@@ -85,7 +85,7 @@ and an inflected form; compare with the fixture (quickstart §3).
 - [X] T019 [US1] `search_offline(query, …)` in `crates/core/src/phrase/mod.rs`: validates the query (length, language as in 001), runs the thesaurus, fills `skipped`; never writes history or logs the query (data-model.md §1 PhraseQuery.query, §1 PhraseQuery.kinds, §1 PhraseQuery.all; FR-016)
 - [X] T020 [US1] `phrase` command in `crates/cli/src/cmd/phrase.rs`, registered in `crates/cli/src/cmd/mod.rs`: `<QUERY>`, `--kind`, `--all`, `--json`; human output and notes per contracts/cli.md; "Phrases and idioms need the model: add --ai" hint
 - [X] T021 [US1] Build `oewn-en` for real (`dictbuild pin oewn`, `build --only oewn-en --check-reproducible`), install it locally, and record in research.md R2: entries, installed and compressed size, build time, and how many of the 30 words of data-model.md §6 have synonyms (SC-002); time `phrase issue` (SC-001)
-- [ ] T022 [US1] Maintainer: publish `oewn-en` in a `dicts-YYYYMMDD` release with its source mirror and update `dicts-latest/catalog.json`, per `tools/dictbuild/README.md` Release procedure
+- [X] T022 [US1] Maintainer: publish `oewn-en` in a `dicts-YYYYMMDD` release with its source mirror and update `dicts-latest/catalog.json`, per `tools/dictbuild/README.md` Release procedure
 
 **Checkpoint**: synonyms work offline on a fresh install after `dict install oewn-en`.
 
