@@ -336,3 +336,21 @@ E4B's idioms are confirmed more often and it mislabels fewer phrasal verbs, but 
 as slow and misses SC-003 clearly. Its replacements have the same grammar slips ("Can you lend
 a hand me understand", "much superior than"). E2B stays the recommended model. Rating sheet:
 `target/llm-check/phrase-eval/20261219T070049Z-gemma-4-e4b.md`.
+
+## Follow-ups (not in 009)
+
+Found in the quickstart (T058) and the maintainer's rating (E1); none blocks the merge.
+
+1. **The hint for a switched-off thesaurus.** With `oewn-en` installed but disabled, `phrase`
+   says "No thesaurus installed: offlinegloss dict install oewn-en". It could say that the
+   thesaurus is switched off and name `offlinegloss dict enable oewn-en`.
+2. **The query padded out in the model's results.** For an expression, the model often returns
+   the query with words added: for "look into", three of five results were "look into
+   something", "look into the details" and "look into the matter". Only exact repeats of the
+   query are dropped today. The answer check could also drop a result that contains the whole
+   query, or the prompt could ask for expressions without the query's words.
+3. **Expressions with more than one meaning.** The maintainer left 7 results unrated because the
+   expression has other meanings than the one given ("lay out", "keep up with", "bring back",
+   "knock out", "get through", "learn from", "take away"): a quarter of the phrasal verbs. A
+   result could say "also means …" when the installed English dictionary (`wikt-en-en`) lists
+   further senses; the confirmation check already looks up that entry.
