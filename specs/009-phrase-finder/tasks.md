@@ -108,7 +108,7 @@ and an inflected form; compare with the fixture (quickstart §3).
 - [X] T026 [US2] Bank loading and matching in `crates/core/src/phrase/bank.rs` (compiled in with `include_str!`), with a small edit-distance function (R6)
 - [X] T027 [US2] Add bank groups to `search_offline` in `crates/core/src/phrase/mod.rs` after the synonym groups; `kinds` filter applies (data-model.md §2 Group.function, §2 Result.level; §2 PhraseResult.groups ordering)
 - [X] T028 [US2] `--functions` and bank output in `crates/cli/src/cmd/phrase.rs` per contracts/cli.md
-- [ ] T029 [US2] Maintainer review of `bank.json` against their notes (R6); corrections committed before merge
+- [X] T029 [US2] Maintainer review of `bank.json` against their notes (R6); corrections committed before merge
 
 **Checkpoint**: US1 + US2 = MVP. `phrase` is useful daily with no model.
 

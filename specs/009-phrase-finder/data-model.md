@@ -113,7 +113,8 @@ Thesaurus dictionaries are not used by `lookup` and spelling (008); `dict list` 
 
 Matching a query (R6): normalized query equals a function id or alias → that function; else a
 phrase `text` contains the query as a whole word sequence → those functions; else edit distance
-≤ 2 to an id or alias (queries of at least 5 characters) → that function, with a "Showing …" line.
+≤ 1 to an id or alias of at least 5 characters, ≤ 2 for one of at least 8, or a longer or
+shorter form of it (queries of at least 5 characters) → that function, with a "Showing …" line.
 
 Starting functions (design inputs §7): `adding`, `comparing`, `contrast`, `cause`, `result`,
 `example`, `sequence`, `summary`, `request`, `apology`, `appreciation`, `wishes`, `announcement`,

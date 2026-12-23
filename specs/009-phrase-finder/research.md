@@ -192,8 +192,25 @@ already has; can be added later if users lack `wikt-en-en`).
 
 **Decision**: `core/src/phrase/en/bank.json`, compiled into core, 16 functions (data-model.md §4)
 with 6–12 phrases each, written from design inputs §7 and checked by the maintainer before merge.
-Matching: exact id or alias; else whole-word match inside a phrase; else edit distance ≤ 2 for
-queries of 5+ characters (a small function in core, no crate).
+Matching: exact id or alias; else whole-word match inside a phrase; else, for queries of 5+
+characters, an id or alias of 5+ characters that is a longer or shorter form of the query or at
+most 1 edit away (2 from 8 characters); a small function in core, no crate.
+
+**Changed in the bank review (T029, 2026-12-22)**: the first rule allowed 2 edits from any id or
+alias, so short names matched unrelated words ("least" found `request` through "please"). Over
+2,449 words from the project's own texts, words matched only by distance fell from 183 to 51
+(from 342 to 95 with the new search words). Some remain ("contract" → `contrast`); the output
+names the function it chose.
+
+**Reviewed by the maintainer (T029, 2026-12-22)**: 117 phrases, 90 kept as they were, 27
+corrected (one wrong meaning, "the reason is that"; one wrong level, "Could you please …?" is
+level 3; two examples too close to the notes, rewritten), and one more found when applying it;
+4 descriptions changed, search words added to every function, 23 phrases added (140 in all).
+The rules of the notes now apply to the bank: no contractions except in informal phrases, no
+"must" or "should", no filler words such as "just" or "really", no exclamation marks. Phrase
+bank results now show their meaning in the CLI, like the model's. Eight more functions are
+wanted (opening, introducing, next steps, options, recommending, a problem, acknowledging,
+absence); they are a later piece of work.
 
 **Rationale**: small, reviewed by hand, works on every device; the notes stay private (FR-023).
 

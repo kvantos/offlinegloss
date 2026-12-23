@@ -207,7 +207,7 @@ pub(super) fn print(ctx: &Ctx, r: &PhraseResult) {
         }
         match g.kind {
             Kind::Synonym => print_synonyms(ctx, g),
-            Kind::Bank => print_bank(g),
+            Kind::Bank => print_bank(ctx, g),
             _ => print_model(ctx, g),
         }
     }
@@ -224,7 +224,8 @@ fn print_synonyms(ctx: &Ctx, g: &Group) {
     crate::outln!("       {}", words.join(" · "));
 }
 
-fn print_bank(g: &Group) {
+/// Like the model's groups: phrase, register and meaning, then the example (T029, C2).
+fn print_bank(ctx: &Ctx, g: &Group) {
     let width = g
         .results
         .iter()
@@ -235,11 +236,14 @@ fn print_bank(g: &Group) {
         let level = i.level.map_or("  ".to_owned(), |l| format!("{l} "));
         let pad = " ".repeat(width - super::display_width(&i.text));
         crate::outln!(
-            " {level}{}{pad}  {:<8}  \"{}\"",
+            " {level}{}{pad}  {:<8}  {}",
             i.text,
             i.register.as_str(),
-            i.example.as_deref().unwrap_or("")
+            i.meaning.as_deref().unwrap_or("")
         );
+        if let Some(e) = &i.example {
+            crate::outln!("     {}", ctx.out.dim(&format!("\"{e}\"")));
+        }
     }
 }
 

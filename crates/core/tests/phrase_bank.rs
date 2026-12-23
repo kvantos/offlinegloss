@@ -84,9 +84,16 @@ fn matching_by_id_alias_phrase_and_distance() {
         [("contrast".to_owned(), How::Close)]
     );
     assert_eq!(matched("apologgy"), [("apology".to_owned(), How::Close)]);
+    assert_eq!(
+        matched("appreciaton"),
+        [("appreciation".to_owned(), How::Close)]
+    );
     // Short queries are not matched by distance; nothing for unrelated words.
-    assert!(matched("thx").is_empty());
+    assert!(matched("qzx").is_empty());
     assert!(matched("kubelet").is_empty());
+    // Two edits from a short name are not close: "least" is not "please" (request).
+    assert!(matched("least").is_empty());
+    assert!(matched("requst").contains(&("request".to_owned(), How::Close)));
 }
 
 #[test]

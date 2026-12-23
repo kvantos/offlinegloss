@@ -72,11 +72,18 @@ Sayings are shown only when a dictionary lists them.
 ```
 $ offlinegloss phrase request
 PHRASE BANK · request — asking someone to do something, from direct to most polite
- 1 Please …                              neutral   "Please send me the report by Friday."
- 2 Could you …?                          neutral   "Could you send me the report by Friday?"
- 3 Would you mind …ing?                  neutral   "Would you mind sending me the report by Friday?"
- 4 I would be grateful if you could …    formal    "I would be grateful if you could send the report by Friday."
+ 1 Please …                              neutral   a direct request
+     "Please send me the report by Friday."
+ 2 Could you …?                          neutral   a polite request; asks whether the person can
+     "Could you send me the report by Friday?"
+ 3 Would you mind …ing?                  neutral   a polite request that is easy to refuse
+     "Would you mind sending me the report by Friday?"
+ 4 I would be grateful if you could …    formal    a very polite request, a little more formal
+     "I would be grateful if you could send the report by Friday."
 ```
+
+Phrase bank results show the meaning after the register and the example on the next line, like
+the model's results (T029).
 
 ```
 $ offlinegloss phrase address --in "We need to address the billing problem." --ai

@@ -24,13 +24,35 @@
         "results": [
           {
             "text": "Would it be possible to …?",
-            "meaning": "a polite request about what can be done",
+            "meaning": "asking politely whether something can be done",
             "register": "formal",
             "labels": [],
             "example": "Would it be possible to send the report by Friday?",
             "source": "phrase_bank",
             "confirmed": null,
             "level": 3,
+            "sentence": null
+          },
+          {
+            "text": "I would appreciate it if you could …",
+            "meaning": "a very polite request, often for something extra",
+            "register": "formal",
+            "labels": [],
+            "example": "I would appreciate it if you could send the report by Friday.",
+            "source": "phrase_bank",
+            "confirmed": null,
+            "level": 4,
+            "sentence": null
+          },
+          {
+            "text": "I would be grateful if you could …",
+            "meaning": "a very polite request, a little more formal",
+            "register": "formal",
+            "labels": [],
+            "example": "I would be grateful if you could send the report by Friday.",
+            "source": "phrase_bank",
+            "confirmed": null,
+            "level": 4,
             "sentence": null
           }
         ]

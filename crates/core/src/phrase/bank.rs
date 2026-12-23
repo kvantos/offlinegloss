@@ -106,8 +106,9 @@ pub fn edit_distance(a: &str, b: &str) -> usize {
 
 /// Functions for `query` (research R6): its id or another name; else functions with a
 /// phrase that contains the query as whole words; else, for queries of 5 or more
-/// characters, the function whose id or name is at most 2 edits away or a longer or shorter
-/// form of it.
+/// characters, the function with an id or name of 5 or more characters that is close: a
+/// longer or shorter form of it, or at most 1 edit away (2 from 8 characters). Short names
+/// are not compared, since 2 edits would be half of one ("least" is not "please").
 pub fn find(query: &str) -> Vec<(&'static Function, How)> {
     let q = norm(query);
     if q.is_empty() {
@@ -140,18 +141,20 @@ pub fn find(query: &str) -> Vec<(&'static Function, How)> {
         let best = all()
             .iter()
             .flat_map(|f| {
-                std::iter::once(&f.id).chain(&f.aliases).map(move |n| {
-                    let n = norm(n);
-                    // A longer or shorter form of the name ("contrasting") is close too.
-                    let d = if n.len() >= 5 && (q.starts_with(&n) || n.starts_with(q)) {
-                        1
-                    } else {
-                        edit_distance(&n, q)
-                    };
-                    (f, d)
-                })
+                std::iter::once(&f.id)
+                    .chain(&f.aliases)
+                    .map(|n| norm(n))
+                    .filter(|n| n.chars().count() >= 5)
+                    .filter_map(move |n| {
+                        // A longer or shorter form of the name ("contrasting") is close too.
+                        if q.starts_with(&n) || n.starts_with(q) {
+                            return Some((f, 1));
+                        }
+                        let allowed = if n.chars().count() >= 8 { 2 } else { 1 };
+                        let d = edit_distance(&n, q);
+                        (d <= allowed).then_some((f, d))
+                    })
             })
-            .filter(|(_, d)| *d <= 2)
             .min_by_key(|(_, d)| *d);
         if let Some((f, _)) = best {
             return vec![(f, How::Close)];

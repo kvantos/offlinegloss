@@ -678,7 +678,7 @@ curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:7737/v1/phrase/functi
   "functions": [
     { "id": "request", "name": "Polite request",
       "description": "asking someone to do something, from direct to most polite",
-      "phrases": 8 }
+      "phrases": 11 }
   ]
 }
 ```
