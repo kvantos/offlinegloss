@@ -178,3 +178,84 @@ fn writer_refuses_bad_meta_and_existing_file() {
         Err(CoreError::Conflict(_))
     ));
 }
+
+// 009 T004: thesaurus additions (specs/009-phrase-finder data-model.md §3 Sense.synonyms,
+// §3 Meta.kind).
+
+#[test]
+fn synonyms_and_kind_round_trip() {
+    use offlinegloss_core::dict::ogdict::DictKind;
+    use offlinegloss_core::test_util::thes_sense;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("thes.ogdict");
+    let mut meta = test_meta("thes", "Thes", "en", "en");
+    meta.kind = DictKind::Thesaurus;
+    let s = thes_sense(
+        "Give assistance.",
+        None,
+        &["assist", "give a hand:informal", "succour:dated"],
+    );
+    write_dict(
+        &path,
+        meta,
+        &[(entry("help", &[], None, "verb", vec![s.clone()]), vec![])],
+    )
+    .unwrap();
+
+    let meta = ogdict::validate(&path).unwrap();
+    assert_eq!(meta.kind, DictKind::Thesaurus);
+    let d = Ogdict::open(&path).unwrap();
+    let hit = &d.find("help", &[KeyKind::Headword]).unwrap()[0];
+    let EntryBody::Structured { senses, .. } = d.entry(hit.entry_id).unwrap().body else {
+        panic!("structured body expected");
+    };
+    assert_eq!(senses, vec![s]);
+    assert_eq!(senses[0].synonyms[1].r.as_deref(), Some("informal"));
+    assert_eq!(senses[0].synonyms[2].l, vec!["dated".to_string()]);
+}
+
+#[test]
+fn dictionaries_keep_their_old_bytes() {
+    use offlinegloss_core::dict::ogdict::DictKind;
+
+    // No `kind` meta row and no `synonyms` key: files of older builds and new dictionary
+    // builds stay identical (dictbuild reproducibility, FR-017 of 001).
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sample.ogdict");
+    sample(&path);
+    let conn = Connection::open(&path).unwrap();
+    let kind: Option<String> = conn
+        .query_row("SELECT value FROM meta WHERE key = 'kind'", [], |r| {
+            r.get(0)
+        })
+        .ok();
+    assert_eq!(kind, None);
+    let body: String = conn
+        .query_row(
+            "SELECT body FROM entries WHERE headword = 'книга'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(!body.contains("synonyms"), "{body}");
+    drop(conn);
+    assert_eq!(ogdict::validate(&path).unwrap().kind, DictKind::Dictionary);
+}
+
+#[test]
+fn unknown_kind_reads_as_other() {
+    use offlinegloss_core::dict::ogdict::DictKind;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sample.ogdict");
+    sample(&path);
+    Connection::open(&path)
+        .unwrap()
+        .execute(
+            "INSERT INTO meta (key, value) VALUES ('kind', 'corpus')",
+            [],
+        )
+        .unwrap();
+    assert_eq!(ogdict::validate(&path).unwrap().kind, DictKind::Other);
+}

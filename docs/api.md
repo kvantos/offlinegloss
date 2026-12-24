@@ -94,7 +94,7 @@ curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:7737/v1/info
       "license": "CC BY-SA 4.0", "entries": 125552 }
   ],
   "operations": ["lookup", "suggest", "translate", "explain", "write_check", "write_wordings",
-                 "write_sections"],
+                 "write_sections", "phrase"],
   "features": ["write_long", "write_only", "write_sections"]
 }
 ```
@@ -548,6 +548,140 @@ curl -s -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
 
 A suggestion replaces the whole `place` of the answer, which is your place widened to whole
 sentences. `suggestions` is empty when the model has no better wording.
+
+## `POST /v1/phrase`
+
+Other ways to say an English word or idea: synonyms from the server's thesaurus, phrases from the
+built-in phrase bank, and, from the server's model, phrasings, idioms, phrasal verbs and sayings.
+They are offers for the writer to choose from.
+
+| Field | Meaning |
+|---|---|
+| `query` | a word, an expression, a phrase bank function or an idea in a few words, 1–200 characters (required) |
+| `sentence` | the sentence `query` stands in, up to 500 characters; `query` must be in it. The model then gives replacements that change nothing else in the sentence |
+| `kinds` | only these: `synonym`, `bank`, `phrasing`, `idiom`, `phrasal_verb`, `saying`; default all |
+| `register` | only `formal`, `neutral` or `informal` results |
+| `parts` | `["offline"]` (default): instant, no model, never waits for another request; `["offline", "model"]`: also the model's results; `["model"]`: only those |
+| `all` | `true`: every sense, and dated and offensive synonyms |
+| `model`, `stream` | as above |
+
+<!-- example: phrase -->
+```sh
+curl -s -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"query": "issue"}' http://127.0.0.1:7737/v1/phrase
+```
+
+```json
+{
+  "query": "issue",
+  "base_form": null,
+  "groups": [
+    { "kind": "synonym", "pos": "noun",
+      "meaning": "An important question that is in dispute and must be settled.",
+      "example": "The issue of the budget came up again.", "function": null,
+      "results": [
+        { "text": "matter", "meaning": null, "register": "unknown", "labels": [],
+          "example": null, "source": "thesaurus", "confirmed": null, "level": null,
+          "sentence": null }
+      ] }
+  ],
+  "hidden": 0,
+  "skipped": [],
+  "model": null
+}
+```
+
+- Groups come in the order `synonym`, `bank`, `phrasing`, `idiom`, `phrasal_verb`, `saying`.
+  A `synonym` group is one sense, with its part of speech, meaning and example; a `bank` group
+  is one function of the phrase bank (`function`: `{"id", "name"}`, its description in
+  `meaning`). Phrases for requests have a `level` of politeness, from 1 (direct) to 4 (most
+  polite).
+- `register` of a result is `formal`, `neutral`, `informal` or `unknown`; `labels` are the
+  thesaurus's own labels, such as `dated`.
+- `source` is `thesaurus`, `phrase_bank` or `model`. A model result has `confirmed`: `true` when
+  an installed dictionary lists it, `false` when none does.
+- `base_form`: the word that was searched when `query` is an inflected form, such as `improve`
+  for `improved`.
+- `hidden`: results left out (other senses, dated and offensive words); `all` shows them.
+- `skipped` lists what did not run and why, for example `synonyms` without a thesaurus.
+
+With a sentence and the model part:
+
+<!-- example: phrase-in-sentence -->
+```sh
+curl -s -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"query": "issue", "sentence": "We discussed the issue.", "kinds": ["phrasing"], "parts": ["offline", "model"]}' \
+  http://127.0.0.1:7737/v1/phrase
+```
+
+```json
+{
+  "query": "issue",
+  "base_form": null,
+  "groups": [
+    { "kind": "phrasing", "pos": null, "meaning": null, "example": null, "function": null,
+      "results": [
+        { "text": "matter", "meaning": null, "register": "neutral", "labels": [],
+          "example": null, "source": "model", "confirmed": null, "level": null,
+          "sentence": "We discussed the matter." }
+      ] }
+  ],
+  "hidden": 0,
+  "skipped": [],
+  "model": { "id": "gemma-4-e2b-q4km", "reason": "active", "notes": [], "ms": 4100,
+             "error": null }
+}
+```
+
+A replacement is left out when the model changed anything else in the sentence. When the model
+part fails and `offline` was asked for too, the answer is still `200` with the offline results
+and `model.error` (`{"code", "message"}`); with `["model"]` alone it is the error.
+
+A stream sends the offline results first, as `phrases` (`{"base_form", "groups", "hidden",
+"skipped"}`), then `meta` and `status` while the model works, then `done`:
+
+<!-- example: phrase-stream -->
+```sh
+curl -s -N -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"query": "issue", "sentence": "We discussed the issue.", "parts": ["offline", "model"], "stream": true}' \
+  http://127.0.0.1:7737/v1/phrase
+```
+
+```text
+event: phrases
+data: {"base_form":null,"groups":[{"kind":"synonym","pos":"noun","…":"…"}],"hidden":0,"skipped":[]}
+
+event: meta
+data: {"model":"gemma-4-e2b-q4km","model_reason":"active","notes":[],"detected_from":null}
+
+event: status
+data: {"state":"loading","model":"gemma-4-e2b-q4km","progress":0.0}
+
+event: status
+data: {"state":"loaded","model":"gemma-4-e2b-q4km"}
+
+event: done
+data: {"query":"issue","base_form":null,"groups":[{"kind":"synonym","…":"…"},{"kind":"phrasing","…":"…"}],"hidden":0,"skipped":[],"model":{"id":"gemma-4-e2b-q4km","…":"…"}}
+```
+
+## `GET /v1/phrase/functions`
+
+The functions of the phrase bank, for a `query` such as `request`: instant, without the model.
+
+<!-- example: phrase-functions -->
+```sh
+curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:7737/v1/phrase/functions
+```
+
+```json
+{
+  "functions": [
+    { "id": "request", "name": "Polite request",
+      "description": "asking someone to do something, from direct to most polite",
+      "phrases": 11 }
+  ]
+}
+```
 
 ## Errors
 

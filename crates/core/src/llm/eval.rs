@@ -85,7 +85,7 @@ impl EvalSet {
     pub fn items(&self, only: Option<EvalKind>, limit: Option<usize>) -> Vec<EvalItem> {
         let cap = limit.unwrap_or(usize::MAX);
         let mut items = Vec::new();
-        if only == Some(EvalKind::Write) {
+        if matches!(only, Some(EvalKind::Write | EvalKind::Phrase)) {
             return items;
         }
         if only != Some(EvalKind::Explain) {
@@ -132,6 +132,8 @@ pub enum EvalKind {
     Explain,
     /// The writing set (`crate::write::eval`); it has its own items and report.
     Write,
+    /// The phrase set (`crate::phrase::eval`); it has its own items and report.
+    Phrase,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -825,6 +827,7 @@ pub fn render_markdown(r: &EvalReport) -> String {
                 EvalKind::Translate => "translations",
                 EvalKind::Explain => "words",
                 EvalKind::Write => "writing",
+                EvalKind::Phrase => "phrases",
             }
         ));
     }

@@ -9,6 +9,12 @@ Builds the curated OfflineGloss dictionary catalog from openly licensed upstream
 | `wikt-en-ru`, `wikt-en-zh`, `wikt-en-en` | English Wiktionary (kaikki.org per-language extracts) | ru→en, zh→en, en→en |
 | `wikt-ru-ru`, `wikt-ru-en`, `wikt-ru-zh` | Russian Wiktionary (kaikki.org `ru-extract`) | ru→ru, en→ru, zh→ru |
 | `wikt-zh-zh`, `wikt-zh-en`, `wikt-zh-ru` | Chinese Wiktionary (kaikki.org `zh-extract`) | zh→zh, en→zh, ru→zh |
+| `oewn-en` | Open English WordNet 2026 (WN-LMF XML from GitHub releases), with forms and register marks from the English Wiktionary extract | en thesaurus |
+
+`oewn-en` has `kind = "thesaurus"`: one entry per word and word class with its synonyms by
+sense, in WordNet's order, and the inflected forms of the English extract (`forms_source`) as
+extra keys, so `issues` finds `issue`. Building it needs both cached sources (11 MB and 0.5 GB);
+the result is 61 MB, 12 MB compressed.
 
 Directions with fewer than `min_entries` (1,000) entries are built but not published.
 
@@ -47,9 +53,29 @@ cargo run --release -p dictbuild -- publish --base-url URL  # → target/dictbui
    `catalog.json` (its URLs point to `dicts-YYYYMMDD`). The app's default `catalog_url` is
    `https://github.com/kvantos/offlinegloss/releases/download/dicts-latest/catalog.json`.
 
+### Adding one dictionary to a release
+
+A new catalog item (such as `oewn-en` in 009) can be released without rebuilding the others, so
+their versions stay and users see no updates for them:
+
+1. `dictbuild pin <source>` and `dictbuild build --only <id> --check-reproducible` for the new
+   item only. Sources it shares with existing items (`forms_source`) keep their pins.
+2. Put only the new `<id>.ogdict` in a folder and run `publish --out <folder> --dist <dir>`
+   with the new release's `--base-url`. Its `catalog.json` has the one item.
+3. Download the current `dicts-latest/catalog.json`, append that item to `dictionaries`, and set
+   `generated_at` to the new one. The other items keep their URLs into their own releases.
+   Before uploading, check the result with `catalog_url` pointing at a local copy:
+   `dict catalog` and `dict install <id>`.
+4. Create the release `dicts-YYYYMMDD` with the new `.ogdict.zst` and its source copy as
+   `src-<file name>`, set that source's `mirror_url`, and commit `sources.toml`.
+5. Replace `catalog.json` in `dicts-latest` only once the app that understands the item is on
+   `main` (an older build ignores `kind` and would treat a thesaurus as a dictionary).
+
 ## Licenses
 
-The code is MIT. The dictionaries are CC BY-SA 4.0 (Wiktionary content also GFDL): built files
+The code is MIT. The dictionaries are CC BY-SA 4.0 (Wiktionary content also GFDL; `oewn-en`
+combines Open English WordNet, CC BY 4.0, and Princeton WordNet, WordNet License, with
+Wiktionary data, so it is CC BY-SA 4.0 as a whole): built files
 are derivative works, hosted as release assets separately from the code, and each carries
 `license`, `attribution` and `source_url` metadata shown by `offlinegloss dict info <id>`.
 

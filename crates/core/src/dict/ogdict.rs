@@ -60,6 +60,33 @@ impl Origin {
     }
 }
 
+/// What a file holds (specs/009-phrase-finder data-model.md §3 Meta.kind). Stored as meta
+/// `kind` only for thesauri, so dictionary files stay byte-identical to older builds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DictKind {
+    #[default]
+    Dictionary,
+    Thesaurus,
+    /// A kind of a newer build; such files and catalog items are not used.
+    #[serde(other)]
+    Other,
+}
+
+impl DictKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            DictKind::Dictionary => "dictionary",
+            DictKind::Thesaurus => "thesaurus",
+            DictKind::Other => "other",
+        }
+    }
+
+    pub fn is_dictionary(&self) -> bool {
+        *self == DictKind::Dictionary
+    }
+}
+
 /// Kind of an index key (data-model.md Keys.kind).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum KeyKind {
@@ -96,6 +123,7 @@ pub struct DictMeta {
     pub source_url: Option<String>,
     pub entry_count: u64,
     pub built_at: String,
+    pub kind: DictKind,
 }
 
 /// Metadata supplied when finishing a new dictionary; `entry_count` is computed.
@@ -111,6 +139,7 @@ pub struct MetaInput {
     pub attribution: Option<String>,
     pub source_url: Option<String>,
     pub built_at: String,
+    pub kind: DictKind,
 }
 
 /// An extra index key for an entry. Headword and variant keys are added automatically.
@@ -303,6 +332,7 @@ impl OgdictWriter {
             source_url: meta.source_url,
             entry_count: self.entries,
             built_at: meta.built_at,
+            kind: meta.kind,
         };
         let rows: Vec<(&str, Option<String>)> = vec![
             ("format_version", Some(FORMAT_VERSION.to_string())),
@@ -317,6 +347,10 @@ impl OgdictWriter {
             ("source_url", full.source_url.clone()),
             ("entry_count", Some(full.entry_count.to_string())),
             ("built_at", Some(full.built_at.clone())),
+            (
+                "kind",
+                (!full.kind.is_dictionary()).then(|| full.kind.as_str().to_owned()),
+            ),
         ];
         {
             let mut stmt = self
@@ -649,6 +683,11 @@ fn parse_meta(path: &Path, m: &HashMap<String, String>) -> Result<DictMeta> {
         attribution: m.get("attribution").cloned(),
         source_url: m.get("source_url").cloned(),
         built_at: req("built_at")?,
+        kind: match m.get("kind") {
+            None => DictKind::Dictionary,
+            Some(k) => serde_json::from_value(serde_json::Value::String(k.clone()))
+                .unwrap_or(DictKind::Other),
+        },
     };
     check_meta(path, &input)?;
     let entry_count: u64 = req("entry_count")?
@@ -667,6 +706,7 @@ fn parse_meta(path: &Path, m: &HashMap<String, String>) -> Result<DictMeta> {
         source_url: input.source_url,
         entry_count,
         built_at: input.built_at,
+        kind: input.kind,
     })
 }
 

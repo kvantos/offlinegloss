@@ -539,7 +539,7 @@ pub struct Share {
 }
 
 impl Share {
-    fn add(&mut self, yes: bool) {
+    pub(crate) fn add(&mut self, yes: bool) {
         self.n += usize::from(yes);
         self.of += 1;
     }

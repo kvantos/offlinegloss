@@ -497,7 +497,8 @@ fn info_lists_models_with_roles_and_dictionaries() {
             "explain",
             "write_check",
             "write_wordings",
-            "write_sections"
+            "write_sections",
+            "phrase"
         ]
     );
 }

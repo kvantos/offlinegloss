@@ -24,6 +24,7 @@ use crate::llm::{
     GenOutcome, GenRequest, LlmEngine, LlmError, ModelInfo, PromptFormat, fmt_bytes, service,
 };
 use crate::paths::Paths;
+use crate::phrase::{self, PhraseModelResult, PhraseQuery};
 use crate::settings::Settings;
 use crate::sysmem::{self, DeviceClass};
 use crate::userdata::db::UserDb;
@@ -534,6 +535,40 @@ impl Backend for LocalBackend {
             model_reason: choice.reason.as_str().to_owned(),
             notes: choice.notes,
             ms: started.elapsed().as_millis() as u64,
+        })
+    }
+
+    fn phrase_model(
+        &self,
+        req: &PhraseQuery,
+        cancel: &CancelFlag,
+        on_event: &mut dyn FnMut(StreamEvent),
+    ) -> std::result::Result<PhraseModelResult, LlmError> {
+        // Before a model is loaded for nothing.
+        phrase::validate_model_query(req)?;
+        let db = self.db()?;
+        let choice =
+            registry::choose_phrase(&db, &self.paths, &self.settings, req.model.as_deref())?;
+        let dicts = phrase::checks::english_dictionaries(&db, &self.paths)?;
+        drop(db);
+        on_event(Self::meta(&choice, None));
+
+        let mut slot = self.state();
+        let loaded = self.ensure_loaded(&mut slot, &choice.model, cancel, on_event)?;
+        let started = Instant::now();
+        let part = phrase::ask_model(loaded.engine.as_ref(), req, &dicts, cancel);
+        loaded.last_used = Instant::now();
+        let part = part?;
+        Ok(PhraseModelResult {
+            groups: part.groups,
+            skipped: part.skipped,
+            model: ModelRun {
+                id: choice.model.id.clone(),
+                reason: choice.reason.as_str().to_owned(),
+                notes: choice.notes,
+                ms: started.elapsed().as_millis() as u64,
+                error: None,
+            },
         })
     }
 

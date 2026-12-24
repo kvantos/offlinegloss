@@ -529,6 +529,22 @@ pub fn choose_write(
     choose_general(db, paths, settings, explicit_id, Some(Lang::En), what)
 }
 
+/// The model for the phrase finder's model part: chosen like the one for explaining an
+/// English word (specs/009-phrase-finder R7).
+pub fn choose_phrase(
+    db: &UserDb,
+    paths: &Paths,
+    settings: &Settings,
+    explicit_id: Option<&str>,
+) -> std::result::Result<ModelChoice, LlmError> {
+    let what = (
+        "Phrase search with the model",
+        "Phrase search with the model needs a general language model (translation-only models \
+         cannot find phrases): run `offlinegloss model catalog`.",
+    );
+    choose_general(db, paths, settings, explicit_id, Some(Lang::En), what)
+}
+
 /// `what`: the operation, and the message when there are only translation models.
 fn choose_general(
     db: &UserDb,

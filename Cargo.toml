@@ -25,6 +25,8 @@ sha2 = "0.11"
 html2text = "0.17"
 ruzstd = "0.9"
 flate2 = "1"
+# dictbuild only: Open English WordNet (WN-LMF XML), specs/009-phrase-finder research R2
+quick-xml = "0.42"
 time = { version = "0.3", features = ["formatting", "parsing", "macros"] }
 tempfile = "3"
 sysinfo = { version = "0.40", default-features = false, features = ["system"] }

@@ -1,0 +1,17 @@
+---
+source: crates/cli/tests/phrase.rs
+expression: out
+---
+SYNONYMS
+ noun  An important question that is in dispute and must be settled.
+       matter · subject · topic
+ noun  The act of providing an item for general use.
+       issuance · issuing
+ noun  One copy of a magazine.
+       number · edition
+ noun  Children of a parent.
+       offspring · progeny (formal)
+ noun  A way out.
+       outlet · exit
+ verb  Prepare and make available for public distribution or sale.
+       publish · bring out · put out · release

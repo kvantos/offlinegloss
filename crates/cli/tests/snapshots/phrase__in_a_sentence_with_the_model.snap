@@ -1,0 +1,14 @@
+---
+source: crates/cli/tests/phrase.rs
+expression: out
+---
+SYNONYMS
+ verb  Deal with a problem.
+       tackle · handle · take on
+ verb  Speak to someone.
+       speak to · talk to
+
+REPLACEMENTS (AI)
+ deal with  neutral   We need to deal with the billing problem.
+ tackle     neutral   We need to tackle the billing problem.
+ resolve    formal    We need to resolve the billing problem.

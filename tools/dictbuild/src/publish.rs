@@ -11,7 +11,7 @@ use offlinegloss_core::lang::Lang;
 
 use crate::fetch::{ensure_source, sha256};
 use crate::sources::{Format, Output, SourcesFile};
-use crate::{cedict, wiktextract};
+use crate::{cedict, oewn, wiktextract};
 
 /// zstd level for published files (research.md R2).
 const ZSTD_LEVEL: i32 = 19;
@@ -38,10 +38,12 @@ pub enum Built {
 
 /// Converts `input` into `<out_dir>/<id>.ogdict`. Insertion order is the
 /// (pinned) source order, so the same input always gives the same bytes.
+/// `forms` is the cached forms source of a thesaurus (see `Output::forms_source`).
 pub fn build_one(
     sources: &SourcesFile,
     out: &Output,
     input: &Path,
+    forms: Option<&Path>,
     out_dir: &Path,
 ) -> anyhow::Result<Built> {
     let src = sources.source_of(out);
@@ -65,6 +67,15 @@ pub fn build_one(
                 eprintln!("  {}: skipped {bad} malformed lines", out.id);
             }
         }
+        Format::Wnlmf => {
+            let lmf = oewn::read_lmf(reader)?;
+            let forms = forms.context("a thesaurus needs its forms source")?;
+            let (wikt, bad) = oewn::scan_wiktionary(open_source(forms)?, &oewn::wanted(&lmf))?;
+            if bad > 0 {
+                eprintln!("  {}: skipped {bad} malformed Wiktionary lines", out.id);
+            }
+            oewn::convert(&lmf, &wikt, &mut sink)?;
+        }
     }
     if entries < sources.min_entries {
         drop(writer);
@@ -82,6 +93,7 @@ pub fn build_one(
         attribution: Some(out.attribution.clone()),
         source_url: Some(out.source_url.clone()),
         built_at: src.date.clone(),
+        kind: out.dict_kind(),
     })?;
     Ok(Built::Written { path, entries })
 }
@@ -96,8 +108,12 @@ pub fn build(
 ) -> anyhow::Result<()> {
     for out in selected(sources, only)? {
         let input = ensure_source(&out.source, sources.source_of(out), cache)?;
+        let forms = match &out.forms_source {
+            Some(key) => Some(ensure_source(key, &sources.sources[key], cache)?),
+            None => None,
+        };
         eprintln!("Building {}…", out.id);
-        match build_one(sources, out, &input, out_dir)? {
+        match build_one(sources, out, &input, forms.as_deref(), out_dir)? {
             Built::Skipped { entries } => eprintln!(
                 "  {}: only {entries} entries (< {}), not published",
                 out.id, sources.min_entries
@@ -105,7 +121,13 @@ pub fn build(
             Built::Written { path, entries } => {
                 eprintln!("  {}: {entries} entries", out.id);
                 if check_reproducible {
-                    let again = build_one(sources, out, &input, &out_dir.join(".repro"))?;
+                    let again = build_one(
+                        sources,
+                        out,
+                        &input,
+                        forms.as_deref(),
+                        &out_dir.join(".repro"),
+                    )?;
                     let Built::Written { path: p2, .. } = again else {
                         bail!("{}: second build differs in entry count", out.id)
                     };
@@ -173,6 +195,7 @@ pub fn publish(
         };
         items.push(CatalogItem {
             id: meta.id.clone(),
+            kind: meta.kind,
             name: meta.name.clone(),
             version: meta.version.clone(),
             source_langs: langs(&meta.source_langs)?,
@@ -261,6 +284,8 @@ mod tests {
                 attribution: "CC-CEDICT contributors".into(),
                 source_url: "https://cc-cedict.org/".into(),
                 description: None,
+                kind: None,
+                forms_source: None,
             }],
         };
         (sources, cache)

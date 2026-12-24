@@ -27,6 +27,8 @@ fn protected() -> Vec<Request<Body>> {
             "/v1/write/wordings",
             &json!({"text": "We utilize it.", "start": 3, "end": 10}),
         ),
+        post("/v1/phrase", &json!({"query": "issue"})),
+        get("/v1/phrase/functions"),
         get("/v1/nothing-here"),
     ]
 }
@@ -82,7 +84,8 @@ async fn info_lists_engine_models_dictionaries_operations() {
             "explain",
             "write_check",
             "write_wordings",
-            "write_sections"
+            "write_sections",
+            "phrase"
         ])
     );
 }
@@ -761,4 +764,139 @@ async fn write_sections_and_choices() {
         info["features"],
         json!(["write_long", "write_only", "write_sections"])
     );
+}
+
+// ------------------------------------------------------------------ 009: phrase finder
+
+/// The kinds of the groups, each once, in order.
+fn kinds(v: &serde_json::Value) -> Vec<&str> {
+    let mut k: Vec<&str> = v["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| g["kind"].as_str().unwrap())
+        .collect();
+    k.dedup();
+    k
+}
+
+#[tokio::test]
+async fn phrase_offline_needs_no_model() {
+    let e = Env::with_phrases(script(), false);
+    let r = send(&e.router(), post("/v1/phrase", &json!({"query": "issue"}))).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let v = r.json();
+    assert_eq!(v["query"], "issue");
+    assert!(v["model"].is_null());
+    assert!(kinds(&v).iter().all(|k| *k == "synonym"), "{v}");
+    assert_eq!(v["groups"][0]["results"][0]["source"], "thesaurus");
+    assert!(
+        e.log_lines()[0].contains(" phrase 200 "),
+        "{:?}",
+        e.log_lines()
+    );
+
+    // An inflected form leads to its base form; a bank function needs no thesaurus.
+    let v = send(
+        &e.router(),
+        post("/v1/phrase", &json!({"query": "improved"})),
+    )
+    .await
+    .json();
+    assert_eq!(v["base_form"], "improve");
+    let e = Env::without_model(script());
+    let v = send(
+        &e.router(),
+        post("/v1/phrase", &json!({"query": "request"})),
+    )
+    .await
+    .json();
+    assert_eq!(kinds(&v), ["bank"]);
+    assert_eq!(v["skipped"][0]["check"], "synonyms");
+}
+
+#[tokio::test]
+async fn phrase_with_the_model() {
+    let e = Env::with_phrases(phrase_script(), true);
+    let router = e.router();
+    let both =
+        json!({"query": "issue", "sentence": PHRASE_SENTENCE, "parts": ["offline", "model"]});
+    let r = send(&router, post("/v1/phrase", &both)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let v = r.json();
+    assert_eq!(kinds(&v), ["synonym", "phrasing"]);
+    let phrasing = v["groups"].as_array().unwrap().last().unwrap();
+    // The second replacement changed more than the word.
+    assert_eq!(phrasing["results"].as_array().unwrap().len(), 1, "{v}");
+    assert_eq!(
+        phrasing["results"][0]["sentence"],
+        "We discussed the matter."
+    );
+    assert_eq!(
+        (&v["model"]["id"], &v["model"]["error"]),
+        (&json!("gen"), &json!(null))
+    );
+    assert!(e.log_lines()[0].ends_with(" gen"), "{:?}", e.log_lines());
+
+    let model = json!({"query": "issue", "sentence": PHRASE_SENTENCE, "parts": ["model"]});
+    let m = send(&router, post("/v1/phrase", &model)).await.json();
+    assert_eq!(kinds(&m), ["phrasing"]);
+}
+
+#[tokio::test]
+async fn a_failed_model_part_keeps_the_offline_results() {
+    let e = Env::with_phrases(phrase_script(), false);
+    let router = e.router();
+    let ask = |parts: serde_json::Value| {
+        post(
+            "/v1/phrase",
+            &json!({"query": "issue", "sentence": PHRASE_SENTENCE, "parts": parts}),
+        )
+    };
+    let r = send(&router, ask(json!(["offline", "model"]))).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let v = r.json();
+    assert_eq!(v["model"]["error"]["code"], "model_needed");
+    assert_eq!(kinds(&v), ["synonym"]);
+    let r = send(&router, ask(json!(["model"]))).await;
+    assert_eq!(r.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(r.code(), "model_needed");
+}
+
+#[tokio::test]
+async fn phrase_input_is_checked() {
+    let e = Env::with_phrases(phrase_script(), true);
+    let router = e.router();
+    let long = "word ".repeat(50);
+    for body in [
+        json!({"query": ""}),
+        json!({"query": long}),
+        json!({"query": "книга"}),
+        json!({"query": "issue", "parts": []}),
+        json!({"query": "issue", "register": "unknown"}),
+        json!({"query": "topic", "sentence": PHRASE_SENTENCE}),
+        json!({"query": "issue", "sentence": PHRASE_SENTENCE, "kinds": ["idiom"],
+               "parts": ["model"]}),
+        json!({"query": "issue", "kinds": ["synonym"], "parts": ["model"]}),
+        json!({"query": "issue", "kinds": ["simile"]}),
+        json!({"text": "issue"}),
+    ] {
+        let r = send(&router, post("/v1/phrase", &body)).await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{body}: {}", r.text());
+        assert_eq!(r.code(), "invalid_input", "{body}");
+    }
+    // Nothing was asked of the model.
+    assert!(e.loader.loads().is_empty());
+}
+
+#[tokio::test]
+async fn phrase_functions_list_the_bank() {
+    let e = Env::without_model(script());
+    let r = send(&e.router(), get("/v1/phrase/functions")).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let v = r.json();
+    let f = v["functions"].as_array().unwrap();
+    assert!(f.iter().any(|f| f["id"] == "request"), "{v}");
+    assert!(f.iter().all(|f| f["phrases"].as_u64().unwrap() > 0));
+    assert!(e.log_lines()[0].contains(" phrase 200 "));
 }

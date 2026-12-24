@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 
 use super::activate::activate;
 use super::install::map_create_err;
-use super::ogdict::{DictMeta, KeySpec, MetaInput, OgdictWriter, Origin, is_valid_id};
+use super::ogdict::{DictKind, DictMeta, KeySpec, MetaInput, OgdictWriter, Origin, is_valid_id};
 use super::{Entry, EntryBody};
 use crate::cancel::CancelFlag;
 use crate::paths::Paths;
@@ -510,6 +510,7 @@ pub fn import(
             attribution: ifo.author.clone(),
             source_url: ifo.website.clone(),
             built_at: today,
+            kind: DictKind::Dictionary,
         })?;
         let meta = activate(db, paths, &tmp, Some(&id), opts.replace, cancel)?;
         Ok(ImportReport {

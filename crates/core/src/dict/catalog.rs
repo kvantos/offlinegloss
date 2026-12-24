@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use super::ogdict::is_valid_id;
+use super::ogdict::{DictKind, is_valid_id};
 use super::registry::InstalledDict;
 use crate::lang::Lang;
 use crate::paths::Paths;
@@ -19,6 +19,10 @@ pub const CATALOG_FORMAT: u32 = 1;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CatalogItem {
     pub id: String,
+    /// `dictionary` when absent (specs/009-phrase-finder contracts/catalog.md). Not written
+    /// for dictionaries, so catalogs of older builds stay unchanged.
+    #[serde(default, skip_serializing_if = "DictKind::is_dictionary")]
+    pub kind: DictKind,
     pub name: String,
     pub version: String,
     pub source_langs: Vec<Lang>,

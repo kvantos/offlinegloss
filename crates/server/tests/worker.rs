@@ -388,3 +388,43 @@ async fn others_take_turns_with_a_writing_check() {
         "the translation ran between tone and grammar: {took:?} vs {check_took:?}"
     );
 }
+
+/// 009 FR-020: the offline part of a phrase search does not wait for a running generation;
+/// a busy model is part of the result, or the answer when only the model was asked.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn phrases_are_found_while_a_generation_runs() {
+    let e = Env::with_phrases(slow_rule_script(), true);
+    let s = e.spawn(waits(1_000)).await;
+    let _running = start_stream(&s, SLOW).await;
+    let t = Instant::now();
+    let r = Running::client()
+        .post(s.url("/v1/phrase"))
+        .json(&json!({"query": "issue"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    assert!(
+        t.elapsed() < Duration::from_millis(900),
+        "{:?}",
+        t.elapsed()
+    );
+
+    let ask = |parts: serde_json::Value| {
+        Running::client()
+            .post(s.url("/v1/phrase"))
+            .json(
+                &json!({"query": "issue", "sentence": "We discussed the issue.",
+                          "parts": parts, "stream": parts.as_array().unwrap().len() == 1}),
+            )
+            .send()
+    };
+    let r = ask(json!(["offline", "model"])).await.unwrap();
+    assert_eq!(r.status(), 200);
+    let v: serde_json::Value = r.json().await.unwrap();
+    assert_eq!(v["model"]["error"]["code"], "busy");
+    assert_eq!(v["groups"][0]["kind"], "synonym");
+    let r = ask(json!(["model"])).await.unwrap();
+    assert_eq!(r.status(), 503);
+    assert_eq!(r.headers()["retry-after"], "5");
+}

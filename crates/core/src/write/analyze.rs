@@ -204,7 +204,7 @@ pub struct Correction {
 }
 
 /// The JSON value in `raw`; text around it (code fences) is ignored.
-pub(super) fn json_value(raw: &str, open: char, close: char) -> Option<Value> {
+pub(crate) fn json_value(raw: &str, open: char, close: char) -> Option<Value> {
     let raw = strip_think(raw);
     let (start, end) = (raw.find(open)?, raw.rfind(close)?);
     serde_json::from_str(raw.get(start..=end)?).ok()
@@ -750,7 +750,7 @@ impl Runner<'_> {
 }
 
 /// Asks, and asks once more when the answer cannot be read. Returns every answer.
-pub(super) fn ask_twice<T>(
+pub(crate) fn ask_twice<T>(
     engine: &dyn LlmEngine,
     cancel: &CancelFlag,
     check: Check,

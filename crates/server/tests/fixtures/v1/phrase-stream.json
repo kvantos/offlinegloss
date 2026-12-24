@@ -1,0 +1,51 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1/phrase",
+    "body": {
+      "query": "request",
+      "kinds": ["bank", "phrasing"],
+      "parts": ["offline", "model"],
+      "model": "none-such",
+      "stream": true
+    }
+  },
+  "status": 200,
+  "events": [
+    [
+      "phrases",
+      {
+        "base_form": null,
+        "groups": [
+          {
+            "kind": "bank",
+            "function": {
+              "id": "request",
+              "name": "Polite request"
+            }
+          }
+        ],
+        "hidden": 0,
+        "skipped": []
+      }
+    ],
+    [
+      "done",
+      {
+        "query": "request",
+        "groups": [
+          {
+            "kind": "bank"
+          }
+        ],
+        "model": {
+          "id": "none-such",
+          "error": {
+            "code": "not_found",
+            "message": "model 'none-such' is not installed"
+          }
+        }
+      }
+    ]
+  ]
+}

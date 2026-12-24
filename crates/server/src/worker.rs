@@ -28,6 +28,7 @@ use offlinegloss_core::api::{
 use offlinegloss_core::backend::Backend;
 use offlinegloss_core::cancel::CancelFlag;
 use offlinegloss_core::llm::{GenOutcome, GenRequest, LlmError, ModelInfo};
+use offlinegloss_core::phrase::{PhraseModelResult, PhraseQuery};
 use offlinegloss_core::write::{Analysis, CheckRequest, ModelRun};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
 
@@ -64,6 +65,8 @@ pub enum JobRequest {
     /// times (specs/008-writing-assistant research R8).
     Analyze(CheckRequest),
     Wordings(WordingsRequest),
+    /// The model part of a phrase search (specs/009-phrase-finder R7).
+    Phrase(PhraseQuery),
     /// Choose and load the model of a writing check that runs request by request.
     WriteModel {
         model: Option<String>,
@@ -90,6 +93,7 @@ pub enum JobOutput {
     Explain(Box<ExplainResult>),
     Analyze(Box<(Analysis, ModelRun)>),
     Wordings(Box<WordingsResult>),
+    Phrase(Box<PhraseModelResult>),
     WriteModel(Box<(ModelInfo, ModelRun)>),
     Generate(Box<GenOutcome>),
 }
@@ -102,6 +106,7 @@ impl JobOutput {
             JobOutput::Explain(e) => &e.explanation.model_id,
             JobOutput::Analyze(a) => &a.1.id,
             JobOutput::Wordings(w) => &w.model,
+            JobOutput::Phrase(p) => &p.model.id,
             JobOutput::WriteModel(m) => &m.1.id,
             JobOutput::Generate(_) => "",
         }
@@ -113,8 +118,11 @@ impl JobOutput {
             JobOutput::Translate(t) => serde_json::to_string(t),
             JobOutput::Explain(e) => serde_json::to_string(e),
             JobOutput::Wordings(w) => serde_json::to_string(w),
-            JobOutput::Analyze(_) | JobOutput::WriteModel(_) | JobOutput::Generate(_) => {
-                unreachable!("ops::WriteCheck makes the response")
+            JobOutput::Analyze(_)
+            | JobOutput::WriteModel(_)
+            | JobOutput::Generate(_)
+            | JobOutput::Phrase(_) => {
+                unreachable!("ops::WriteCheck and ops::PhraseSearch make the response")
             }
         }
         .expect("results serialize")
@@ -377,6 +385,9 @@ fn run_job(s: &Shared, job: Job) {
         JobRequest::Wordings(r) => backend
             .write_wordings(r, &cancel, &mut on_event)
             .map(|w| JobOutput::Wordings(Box::new(w))),
+        JobRequest::Phrase(q) => backend
+            .phrase_model(q, &cancel, &mut on_event)
+            .map(|p| JobOutput::Phrase(Box::new(p))),
         JobRequest::WriteModel { model } => backend
             .write_model(model.as_deref(), &cancel, &mut on_event)
             .map(|m| JobOutput::WriteModel(Box::new(m))),

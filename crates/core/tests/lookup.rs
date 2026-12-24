@@ -258,3 +258,23 @@ fn suggest_excludes_inflected_forms_and_handles_no_match() {
     assert!(suggest(&d, "книгам", None, 10).unwrap().is_empty());
     assert!(suggest(&d, "щщщ", None, 10).unwrap().is_empty());
 }
+
+// 009 T006: thesauri are not dictionaries (specs/009-phrase-finder data-model.md §3 Meta.kind).
+
+#[test]
+fn lookup_skips_thesauri() {
+    use offlinegloss_core::dict::ogdict::DictKind;
+    use offlinegloss_core::dict::registry::open_enabled_kind;
+    use offlinegloss_core::test_util::fixture_thesaurus_en;
+
+    let t = TestData::with_fixtures();
+    fixture_thesaurus_en(&t.paths).unwrap();
+    let dicts = open_enabled(&t.db(), &t.paths, &[]).unwrap();
+    assert!(dicts.iter().all(|d| d.id != "test-thesaurus-en"));
+    let r = offlinegloss_core::dict::lookup::lookup(&dicts, &LookupQuery::new("issue")).unwrap();
+    assert!(r.hits.iter().all(|h| h.dict_id != "test-thesaurus-en"));
+
+    let thes = open_enabled_kind(&t.db(), &t.paths, &[], DictKind::Thesaurus).unwrap();
+    assert_eq!(thes.len(), 1);
+    assert_eq!(thes[0].id, "test-thesaurus-en");
+}

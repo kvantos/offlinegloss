@@ -11,6 +11,8 @@ pub mod history;
 pub mod lookup;
 pub mod mcp;
 pub mod model;
+pub mod phrase;
+mod phrase_ai;
 pub mod serve;
 pub mod server;
 pub mod translate;

@@ -13,6 +13,8 @@ use crate::dict::EntryHit;
 use crate::lang::Lang;
 use crate::llm::LlmError;
 use crate::llm::explain::Explanation;
+use crate::phrase::Group;
+use crate::phrase::bank::FunctionInfo;
 use crate::write::{Audience, Finding, Intent, MainMessage, Place, Summary, Tone};
 
 /// The API version this build speaks (`/v1`).
@@ -34,6 +36,8 @@ pub enum Operation {
     WriteWordings,
     /// `POST /v1/write/sections` (specs/010-long-texts).
     WriteSections,
+    /// `POST /v1/phrase` and `GET /v1/phrase/functions` (specs/009-phrase-finder).
+    Phrase,
     /// An operation of a newer server this build does not know.
     #[serde(other)]
     Other,
@@ -41,7 +45,7 @@ pub enum Operation {
 
 impl Operation {
     /// Every operation of this version, in display order.
-    pub const ALL: [Operation; 7] = [
+    pub const ALL: [Operation; 8] = [
         Operation::Lookup,
         Operation::Suggest,
         Operation::Translate,
@@ -49,6 +53,7 @@ impl Operation {
         Operation::WriteCheck,
         Operation::WriteWordings,
         Operation::WriteSections,
+        Operation::Phrase,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -60,6 +65,7 @@ impl Operation {
             Operation::WriteCheck => "write_check",
             Operation::WriteWordings => "write_wordings",
             Operation::WriteSections => "write_sections",
+            Operation::Phrase => "phrase",
             Operation::Other => "other",
         }
     }
@@ -312,10 +318,30 @@ pub struct FindingsEvent {
     pub tone: Option<Tone>,
 }
 
+/// `phrases` event of a phrase search (specs/009-phrase-finder contracts/http-api.md): the
+/// offline groups, sent first, before the model is waited for.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PhrasesEvent {
+    pub base_form: Option<String>,
+    pub groups: Vec<Group>,
+    #[serde(default)]
+    pub hidden: usize,
+    /// Offline checks that did not run (no thesaurus installed).
+    #[serde(default)]
+    pub skipped: Vec<crate::write::Skipped>,
+}
+
+/// `GET /v1/phrase/functions`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PhraseFunctions {
+    pub functions: Vec<FunctionInfo>,
+}
+
 /// Events of a streamed request before the final result (research R4).
 /// Order: `dictionary` (explain), `meta`, `status`… (when a model loads), `delta`…
 /// (translate). A writing check sends `findings` (rules), `meta`, `status`…, `findings`…
-/// (specs/008-writing-assistant). The stream then ends with `done` (the result) or `error`.
+/// (specs/008-writing-assistant). A phrase search sends `phrases`, then `meta` and `status`…
+/// when the model is asked (specs/009-phrase-finder). The stream then ends with `done` (the result) or `error`.
 #[derive(Debug, Clone, PartialEq)]
 pub enum StreamEvent {
     Status(StatusEvent),
@@ -326,6 +352,8 @@ pub enum StreamEvent {
     /// The requests of a writing check read in parts (specs/010-long-texts).
     Plan(PlanEvent),
     Progress(ProgressEvent),
+    /// The offline groups of a phrase search.
+    Phrases(Box<PhrasesEvent>),
 }
 
 /// `plan`: sent once before the requests of a text read in parts (010 FR-020).
@@ -361,6 +389,7 @@ impl StreamEvent {
             StreamEvent::Findings(_) => "findings",
             StreamEvent::Plan(_) => "plan",
             StreamEvent::Progress(_) => "progress",
+            StreamEvent::Phrases(_) => "phrases",
         }
     }
 
@@ -374,6 +403,7 @@ impl StreamEvent {
             StreamEvent::Findings(e) => serde_json::to_string(e),
             StreamEvent::Plan(e) => serde_json::to_string(e),
             StreamEvent::Progress(e) => serde_json::to_string(e),
+            StreamEvent::Phrases(e) => serde_json::to_string(e),
         };
         v.expect("event serializes")
     }
@@ -389,6 +419,7 @@ impl StreamEvent {
             "findings" => StreamEvent::Findings(serde_json::from_str(data).ok()?),
             "plan" => StreamEvent::Plan(serde_json::from_str(data).ok()?),
             "progress" => StreamEvent::Progress(serde_json::from_str(data).ok()?),
+            "phrases" => StreamEvent::Phrases(serde_json::from_str(data).ok()?),
             _ => return None,
         })
     }

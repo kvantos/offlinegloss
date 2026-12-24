@@ -70,6 +70,25 @@ pub fn slow_script(chunks: usize, delay_ms: u64) -> Script {
     }
 }
 
+/// 009: the model's replacements for "issue" in [`PHRASE_SENTENCE`].
+pub const PHRASE_SENTENCE: &str = "We discussed the issue.";
+pub const REPLACEMENTS: &str = r#"{"results":[{"text":"matter","register":"neutral","sentence":"We discussed the matter."},{"text":"topic","register":"neutral","sentence":"We talked about the topic."}]}"#;
+
+/// [`script`] with the replacements for [`PHRASE_SENTENCE`]; they come before the writing
+/// check's rules, whose prompt starts the same way.
+pub fn phrase_script() -> Script {
+    let mut s = script();
+    s.rules.insert(
+        0,
+        ScriptedRule {
+            contains: PHRASE_SENTENCE.into(),
+            seq2seq: false,
+            turn: ScriptedTurn::text(&[REPLACEMENTS]),
+        },
+    );
+    s
+}
+
 pub struct Env {
     pub data: TestData,
     pub config: PathBuf,
@@ -82,6 +101,18 @@ impl Env {
     pub fn new(script: Script) -> Self {
         let e = Self::without_model(script);
         install_test_model(&e.data.paths, &e.config, "gen");
+        e
+    }
+
+    /// [`Env::new`] or [`Env::without_model`] plus the phrase finder fixtures (thesaurus
+    /// and idioms).
+    pub fn with_phrases(script: Script, model: bool) -> Self {
+        let e = if model {
+            Self::new(script)
+        } else {
+            Self::without_model(script)
+        };
+        offlinegloss_core::test_util::install_phrase_fixtures(&e.data.paths).unwrap();
         e
     }
 

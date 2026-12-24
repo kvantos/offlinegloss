@@ -1,6 +1,6 @@
 //! The MCP tools (specs/003-home-server contracts/mcp-tools.md, research R8): `lookup`,
 //! `suggest`, `translate`, `explain`, `check_text`, `suggest_wordings` (specs/008-writing-assistant
-//! contracts/mcp-tools.md) and `info`, served over stdio by `offlinegloss mcp` and
+//! contracts/mcp-tools.md), `find_phrases` (specs/009-phrase-finder) and `info`, served over stdio by `offlinegloss mcp` and
 //! over streamable HTTP at `/mcp` by `offlinegloss serve`.
 //!
 //! Every tool answers with `structuredContent` = the HTTP API response for the same request
@@ -23,6 +23,7 @@ use offlinegloss_core::lang::Lang;
 use offlinegloss_core::llm::explain::{self, ExplanationBody};
 use offlinegloss_core::llm::translate;
 use offlinegloss_core::paths::Paths;
+use offlinegloss_core::phrase::{self, PhraseQuery, PhraseResult};
 use offlinegloss_core::write::{
     Category, CheckRequest, CheckResult, Part, WriteSettings, parts::SectionRef, validate_text,
     wording,
@@ -148,6 +149,27 @@ pub struct WordingsArgs {
     #[schemars(extend("enum" = ["co_worker", "manager", "external", "general"]))]
     pub audience: Option<String>,
     /// An installed model id to use instead of the configured one.
+    pub model: Option<String>,
+}
+
+/// `find_phrases` arguments (specs/009-phrase-finder contracts/mcp-tools.md).
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct PhraseArgs {
+    /// An English word, an expression, or an idea in a few words (at most 200 characters).
+    pub query: String,
+    /// The sentence the word stands in (at most 500 characters): with ai, replacements that
+    /// change nothing else in it.
+    pub sentence: Option<String>,
+    /// Only these kinds of result (default: all).
+    #[schemars(extend("items" = {"enum": ["synonym", "bank", "phrasing", "idiom", "phrasal_verb", "saying"]}))]
+    pub kinds: Option<Vec<String>>,
+    /// Only results of this register.
+    #[schemars(extend("enum" = ["formal", "neutral", "informal"]))]
+    pub register: Option<String>,
+    /// Also ask the user's language model for phrasings, idioms, phrasal verbs and sayings.
+    /// Slow: seconds. Without it the answer is instant and needs no model.
+    pub ai: Option<bool>,
+    /// An installed model id to use with `ai` instead of the configured one.
     pub model: Option<String>,
 }
 
@@ -330,6 +352,36 @@ impl Tools {
     }
 
     #[tool(
+        description = "Finds other ways to say a word or an idea in English: synonyms, phrases \
+                       by purpose, and with ai=true phrasings, idioms, phrasal verbs and \
+                       sayings. Offer the results to the user; do not rewrite their text with \
+                       them without asking.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn find_phrases(
+        &self,
+        Parameters(a): Parameters<PhraseArgs>,
+        ctx: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, McpError> {
+        let q = match phrase_query(a) {
+            Ok(q) => q,
+            Err(e) => return Ok(failure(e)),
+        };
+        let paths = self.paths.clone();
+        let r = self
+            .watched(&ctx, |events| async move {
+                ops::PhraseSearch::start(paths, q)
+                    .await?
+                    .run(&self.worker, None, move |e| {
+                        let _ = events.send(e);
+                    })
+                    .await
+            })
+            .await;
+        Ok(answer(r, phrases_text))
+    }
+
+    #[tool(
         description = "What this OfflineGloss offers: engine, models with their roles, \
                        languages, installed dictionaries and operations.",
         annotations(read_only_hint = true, open_world_hint = false)
@@ -350,8 +402,9 @@ impl ServerHandler for Tools {
             .with_instructions(
                 "OfflineGloss: the user's offline dictionaries (Chinese, English, Russian) and \
                  their own language model for translations and word explanations, and advice on \
-                 the user's own English texts. Use lookup, suggest and check_text freely; \
-                 translate, explain, suggest_wordings and check_text with ai take seconds or \
+                 the user's own English texts, and other ways to say something in English. Use \
+                 lookup, suggest, check_text and find_phrases freely; translate, explain, \
+                 suggest_wordings, and check_text and find_phrases with ai take seconds or \
                  longer.",
             )
     }
@@ -466,6 +519,10 @@ impl Progress {
                 format!("{} characters translated", self.chars)
             }
             StreamEvent::Findings(f) => format!("{} checked", f.check),
+            StreamEvent::Phrases(p) => format!(
+                "{} results found offline",
+                p.groups.iter().map(|g| g.results.len()).sum::<usize>()
+            ),
             StreamEvent::Plan(p) => format!(
                 "{} requests to the model, about {} min",
                 p.requests,
@@ -595,6 +652,53 @@ fn check_request(a: CheckArgs) -> Result<CheckRequest, ApiError> {
         only,
         sections,
         ..CheckRequest::new(a.text)
+    })
+}
+
+fn phrase_query(a: PhraseArgs) -> Result<PhraseQuery, ApiError> {
+    let kinds = a
+        .kinds
+        .unwrap_or_default()
+        .into_iter()
+        .map(|k| {
+            let name = k.replace('-', "_");
+            phrase::Kind::ALL
+                .into_iter()
+                .find(|x| x.as_str() == name)
+                .ok_or_else(|| {
+                    ApiError::new(
+                        ErrorCode::InvalidInput,
+                        format!(
+                            "kinds: unknown kind '{k}' (use synonym, bank, phrasing, idiom, \
+                             phrasal_verb or saying)"
+                        ),
+                    )
+                })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let register = a
+        .register
+        .filter(|s| !s.is_empty())
+        .map(|r| {
+            phrase::Register::parse(&r).ok_or_else(|| {
+                ApiError::new(
+                    ErrorCode::InvalidInput,
+                    "register: use formal, neutral or informal",
+                )
+            })
+        })
+        .transpose()?;
+    let mut parts = vec![phrase::Part::Offline];
+    if a.ai.unwrap_or_default() {
+        parts.push(phrase::Part::Model);
+    }
+    Ok(PhraseQuery {
+        sentence: a.sentence,
+        kinds,
+        register,
+        parts,
+        model: a.model,
+        ..PhraseQuery::new(a.query)
     })
 }
 
@@ -803,6 +907,62 @@ fn sections_text(r: &offlinegloss_core::write::parts::SectionsResult) -> String 
         .collect();
     out.push_str(&format!("{} characters", r.chars));
     out
+}
+
+/// One line per result, `text — register — meaning`, grouped by kind.
+fn phrases_text(r: &PhraseResult) -> String {
+    let mut out = String::new();
+    if let Some(b) = &r.base_form {
+        out.push_str(&format!("(results for the base form \"{b}\")\n"));
+    }
+    let mut last: Option<phrase::Kind> = None;
+    for g in &r.groups {
+        if last != Some(g.kind) {
+            if last.is_some() {
+                out.push('\n');
+            }
+            out.push_str(&format!("{}:\n", g.kind.as_str().replace('_', " ")));
+            last = Some(g.kind);
+        }
+        let about = [g.pos.as_deref(), g.meaning.as_deref()]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(", ");
+        let about = match &g.function {
+            Some(f) => f.name.clone(),
+            None => about,
+        };
+        if !about.is_empty() {
+            out.push_str(&format!("  [{about}]\n"));
+        }
+        for i in &g.results {
+            let mut line = format!("- {} — {}", i.text, i.register.as_str());
+            if let Some(m) = &i.meaning {
+                line.push_str(&format!(" — {m}"));
+            }
+            if i.confirmed == Some(false) {
+                line.push_str(" (not confirmed)");
+            }
+            if let Some(s) = &i.sentence {
+                line.push_str(&format!(" — \"{s}\""));
+            }
+            out.push_str(&line);
+            out.push('\n');
+        }
+    }
+    if r.groups.is_empty() {
+        out.push_str("Nothing found.\n");
+    }
+    for s in &r.skipped {
+        out.push_str(&format!("not checked: {} ({})\n", s.check, s.reason));
+    }
+    if let Some(m) = &r.model
+        && let Some(e) = &m.error
+    {
+        out.push_str(&format!("the model part failed: {}\n", e.message));
+    }
+    out.trim_end().to_owned()
 }
 
 fn wordings_text(w: &WordingsResult) -> String {

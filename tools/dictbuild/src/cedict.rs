@@ -29,6 +29,7 @@ pub fn parse_line(line: &str) -> Option<Converted> {
             senses.push(Sense {
                 gloss: g.to_owned(),
                 tags: vec![],
+                synonyms: vec![],
                 examples: vec![],
             });
         }

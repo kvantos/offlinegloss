@@ -11,12 +11,13 @@ use std::time::Duration;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use futures_util::stream;
-use offlinegloss_core::api::ApiError;
+use offlinegloss_core::api::{ApiError, StreamEvent};
+use offlinegloss_core::phrase::PhraseResult;
 use offlinegloss_core::write::CheckResult;
 use tokio::sync::mpsc;
 
 use crate::log::LogEntry;
-use crate::ops::WriteCheck;
+use crate::ops::{PhraseSearch, WriteCheck};
 use crate::worker::{JobHandle, JobMessage, Worker};
 
 /// How often an idle stream writes a comment line.
@@ -74,19 +75,49 @@ fn error_event(e: &ApiError) -> Event {
 }
 
 /// The event stream of a writing check: the rule findings at once, before the model is
-/// waited for. The check runs on a task of its own that ends, and with it the model's job,
-/// when the client goes away.
+/// waited for.
 pub fn write_check(
     check: WriteCheck,
     worker: Worker,
     job: Option<JobHandle>,
-    mut log: LogEntry,
+    log: LogEntry,
 ) -> Response {
+    task(
+        move |send| async move { check.run(&worker, job, send).await },
+        log,
+        model_of,
+    )
+}
+
+/// The event stream of a phrase search: the offline groups at once, before the model is
+/// waited for (specs/009-phrase-finder contracts/http-api.md).
+pub fn phrase(
+    search: PhraseSearch,
+    worker: Worker,
+    job: Option<JobHandle>,
+    log: LogEntry,
+) -> Response {
+    task(
+        move |send| async move { search.run(&worker, job, send).await },
+        log,
+        phrase_model_of,
+    )
+}
+
+/// Streams the events `run` sends, then `done` with its result or `error`. `run` works on
+/// a task of its own that ends, and with it the model's job, when the client goes away.
+fn task<R, F, Fut>(run: F, mut log: LogEntry, model: fn(&R) -> Option<&str>) -> Response
+where
+    R: serde::Serialize + Send + 'static,
+    F: FnOnce(Box<dyn FnMut(StreamEvent) + Send>) -> Fut + Send + 'static,
+    Fut: std::future::Future<Output = Result<R, ApiError>> + Send,
+{
     let (tx, rx) = mpsc::unbounded_channel::<Event>();
     tokio::spawn(async move {
-        let run = check.run(&worker, job, |e| {
-            let _ = tx.send(Event::default().event(e.name()).data(e.data()));
-        });
+        let events = tx.clone();
+        let run = run(Box::new(move |e: StreamEvent| {
+            let _ = events.send(Event::default().event(e.name()).data(e.data()));
+        }));
         let result = tokio::select! {
             r = run => r,
             // Dropping the log entry unfinished logs 499.
@@ -94,7 +125,7 @@ pub fn write_check(
         };
         let last = match &result {
             Ok(r) => {
-                log.finish(200, model_of(r));
+                log.finish(200, model(r));
                 Event::default()
                     .event("done")
                     .data(serde_json::to_string(r).expect("results serialize"))
@@ -113,6 +144,12 @@ pub fn write_check(
 
 /// The model that answered, for the request log.
 pub fn model_of(r: &CheckResult) -> Option<&str> {
+    let m = r.model.as_ref().filter(|m| m.error.is_none())?;
+    Some(m.id.as_str())
+}
+
+/// The model that answered a phrase search, for the request log.
+pub fn phrase_model_of(r: &PhraseResult) -> Option<&str> {
     let m = r.model.as_ref().filter(|m| m.error.is_none())?;
     Some(m.id.as_str())
 }

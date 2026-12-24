@@ -1,13 +1,15 @@
-//! Lookup, suggest, info and the writing check as the HTTP API and the MCP tools both answer them
+//! Lookup, suggest, info, the writing check and the phrase finder as the HTTP API and the MCP tools both answer them
 //! (contracts/http-api.md, mcp-tools.md): one place for their checks and results, so the
 //! two cannot drift (FR-023).
 
 use offlinegloss_core::api::{
-    API_VERSION, ApiError, ErrorCode, FindingsEvent, LookupParams, ServerInfo, StreamEvent,
-    SuggestParams, SuggestResult, WordingsRequest, core_api_error,
+    API_VERSION, ApiError, ErrorCode, FindingsEvent, LookupParams, PhraseFunctions, PhrasesEvent,
+    ServerInfo, StreamEvent, SuggestParams, SuggestResult, WordingsRequest, core_api_error,
 };
+use offlinegloss_core::dict::ogdict::DictKind;
 use offlinegloss_core::dict::{LookupQuery, LookupResult, lookup, registry};
 use offlinegloss_core::paths::Paths;
+use offlinegloss_core::phrase::{self, PhraseQuery, PhraseResult};
 use offlinegloss_core::userdata::db::UserDb;
 use offlinegloss_core::write::{
     self, CheckRequest, CheckResult, ModelError, ModelRun, Part, Speller, WriteSettings, analyze,
@@ -291,4 +293,113 @@ pub fn check_wordings(req: &WordingsRequest) -> Result<(), ApiError> {
     wording::place(&req.text, req.start, req.end)
         .and_then(|_| wording::validate_problem(req.problem.as_deref().unwrap_or_default()))
         .map_err(|e| core_api_error(&e))
+}
+
+// ------------------------------------------------------------------ phrase finder
+
+/// `GET /v1/phrase/functions`: the phrase bank, built in; needs no model.
+pub fn phrase_functions() -> PhraseFunctions {
+    PhraseFunctions {
+        functions: phrase::bank::functions(),
+    }
+}
+
+/// A phrase search whose offline part is done: `POST /v1/phrase`, the `find_phrases` tool.
+/// The offline part needs neither a model nor the generation permit (specs/009-phrase-finder
+/// FR-020); the model part is one worker job.
+pub struct PhraseSearch {
+    query: PhraseQuery,
+    result: PhraseResult,
+}
+
+impl PhraseSearch {
+    /// Checks the query and runs the offline part, if asked for, on a blocking thread with
+    /// its own database connection.
+    pub async fn start(paths: Paths, query: PhraseQuery) -> Result<Self, ApiError> {
+        if query.parts.is_empty() {
+            return Err(invalid("parts must name \"offline\", \"model\" or both"));
+        }
+        query.validate().map_err(|e| core_api_error(&e))?;
+        if query.has_part(phrase::Part::Model) {
+            phrase::validate_model_query(&query).map_err(|e| core_api_error(&e))?;
+        }
+        tokio::task::spawn_blocking(move || {
+            let result = if query.has_part(phrase::Part::Offline) {
+                let db = UserDb::open(&paths.user_db())?;
+                let thesauri = registry::open_enabled_kind(&db, &paths, &[], DictKind::Thesaurus)?;
+                drop(db);
+                phrase::search_offline(&query, &thesauri)?
+            } else {
+                PhraseResult::empty(&query.query)
+            };
+            Ok(Self { query, result })
+        })
+        .await
+        .map_err(|_| ApiError::new(ErrorCode::Internal, "the phrase search failed"))?
+        .map_err(|e| core_api_error(&e))
+    }
+
+    pub fn has(&self, part: phrase::Part) -> bool {
+        self.query.has_part(part)
+    }
+
+    /// Waits for the model and starts the model part.
+    pub async fn submit(&self, worker: &Worker) -> Result<JobHandle, ApiError> {
+        worker.submit(JobRequest::Phrase(self.query.clone())).await
+    }
+
+    /// Sends the offline groups, then runs the model part (`job` when it was submitted
+    /// before). When that fails, the offline results are still the answer (FR-012).
+    pub async fn run(
+        mut self,
+        worker: &Worker,
+        job: Option<JobHandle>,
+        mut on_event: impl FnMut(StreamEvent) + Send,
+    ) -> Result<PhraseResult, ApiError> {
+        let offline = self.has(phrase::Part::Offline);
+        if offline {
+            on_event(StreamEvent::Phrases(Box::new(PhrasesEvent {
+                base_form: self.result.base_form.clone(),
+                groups: self.result.groups.clone(),
+                hidden: self.result.hidden,
+                skipped: self.result.skipped.clone(),
+            })));
+        }
+        if !self.has(phrase::Part::Model) {
+            return Ok(self.result);
+        }
+        let outcome = async {
+            let job = match job {
+                Some(j) => j,
+                None => self.submit(worker).await?,
+            };
+            match job.finish(&mut on_event).await? {
+                JobOutput::Phrase(m) => Ok::<_, ApiError>(*m),
+                _ => unreachable!("a phrase job answers with phrases"),
+            }
+        }
+        .await;
+        match outcome {
+            Ok(m) => {
+                self.result.groups.extend(m.groups);
+                self.result.skipped.extend(m.skipped);
+                self.result.model = Some(m.model);
+                self.result.sort_groups();
+            }
+            Err(e) if offline => {
+                self.result.model = Some(ModelRun {
+                    id: self.query.model.unwrap_or_default(),
+                    reason: String::new(),
+                    notes: Vec::new(),
+                    ms: 0,
+                    error: Some(ModelError {
+                        code: e.code.as_str().to_owned(),
+                        message: e.message,
+                    }),
+                });
+            }
+            Err(e) => return Err(e),
+        }
+        Ok(self.result)
+    }
 }

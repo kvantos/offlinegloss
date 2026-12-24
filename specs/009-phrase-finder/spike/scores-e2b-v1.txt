@@ -1,0 +1,115 @@
+idea secs [20.0, 19.2, 15.8, 21.2, 20.6, 17.7, 16.1, 18.4, 15.9, 15.5, 15.5, 17.0] median 17.35 tokens [175, 191, 133, 190, 179, 183, 171, 198, 177, 168, 173, 190]
+
+## start again from the beginning
+  phrasing     begin anew                                    formal   start something completely fresh                   -
+  idiom        start from scratch                            neutral  begin something entirely from the very beginning   CONF ('part', 'from scratch', ['idiomatic'])
+  phrasal_verb start over                                    neutral  begin a process again after a failure              CONF ('whole', 'start over', ['idiomatic'])
+  saying       Start afresh                                  neutral  begin a new situation without the baggage of the p CONF ('whole', 'start afresh', [])
+
+## I don't have time for this right now
+  phrasing     I don't have the time for this at the moment  neutral  Expressing a lack of time for a current task       -
+  idiom        I'm swamped                                   informal I am extremely busy                                NOT FOUND
+  phrasal_verb put off                                       neutral  To postpone or delay something                     CONF ('whole', 'put off', [])
+  saying       No time to spare                              neutral  Not having enough time available                   CONF ('part', 'no time', ['idiomatic'])
+
+## ask someone to reply soon
+  phrasing     request a prompt response                     formal   to ask someone to reply quickly                    -
+  idiom        get back to me ASAP                           informal to reply as soon as possible                       CONF ('part', 'get back to', [])
+  phrasal_verb follow up                                     neutral  to check on something or ask for an update         CONF ('whole', 'follow up', [])
+
+## agree with someone completely
+  phrasing     be in complete agreement                      formal   to share the exact same opinion or view            -
+  idiom        see eye to eye                                neutral  to agree fully with someone                        CONF ('whole', 'see eye to eye', ['idiomatic'])
+  phrasal_verb come to terms with                            neutral  to accept or agree to a situation or fact          CONF ('KIND?', 'whole', 'come to terms with', ['idiomatic'])
+  saying       See eye to eye                                neutral  to agree fully with someone                        CONF ('whole', 'see eye to eye', ['idiomatic'])
+
+## postpone a meeting
+  phrasing     delay a meeting                               neutral  to put off a meeting until a later time            -
+  idiom        put something on the back burner              neutral  to postpone or lower the priority of something     CONF ('part', 'on the back burner', ['idiomatic'])
+  phrasal_verb put off                                       neutral  to postpone or delay                               CONF ('whole', 'put off', [])
+  saying       Put it off until later                        informal to decide to postpone something                    NOT FOUND
+
+## make a mistake
+  phrasing     commit an error                               formal   to make a mistake, especially in a formal context  -
+  idiom        slip up                                       informal to make a small mistake                            CONF ('whole', 'slip up', ['idiomatic'])
+  phrasal_verb make a blunder                                neutral  to make a very big or embarrassing mistake         CONF ('KIND?',)
+  saying       Mistakes are proof that you are trying.       neutral  acknowledging that errors are part of the learning NOT FOUND
+
+## explain something simply
+  phrasing     make it easy to understand                    neutral  to present information in a clear and simple way   -
+  idiom        break it down                                 neutral  to separate a complex issue into smaller, more man CONF ('whole', 'break it down', ['slang'])
+  phrasal_verb simplify                                      neutral  to make something less complicated                 CONF ('KIND?', 'whole', 'simplify', [])
+  saying       Keep it simple                                neutral  to avoid unnecessary complexity                    NOT FOUND
+
+## work very hard
+  phrasing     put in a lot of effort                        neutral  to dedicate a significant amount of energy to a ta -
+  idiom        work one's fingers to the bone                informal to work extremely hard                             CONF ('whole', "work one's fingers to the bone", ['idiomatic', 'informal'])
+  phrasal_verb hustle hard                                   informal to work with great energy and determination        CONF ('KIND?',)
+  saying       No pain, no gain                              neutral  suffering or hard work is necessary to achieve suc CONF ('whole', 'no pain, no gain', [])
+
+## avoid answering a question directly
+  phrasing     be evasive                                    formal   to avoid giving a direct answer                    -
+  idiom        beat around the bush                          neutral  to avoid getting to the point                      CONF ('whole', 'beat around the bush', ['idiomatic'])
+  phrasal_verb beat around the bush                          neutral  to talk without addressing the main topic          CONF ('KIND?', 'whole', 'beat around the bush', ['idiomatic'])
+  saying       Don't beat around the bush.                   neutral  Be direct and say what you mean                    CONF ('part', 'beat around the bush', ['idiomatic'])
+
+## be very busy
+  phrasing     have a packed schedule                        neutral  to have a very full and busy timetable             -
+  idiom        swamped                                       informal to be overwhelmed with work or tasks               CONF ('whole', 'swamped', ['informal'])
+  phrasal_verb keep busy                                     neutral  to be occupied with activities                     CONF ('KIND?',)
+  saying       Busy as a bee                                 neutral  very busy and industrious                          CONF ('whole', 'busy as a bee', ['idiomatic'])
+
+## deal with a problem
+  phrasing     handle an issue                               neutral  to manage or take care of a problem                -
+  idiom        sort something out                            informal to resolve a problem or difficulty                 NOT FOUND
+  phrasal_verb deal with                                     neutral  to manage or cope with a situation                 CONF ('whole', 'deal with', [])
+  saying       Take care of something                        neutral  to manage or look after a situation                CONF ('part', 'take care of', ['slang'])
+
+## remind someone politely
+  phrasing     gently point out                              neutral  to bring up a point in a soft way                  -
+  idiom        poke the bear                                 informal to gently remind someone about something they need CONF ('whole', 'poke the bear', ['idiomatic', 'slang'])
+  phrasal_verb bring up                                      neutral  to introduce a topic for discussion                CONF ('whole', 'bring up', [])
+  saying       A gentle reminder is better than no reminder. neutral  It is better to remind someone softly than to forg NOT FOUND
+
+unreadable 0 per kind {'phrasing': 12, 'idiom': 12, 'phrasal_verb': 12, 'saying': 11} confirmed {'idiom': 10, 'phrasal_verb': 6, 'saying': 7}
+
+word secs [7.3, 7.2, 7.7, 7.4, 7.6, 7.4]
+
+## We need to address the billing problem. [address] kept 5/5
+   OK  solve | neutral | We need to solve the billing problem.
+   OK  handle | neutral | We need to handle the billing problem.
+   OK  deal with | neutral | We need to deal with the billing problem.
+   OK  tackle | neutral | We need to tackle the billing problem.
+   OK  resolve | formal | We need to resolve the billing problem.
+
+## The results were quite good this quarter. [good] kept 5/5
+   OK  positive | formal | The results were quite positive this quarter.
+   OK  favorable | formal | The results were quite favorable this quarter.
+   OK  strong | neutral | The results were quite strong this quarter.
+   OK  excellent | neutral | The results were quite excellent this quarter.
+   OK  satisfactory | neutral | The results were quite satisfactory this quarter.
+
+## Please let me know if you have any issues with the new tool. [issues] kept 4/4
+   OK  problems | neutral | Please let me know if you have any problems with the new tool.
+   OK  trouble | neutral | Please let me know if you have any trouble with the new tool.
+   OK  difficulties | formal | Please let me know if you have any difficulties with the new tool.
+   OK  concerns | neutral | Please let me know if you have any concerns with the new tool.
+
+## I will check the figures and get back to you. [check] kept 4/4
+   OK  review | neutral | I will review the figures and get back to you.
+   OK  examine | neutral | I will examine the figures and get back to you.
+   OK  verify | formal | I will verify the figures and get back to you.
+   OK  look over | informal | I will look over the figures and get back to you.
+
+## The project was delayed because of the supplier. [delayed] kept 4/4
+   OK  postponed | formal | The project was postponed because of the supplier.
+   OK  set back | neutral | The project was set back because of the supplier.
+   OK  held up | informal | The project was held up because of the supplier.
+   OK  slowed down | neutral | The project was slowed down because of the supplier.
+
+## Can you help me understand the report? [help] kept 2/5
+   OK  assist | formal | Can you assist me understand the report?
+   OK  aid | neutral | Can you aid me understand the report?
+   DROP clarify | neutral | Can you clarify the report for me?
+   DROP explain | neutral | Can you explain the report to me?
+   DROP guide | neutral | Can you guide me through the report?

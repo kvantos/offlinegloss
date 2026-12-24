@@ -4,6 +4,7 @@
 mod bench;
 mod cedict;
 mod fetch;
+mod oewn;
 mod publish;
 mod sources;
 mod verify;

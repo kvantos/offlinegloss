@@ -17,6 +17,7 @@ use offlinegloss_core::cancel::CancelFlag;
 use offlinegloss_core::lang::Lang;
 use offlinegloss_core::llm::LlmError;
 use offlinegloss_core::llm::catalog::ModelCatalog;
+use offlinegloss_core::phrase::{Part, PhraseQuery};
 use offlinegloss_core::settings::Settings;
 use offlinegloss_core::test_util::TestData;
 use offlinegloss_core::test_util::llm::{
@@ -35,12 +36,24 @@ const TOKEN: &str = "contract-token-0123456789-abcdefghijklmnop";
 
 const EXPLANATION: &str = r#"{"lemma":"книга","pos":"noun","pronunciation":null,"meaning_in_context":null,"senses":["book"],"examples":[],"notes":null}"#;
 
+/// 009: the model's replacements for "issue" in "We discussed the issue."; one changes
+/// more than the word and is dropped by the checks.
+const REPLACEMENTS: &str = r#"{"results":[{"text":"matter","register":"neutral","sentence":"We discussed the matter."},{"text":"topic","register":"neutral","sentence":"We talked about the topic."}]}"#;
+
 fn script() -> Script {
-    let mut rules = vec![ScriptedRule {
-        contains: "книгами".into(),
-        seq2seq: false,
-        turn: ScriptedTurn::text(&[EXPLANATION]),
-    }];
+    // The replacements first: their prompt starts like the writing check's wordings.
+    let mut rules = vec![
+        ScriptedRule {
+            contains: "We discussed the issue.".into(),
+            seq2seq: false,
+            turn: ScriptedTurn::text(&[REPLACEMENTS]),
+        },
+        ScriptedRule {
+            contains: "книгами".into(),
+            seq2seq: false,
+            turn: ScriptedTurn::text(&[EXPLANATION]),
+        },
+    ];
     rules.extend(write_rules());
     Script {
         rules,
@@ -93,7 +106,10 @@ impl Data {
                     Pace::Quick => Reply::text(&["我在", "读书。"]),
                     Pace::Slow => Reply::slow(&slow, 20),
                 };
-                let mut rules = vec![("книгами", Reply::text(&[EXPLANATION]))];
+                let mut rules = vec![
+                    ("We discussed the issue.", Reply::text(&[REPLACEMENTS])),
+                    ("книгами", Reply::text(&[EXPLANATION])),
+                ];
                 rules.extend(WRITE_ANSWERS.iter().map(|(k, a)| (*k, Reply::text(&[a]))));
                 let fake = model.then(|| FakeOllama::start(&["gen"], rules, fallback));
                 let url = fake
@@ -233,6 +249,14 @@ fn wordings_req() -> WordingsRequest {
     }
 }
 
+fn phrase_req() -> PhraseQuery {
+    PhraseQuery {
+        sentence: Some("We discussed the issue.".into()),
+        parts: vec![Part::Model],
+        ..PhraseQuery::new("issue")
+    }
+}
+
 fn translate(
     b: &dyn Backend,
     req: &TranslateApiRequest,
@@ -324,6 +348,28 @@ fn same_results_and_events(engine: Engine) {
     };
     let (l, r) = (run(local.as_ref()), run(&remote));
     assert_eq!(r.0.suggestions, ["We use the new contract."]);
+    assert_eq!(l, r);
+
+    // 009: the model part of a phrase search, checked where the model runs.
+    let run = |b: &dyn Backend| {
+        let mut events = Vec::new();
+        let mut p = b
+            .phrase_model(&phrase_req(), &CancelFlag::new(), &mut |e| events.push(e))
+            .unwrap();
+        p.model.ms = 0;
+        (p, events)
+    };
+    let (l, r) = (run(local.as_ref()), run(&remote));
+    assert_eq!(r.0.groups.len(), 1);
+    assert_eq!(
+        r.0.groups[0].results[0].sentence.as_deref(),
+        Some("We discussed the matter.")
+    );
+    assert_eq!(
+        r.0.groups[0].results.len(),
+        1,
+        "the second changed the sentence"
+    );
     assert_eq!(l, r);
 
     let mut info = remote.info().unwrap();
@@ -571,9 +617,13 @@ fn an_older_server_names_the_missing_operation() {
         let wordings = remote
             .write_wordings(&wordings_req(), &never, &mut |_| {})
             .unwrap_err();
+        let phrases = remote
+            .phrase_model(&phrase_req(), &never, &mut |_| {})
+            .unwrap_err();
         for (e, what) in [
             (check, "the AI writing check"),
             (wordings, "other wordings"),
+            (phrases, "phrase search"),
         ] {
             let want = format!("(OfflineGloss 0.0.9) does not offer {what}; update");
             assert!(e.to_string().contains(&want), "{e}");

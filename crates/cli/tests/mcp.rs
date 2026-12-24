@@ -197,7 +197,7 @@ fn tools_and_schemas() {
     let list = h.request("tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().unwrap();
     let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names.len(), 8, "{names:?}");
+    assert_eq!(names.len(), 9, "{names:?}");
     for n in [
         "lookup",
         "suggest",
@@ -205,6 +205,7 @@ fn tools_and_schemas() {
         "explain",
         "check_text",
         "suggest_wordings",
+        "find_phrases",
         "info",
     ] {
         assert!(names.contains(&n), "{names:?}");
@@ -520,4 +521,45 @@ fn writing_tools_without_a_model() {
     let mut h = Host::start(&env, &[]);
     let r = h.call("check_text", json!({"text": "We utilize it."}));
     assert!(text(&r).contains("off: simpler word"), "{}", text(&r));
+}
+
+/// 009 T048: `find_phrases` answers like `phrase --json`; without `ai` it needs no model.
+#[test]
+fn find_phrases_without_and_with_the_model() {
+    let env = Env::with_dicts();
+    offlinegloss_core::test_util::install_phrase_fixtures(&env.t.paths).unwrap();
+    let mut h = Host::start(&env, &[]);
+    let r = h.call("find_phrases", json!({"query": "issue"}));
+    assert!(!is_error(&r), "{r}");
+    let (code, cli) = env.json(&["phrase", "issue", "--json"]);
+    assert_eq!(code, 0);
+    assert_eq!(structured(&r), &cli);
+    assert!(text(&r).starts_with("synonym:\n"), "{}", text(&r));
+    assert!(text(&r).contains("- matter — unknown"), "{}", text(&r));
+
+    let r = h.call(
+        "find_phrases",
+        json!({"query": "request", "register": "formal"}),
+    );
+    assert!(text(&r).contains("[Polite request]"), "{}", text(&r));
+    assert!(!text(&r).contains("— neutral"), "{}", text(&r));
+
+    // The model part fails, the offline results stay.
+    let r = h.call("find_phrases", json!({"query": "issue", "ai": true}));
+    assert!(!is_error(&r), "{r}");
+    assert_eq!(structured(&r)["model"]["error"]["code"], "model_needed");
+    assert!(text(&r).contains("the model part failed: "), "{}", text(&r));
+
+    for (args, field) in [
+        (json!({"query": "issue", "kinds": ["simile"]}), "kinds:"),
+        (json!({"query": "issue", "register": "casual"}), "register:"),
+        (
+            json!({"query": "topic", "sentence": "We discussed the issue."}),
+            "not in the sentence",
+        ),
+    ] {
+        let r = h.call("find_phrases", args);
+        assert_eq!(error_code(&r), "invalid_input");
+        assert!(text(&r).contains(field), "{r}");
+    }
 }

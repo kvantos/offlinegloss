@@ -34,6 +34,9 @@ fn default_min_entries() -> u64 {
 pub enum Format {
     Cedict,
     Wiktextract,
+    /// WordNet in WN-LMF XML (Open English WordNet), built into a thesaurus
+    /// (specs/009-phrase-finder research R2).
+    Wnlmf,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -69,6 +72,23 @@ pub struct Output {
     pub source_url: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    /// `thesaurus` for WordNet outputs; dictionaries leave it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    /// Wiktextract source whose English forms and register tags are added to a
+    /// thesaurus (WordNet sources only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forms_source: Option<String>,
+}
+
+impl Output {
+    pub fn dict_kind(&self) -> offlinegloss_core::dict::ogdict::DictKind {
+        use offlinegloss_core::dict::ogdict::DictKind;
+        match self.kind.as_deref() {
+            Some("thesaurus") => DictKind::Thesaurus,
+            _ => DictKind::Dictionary,
+        }
+    }
 }
 
 impl Source {
@@ -115,6 +135,28 @@ impl SourcesFile {
             };
             if src.format == Format::Wiktextract && d.lang_code.is_none() {
                 bail!("dictionary '{}' needs lang_code (wiktextract source)", d.id);
+            }
+            if !matches!(d.kind.as_deref(), None | Some("thesaurus")) {
+                bail!("dictionary '{}': kind must be thesaurus or left out", d.id);
+            }
+            if src.format == Format::Wnlmf {
+                let ok = d.kind.as_deref() == Some("thesaurus")
+                    && d.forms_source.as_ref().is_some_and(|f| {
+                        self.sources
+                            .get(f)
+                            .is_some_and(|s| s.format == Format::Wiktextract)
+                    });
+                if !ok {
+                    bail!(
+                        "dictionary '{}' needs kind = \"thesaurus\" and a wiktextract forms_source",
+                        d.id
+                    );
+                }
+            } else if d.forms_source.is_some() {
+                bail!(
+                    "dictionary '{}': forms_source is for WordNet sources only",
+                    d.id
+                );
             }
         }
         Ok(())

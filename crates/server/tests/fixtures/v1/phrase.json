@@ -1,0 +1,70 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1/phrase",
+    "body": {
+      "query": "request",
+      "register": "formal"
+    }
+  },
+  "status": 200,
+  "response": {
+    "query": "request",
+    "base_form": null,
+    "groups": [
+      {
+        "kind": "bank",
+        "pos": null,
+        "meaning": "asking someone to do something, from direct to most polite",
+        "example": null,
+        "function": {
+          "id": "request",
+          "name": "Polite request"
+        },
+        "results": [
+          {
+            "text": "Would it be possible to …?",
+            "meaning": "asking politely whether something can be done",
+            "register": "formal",
+            "labels": [],
+            "example": "Would it be possible to send the report by Friday?",
+            "source": "phrase_bank",
+            "confirmed": null,
+            "level": 3,
+            "sentence": null
+          },
+          {
+            "text": "I would appreciate it if you could …",
+            "meaning": "a very polite request, often for something extra",
+            "register": "formal",
+            "labels": [],
+            "example": "I would appreciate it if you could send the report by Friday.",
+            "source": "phrase_bank",
+            "confirmed": null,
+            "level": 4,
+            "sentence": null
+          },
+          {
+            "text": "I would be grateful if you could …",
+            "meaning": "a very polite request, a little more formal",
+            "register": "formal",
+            "labels": [],
+            "example": "I would be grateful if you could send the report by Friday.",
+            "source": "phrase_bank",
+            "confirmed": null,
+            "level": 4,
+            "sentence": null
+          }
+        ]
+      }
+    ],
+    "hidden": 0,
+    "skipped": [
+      {
+        "check": "synonyms",
+        "reason": "no thesaurus installed"
+      }
+    ],
+    "model": null
+  }
+}

@@ -1,0 +1,27 @@
+---
+source: crates/cli/tests/phrase.rs
+expression: out
+---
+PHRASE BANK · request — asking someone to do something, from direct to most polite
+ 1 Please …                              neutral   a direct request
+     "Please send me the report by Friday."
+ 1 Can you …?                            informal  a direct request as a question
+     "Can you send me the report by Friday?"
+ 2 Could you …?                          neutral   a polite request; asks whether the person can
+     "Could you send me the report by Friday?"
+ 2 Would you …?                          neutral   a polite request; asks whether the person is willing, a little more direct
+     "Would you review the draft before Thursday?"
+ 2 I would like to …                     neutral   a polite way to say what you want
+     "I would like to discuss the budget this week."
+ 2 Could you also …?                     neutral   a second request after the first
+     "Could you also check the numbers in the second table?"
+ 3 Could you please …?                   neutral   a polite request with please
+     "Could you please send me the report by Friday?"
+ 3 Would you mind …ing?                  neutral   a polite request that is easy to refuse
+     "Would you mind sending me the report by Friday?"
+ 3 Would it be possible to …?            formal    asking politely whether something can be done
+     "Would it be possible to send the report by Friday?"
+ 4 I would appreciate it if you could …  formal    a very polite request, often for something extra
+     "I would appreciate it if you could send the report by Friday."
+ 4 I would be grateful if you could …    formal    a very polite request, a little more formal
+     "I would be grateful if you could send the report by Friday."

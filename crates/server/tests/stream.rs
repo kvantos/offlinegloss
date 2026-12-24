@@ -284,3 +284,56 @@ async fn a_long_check_streams_its_plan_and_progress() {
     assert_eq!(&plain, last);
     assert!(last["summary"]["sections"].as_array().unwrap().len() > 50);
 }
+
+// ------------------------------------------------------------------ 009: phrase finder
+
+fn phrase(parts: serde_json::Value) -> axum::http::Request<axum::body::Body> {
+    post(
+        "/v1/phrase",
+        &json!({"query": "issue", "sentence": PHRASE_SENTENCE, "parts": parts, "stream": true}),
+    )
+}
+
+#[tokio::test]
+async fn phrase_stream_starts_with_the_offline_results() {
+    let e = Env::with_phrases(phrase_script(), true);
+    let router = e.router();
+    let ev = send(&router, phrase(json!(["offline", "model"])))
+        .await
+        .events();
+    assert_eq!(event_names(&ev), ["phrases", "meta", "status", "done"]);
+    assert_eq!(ev[0].1["groups"][0]["kind"], "synonym");
+    let done = &ev.last().unwrap().1;
+    assert_eq!(done["groups"][0], ev[0].1["groups"][0]);
+    let mut plain = send(
+        &router,
+        post(
+            "/v1/phrase",
+            &json!({"query": "issue", "sentence": PHRASE_SENTENCE, "parts": ["offline", "model"]}),
+        ),
+    )
+    .await
+    .json();
+    plain["model"]["ms"] = done["model"]["ms"].clone();
+    assert_eq!(&plain, done);
+
+    // The model is loaded now; the offline part was not asked for, or only it.
+    let ev = send(&router, phrase(json!(["model"]))).await.events();
+    assert_eq!(event_names(&ev), ["meta", "done"]);
+    let ev = send(&router, phrase(json!(["offline"]))).await.events();
+    assert_eq!(event_names(&ev), ["phrases", "done"]);
+    assert_eq!(e.log_lines().len(), 4, "{:?}", e.log_lines());
+}
+
+#[tokio::test]
+async fn phrase_stream_without_a_model() {
+    let e = Env::with_phrases(phrase_script(), false);
+    let router = e.router();
+    let ev = send(&router, phrase(json!(["offline", "model"])))
+        .await
+        .events();
+    assert_eq!(event_names(&ev), ["phrases", "done"]);
+    assert_eq!(ev[1].1["model"]["error"]["code"], "model_needed");
+    let ev = send(&router, phrase(json!(["model"]))).await.events();
+    assert_eq!(event_names(&ev), ["error"]);
+}

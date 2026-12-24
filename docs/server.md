@@ -176,12 +176,12 @@ Tailscale or Caddy carry the traffic.
 
 OfflineGloss offers its dictionaries, translation and explanations to AI assistants as MCP
 tools: `lookup`, `suggest`, `translate`, `explain`, `info`, and for your own English texts
-`check_text` and `suggest_wordings`. There are two ways to connect.
+`check_text`, `list_sections`, `suggest_wordings` and `find_phrases`. There are two ways to connect.
 
 **On the same machine (stdio):** the assistant starts `offlinegloss mcp`. It uses this
 machine's dictionaries and models, or the configured server (`remote.url`) for whatever needs
-a model, exactly like the CLI. It needs no network for lookups and for `check_text` without
-`ai`.
+a model, exactly like the CLI. It needs no network for lookups, and for `check_text` and
+`find_phrases` without `ai`.
 
 ```sh
 claude mcp add offlinegloss -- offlinegloss mcp         # Claude Code
@@ -218,13 +218,19 @@ claude mcp add --transport http offlinegloss http://192.168.1.20:7737/mcp \
 ```
 
 Then ask, for example, "look up книгами with OfflineGloss" or "translate this paragraph to
-Chinese with OfflineGloss" or "check this email with OfflineGloss, also with AI". Tool results carry readable text and the same data as the HTTP
+Chinese with OfflineGloss" or "check this email with OfflineGloss, also with AI" or "find a
+more polite way to say 'send me the report' with OfflineGloss". Tool results carry readable text and the same data as the HTTP
 API; errors come back as tool errors with the same codes (`model_needed`, `busy`, …).
 Translations, explanations and the AI check report progress and stop when the assistant cancels.
 
 `check_text` gives the assistant findings with reasons, not a corrected text. Without `ai` it uses only
 the rules and answers at once; with `ai` a small model also reads the text, which takes about a minute
 for a long email and can be wrong ([what to expect](cli.md#with-the-language-model---ai)).
+
+`find_phrases` gives synonyms by sense and phrase bank phrases from the server's data at once
+(install `oewn-en` on the server for synonyms); with `ai` the model adds phrasings, idioms,
+phrasal verbs and sayings, or replacements that fit a `sentence`, in about 40 seconds. Model
+results carry a meaning, and idioms no dictionary lists are marked as not confirmed.
 
 ## Ollama as the engine
 

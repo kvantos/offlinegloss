@@ -466,3 +466,67 @@ fn cli_and_api_find_the_same() {
         assert_eq!(cli["findings"], api["findings"], "{}", t.id);
     }
 }
+
+// ------------------------------------------------------------------ 009 T049: phrase
+
+const SENTENCE: &str = "We discussed the issue.";
+const REPLACEMENTS: &str =
+    r#"{"results":[{"text":"matter","register":"neutral","sentence":"We discussed the matter."}]}"#;
+
+fn phrase_script() -> Script {
+    let mut s = script();
+    s.rules.insert(
+        0,
+        ScriptedRule {
+            contains: SENTENCE.into(),
+            seq2seq: false,
+            turn: ScriptedTurn::text(&[REPLACEMENTS]),
+        },
+    );
+    s
+}
+
+/// FR-021: synonyms from this machine's thesaurus, replacements from the server's model.
+#[test]
+fn phrase_asks_the_server_only_for_the_model_part() {
+    // The server has no thesaurus; this machine has.
+    let mut s = Served::start(&phrase_script(), &[]);
+    let c = client(Some(&s));
+    offlinegloss_core::test_util::install_phrase_fixtures(&c.t.paths).unwrap();
+    let (code, out, err) = c.run(&["phrase", "issue", "--in", SENTENCE, "--ai"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains("SYNONYMS"), "{out}");
+    assert!(out.contains("REPLACEMENTS (AI)"), "{out}");
+    assert!(out.contains("We discussed the matter."), "{out}");
+    assert!(err.contains(&format!("Asking gen @ {}", s.host())), "{err}");
+    s.lines.wait_for("phrase 200");
+
+    let (code, v) = c.json(&["phrase", "issue", "--in", SENTENCE, "--ai"]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["groups"][0]["kind"], "synonym");
+    assert_eq!(v["model"]["id"], "gen");
+    let last = v["groups"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!(last["results"][0]["source"], "model");
+
+    // Without --ai nothing goes to the server, and --local uses no server.
+    let (code, _, err) = c.run(&["phrase", "issue", "--ai", "--local", "--kind", "idiom"]);
+    assert_ne!(code, 0);
+    assert!(err.contains("model"), "{err}");
+}
+
+/// FR-021: an unreachable server keeps the offline results, and says what to do.
+#[test]
+fn a_missing_server_keeps_the_offline_phrases() {
+    let c = client(None);
+    offlinegloss_core::test_util::install_phrase_fixtures(&c.t.paths).unwrap();
+    configure(&c, &dead_url(), Some("t"));
+    let (code, out, err) = c.run(&["phrase", "issue", "--ai"]);
+    assert_eq!(code, 6, "{err}");
+    assert!(out.contains("SYNONYMS"), "{out}");
+    let want = "is unreachable; phrase search with the model needs the server or a local model (use --local)";
+    assert!(err.contains(want), "{err}");
+    let (code, v) = c.json(&["phrase", "issue", "--ai"]);
+    assert_eq!(code, 6);
+    assert_eq!(v["model"]["error"]["code"], "engine_unavailable");
+    assert_eq!(v["groups"][0]["kind"], "synonym");
+}
