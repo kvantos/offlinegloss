@@ -261,6 +261,7 @@ fn an_unreadable_answer_keeps_the_offline_results() {
     assert!(err.contains("could not be read"), "{err}");
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn on_a_terminal_nothing_found_asks_for_the_model() {
     let env = env_ai();
