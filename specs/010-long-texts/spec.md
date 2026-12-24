@@ -37,6 +37,12 @@ means its model part; "instant rules" means the part that needs no model.
   part of at most 2,000 characters made of whole sections; findings still name their section
   (research R5).
 
+### Changed after the evaluation (2026-12-24)
+
+- FR-007: in each part the model names the harshest sentence and judges it alone, because it misses
+  one harsh sentence when it judges the whole part (research F3). A tone that is too casual or too
+  formal is no longer looked for in long texts.
+
 ### Decided before this spec
 
 - 2026-12-16: Long texts are a feature of their own, not part of 008. Texts are split by section,

@@ -305,9 +305,10 @@ Reading in 89 requests (14 tone parts, frame, pairs, grammar). About 26 minutes.
 - Missing parts and the main message are judged from the start and the end of the text, where a
   report has its goal and its next steps. Evidence counts when it is there or when the text has
   figures elsewhere. A next step in the middle of a long report is not seen.
-- Tone is judged per part of up to 2,000 characters; the tone line names the first part that does
-  not fit. A tone or grammar finding says which section it is in.
-- Repeated sections: the six most alike pairs of sections are compared.
+- Tone: in each part of up to 2,000 characters the model names the harshest sentence and then judges
+  it alone. So harsh sentences are found, at most one per part, but not a tone that is too casual or
+  too formal. A tone or grammar finding says which section it is in.
+- Repeated sections: the six most alike pairs of sections are compared, by their words and figures.
 - What could not be read is listed at the end as `not read: …`, checks that did not run as
   `not run: …`, so that no finding is never mistaken for no problem.
 

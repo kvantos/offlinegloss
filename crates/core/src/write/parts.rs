@@ -24,6 +24,9 @@ const TITLE_CHARS: usize = 200;
 pub const PAIRS: usize = 6;
 pub const PAIR_MIN: f32 = 0.25;
 pub const PAIR_SURE: f32 = 0.5;
+/// Sections that share this many figures are asked, and are sure, whatever their words: a
+/// repeat in other words keeps its figures (research F2).
+pub const PAIR_FIGURES: usize = 3;
 
 /// Words that say nothing about what a section is about.
 const STOP_WORDS: &[&str] = &[
@@ -418,6 +421,36 @@ pub struct Pair {
     pub first: usize,
     pub second: usize,
     pub similarity: f32,
+    /// Figures both have ([`figures_of`]).
+    pub figures: usize,
+}
+
+impl Pair {
+    /// So much in common that quotes that cannot be placed still count.
+    pub fn sure(&self) -> bool {
+        self.similarity >= PAIR_SURE || self.figures >= PAIR_FIGURES
+    }
+
+    /// Words first; every shared figure counts like a tenth of the words.
+    fn rank(&self) -> f32 {
+        self.similarity + self.figures as f32 * 0.1
+    }
+}
+
+/// Figures that say something about a section: two or more digits, no years. Dates and small
+/// counts are in too many sections.
+fn figures_of(text: &str, span: &Span) -> BTreeSet<String> {
+    text[span.clone()]
+        .split_whitespace()
+        .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()))
+        .filter(|w| {
+            w.chars()
+                .all(|c| c.is_ascii_digit() || matches!(c, '.' | ','))
+        })
+        .filter(|w| w.chars().filter(char::is_ascii_digit).count() >= 2)
+        .filter(|w| !(w.len() == 4 && (w.starts_with("19") || w.starts_with("20"))))
+        .map(|w| w.replace(',', ""))
+        .collect()
 }
 
 fn words_of(text: &str, span: &Span, heading: &str) -> BTreeSet<String> {
@@ -433,35 +466,40 @@ fn words_of(text: &str, span: &Span, heading: &str) -> BTreeSet<String> {
     words
 }
 
-/// The [`PAIRS`] pairs of own sections (no summary, not section 0) with the most words in
-/// common, at least [`PAIR_MIN`]; ties in text order (R4).
+/// The [`PAIRS`] pairs of own sections (no summary, not section 0) with the most in common:
+/// at least [`PAIR_MIN`] of their words or [`PAIR_FIGURES`] figures; ties in text order (R4, F2).
 pub fn pairs(text: &str, sections: &[SectionInfo]) -> Vec<Pair> {
-    let own: Vec<(usize, BTreeSet<String>)> = sections
+    let own: Vec<(usize, BTreeSet<String>, BTreeSet<String>)> = sections
         .iter()
         .enumerate()
         .filter(|(_, s)| s.number > 0 && !s.summary)
-        .map(|(i, s)| (i, words_of(text, &s.span, &s.heading)))
+        .map(|(i, s)| {
+            let words = words_of(text, &s.span, &s.heading);
+            (i, words, figures_of(text, &s.span))
+        })
         .collect();
     let mut out = Vec::new();
-    for (x, (i, a)) in own.iter().enumerate() {
-        for (j, b) in &own[x + 1..] {
+    for (x, (i, a, a_figures)) in own.iter().enumerate() {
+        for (j, b, b_figures) in &own[x + 1..] {
             let union = a.union(b).count();
             if union == 0 {
                 continue;
             }
             let similarity = a.intersection(b).count() as f32 / union as f32;
-            if similarity >= PAIR_MIN {
+            let figures = a_figures.intersection(b_figures).count();
+            if similarity >= PAIR_MIN || figures >= PAIR_FIGURES {
                 out.push(Pair {
                     first: *i,
                     second: *j,
                     similarity,
+                    figures,
                 });
             }
         }
     }
     out.sort_by(|p, q| {
-        q.similarity
-            .total_cmp(&p.similarity)
+        q.rank()
+            .total_cmp(&p.rank())
             .then((p.first, p.second).cmp(&(q.first, q.second)))
     });
     out.truncate(PAIRS);
@@ -572,6 +610,24 @@ mod tests {
         assert_eq!(s[p[0].first].heading, "Billing system");
         assert_eq!(s[p[0].second].heading, "Invoice questions");
         assert!(p[0].similarity >= PAIR_MIN);
+    }
+
+    /// F2: "Billing questions" tells the facts of "Billing system" in other words.
+    #[test]
+    fn pairs_with_the_same_figures_are_asked() {
+        let t = "# R\n\nIntro.\n\n## Billing system\n\nThe tool started in 2026. We received 1,900 requests about invoices; 310 customers said that theirs was wrong, and in 120 cases they were right.\n\n## Team\n\nIn 2026 the team had 12 agents and 19 desks.\n\n## Complaints\n\nPeople wrote 1,900 times. Of 310 complaints, 120 were justified.\n";
+        let d = doc(t);
+        let s = sections(&d);
+        let p = pairs(t, &s);
+        assert_eq!(p.len(), 1, "{p:?}");
+        assert_eq!(s[p[0].second].heading, "Complaints");
+        assert!(p[0].similarity < PAIR_MIN && p[0].figures == 3 && p[0].sure());
+        let all = 0..t.len();
+        let f = figures_of(t, &all);
+        assert_eq!(
+            f.iter().collect::<Vec<_>>(),
+            ["12", "120", "19", "1900", "310"]
+        );
     }
 
     #[test]

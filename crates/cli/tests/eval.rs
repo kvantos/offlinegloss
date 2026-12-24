@@ -297,7 +297,7 @@ fn writing_set_has_its_own_report() {
     let out = dir.to_str().unwrap();
     let (code, stdout, err) = e.run(&["eval", "--only", "write", "--limit", "2", "--out", out]);
     assert_eq!(code, 0, "{err}");
-    assert!(err.contains("writing set v1"), "{err}");
+    assert!(err.contains("writing set v2"), "{err}");
     assert!(err.contains("[1/14] r1 (request)"), "{err}");
     assert!(stdout.starts_with("| Writing check |"), "{stdout}");
     // r1 misses `by_when`; r2 and the others are complete or are not.

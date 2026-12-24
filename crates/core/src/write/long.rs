@@ -7,8 +7,9 @@
 use std::time::Instant;
 
 use super::analyze::{
-    Analysis, Check, Checked, Findings, Runner, Step, contractions_finding, grammar_batch,
-    has_digit, intent_of, overlap_finding, parts_findings, tone_findings,
+    Analysis, Check, Checked, Findings, Runner, Step, ToneAnswer, contractions_finding,
+    grammar_batch, has_digit, intent_of, overlap_finding, parse_rude, parts_findings,
+    tone_findings,
 };
 use super::intent::Intent;
 use super::parts::{self, FRAME_END_CHARS, OPENING_CHARS, Piece, SectionInfo, TONE_PART_CHARS};
@@ -321,19 +322,29 @@ pub(super) fn analyze(
         }
     }
 
-    // The tone per part of whole sections (R5).
+    // The harshest sentence per part of whole sections (R5), confirmed alone (F3).
     let mut tone: Option<Tone> = None;
     let mut worst: Option<&'static str> = None;
     for t in &tones {
         let answer = long.ask(
             Kind::Tone,
             Check::Tone,
-            prompt::tone(audience, &t.text(text)),
+            prompt::harsh(audience, &t.text(text)),
             &t.sections,
             false,
-            |raw| checked.tone_in(raw, |p| t.contains(p.start)),
+            |raw| checked.harsh_in(raw, |p| t.contains(p.start)),
         )?;
         let Some(a) = answer else { continue };
+        let rude = match &a.place {
+            Some(p) => {
+                let sentence = checked.sentence_around(p);
+                long.run
+                    .ask(Check::Tone, prompt::rude(sentence), parse_rude)?
+                    .unwrap_or(false)
+            }
+            None => false,
+        };
+        let a = confirmed_tone(a, rude);
         let (f, verdict) = tone_findings(audience, &a);
         let mismatch = !verdict.fits;
         if mismatch && worst.is_none() {
@@ -373,7 +384,7 @@ pub(super) fn analyze(
             prompt::overlap(&pair_text),
             &[a.number, b.number],
             false,
-            |raw| checked.pair(raw, a, b, p.similarity),
+            |raw| checked.pair(raw, a, b, p.sure()),
         )?;
         if let Some(found) = answer {
             let found = long.add(found.map(|o| overlap_finding(&o)).into_iter().collect());
@@ -437,6 +448,25 @@ pub(super) fn analyze(
         not_read,
         sections,
     })
+}
+
+/// The tone of a part: that of its harshest sentence when it is rude, else it fits.
+fn confirmed_tone(a: ToneAnswer, rude: bool) -> ToneAnswer {
+    let [fits, _, blaming] = prompt::HARSH_TONES;
+    match (rude, a.tone == fits) {
+        (false, _) => ToneAnswer {
+            tone: fits,
+            place: None,
+            reason: None,
+        },
+        // Named as the harshest, called harmless, but rude on its own.
+        (true, true) => ToneAnswer {
+            tone: blaming,
+            reason: None,
+            ..a
+        },
+        (true, false) => a,
+    }
 }
 
 /// Whether a paragraph or list sentence outside the frame has a figure (R3).

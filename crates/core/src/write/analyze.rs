@@ -27,6 +27,9 @@ pub const SINGLE_REQUEST_CHARS: usize = 10_000;
 pub const MAX_LONG_CHARS: usize = 30_000;
 /// The main message is early when it is in one of the first sentences (FR-016).
 const EARLY_SENTENCES: usize = 3;
+/// A goal or next steps in a report need this many words of the text: one word ("inform")
+/// is somewhere in every long text (010 research F1).
+const PART_WORDS: usize = 3;
 /// The retry is not greedy: the same question would give the same unreadable answer.
 const RETRY_TEMPERATURE: f32 = 0.3;
 
@@ -218,6 +221,15 @@ pub fn parse_intent(raw: &str) -> Option<Intent> {
         .ok()
 }
 
+/// The answer of [`prompt::rude`].
+pub(super) fn parse_rude(raw: &str) -> Option<bool> {
+    match strip_think(raw).trim().trim_matches(['"', '.', '`']) {
+        s if s.eq_ignore_ascii_case("yes") => Some(true),
+        s if s.eq_ignore_ascii_case("no") => Some(false),
+        _ => None,
+    }
+}
+
 impl<'a> Checked<'a> {
     pub fn new(text: &'a str, email: bool) -> Self {
         Self {
@@ -228,7 +240,7 @@ impl<'a> Checked<'a> {
     }
 
     /// The whole sentence around `place`, at least `place` itself.
-    fn sentence_around(&self, place: &Span) -> &'a str {
+    pub(super) fn sentence_around(&self, place: &Span) -> &'a str {
         let s = self
             .doc
             .sentences()
@@ -281,6 +293,7 @@ impl<'a> Checked<'a> {
         match (intent, part) {
             (_, "by_when" | "when" | "return_date") => has_time(quote, self.lang),
             (_, "evidence") => has_digit(quote),
+            (Intent::Report, "goal" | "next_steps") => tokens(quote).len() >= PART_WORDS,
             (Intent::Request, "what") => in_sentence(&|s| asks(s, self.lang)),
             (Intent::Email, "action") => {
                 in_sentence(&|s| asks(s, self.lang) || has_phrase(s, &self.lang.no_action))
@@ -379,15 +392,15 @@ impl<'a> Checked<'a> {
     }
 
     /// The overlap answer for two sections asked alone (specs/010-long-texts research R4): one
-    /// quote in each. Quotes that cannot be placed still count when the sections share at
-    /// least [`super::parts::PAIR_SURE`] of their words; the places are then their headings.
+    /// quote in each. Quotes that cannot be placed still count when the pair is `sure`
+    /// ([`super::parts::Pair::sure`]); the places are then their headings.
     /// The outer `None`: the answer cannot be read; the inner one: no overlap.
     pub fn pair(
         &self,
         raw: &str,
         first: &super::parts::SectionInfo,
         second: &super::parts::SectionInfo,
-        similarity: f32,
+        sure: bool,
     ) -> Option<Option<OverlapAnswer>> {
         let v = json_value(raw, '{', '}')?;
         let field = |k: &str| v.get(k).and_then(Value::as_str);
@@ -421,7 +434,7 @@ impl<'a> Checked<'a> {
         let places = match places {
             Some([x, y]) if other_figures(of(&x), of(&y)) => return Some(None),
             Some(p) => p,
-            None if similarity >= super::parts::PAIR_SURE
+            None if sure
                 && rewritten()
                 && !first.heading_span.is_empty()
                 && !second.heading_span.is_empty() =>
@@ -438,20 +451,11 @@ impl<'a> Checked<'a> {
 
     /// `None`: the answer cannot be read.
     pub fn tone(&self, raw: &str) -> Option<ToneAnswer> {
-        self.tone_in(raw, |_| true)
-    }
-
-    /// [`Checked::tone`] for a part: the words count only where `within` says (010).
-    pub fn tone_in(&self, raw: &str, within: impl Fn(&Span) -> bool) -> Option<ToneAnswer> {
         let v = json_value(raw, '{', '}')?;
         let field = |k: &str| v.get(k).and_then(Value::as_str);
         let said = field("tone")?;
         let tone = *prompt::TONES.iter().find(|t| same_words(t, said))?;
-        let place = self
-            .quotes
-            .find(field("words")?)
-            .into_iter()
-            .find(|p| within(p));
+        let place = self.quotes.find(field("words")?).into_iter().next();
         // Small models call almost every text "demanding" but then quote nothing (S1).
         let verdict = match &place {
             Some(_) => tone,
@@ -464,6 +468,30 @@ impl<'a> Checked<'a> {
         Some(ToneAnswer {
             tone: verdict,
             place: place.filter(|_| verdict != prompt::TONES[0]),
+            reason,
+        })
+    }
+
+    /// The answer of [`prompt::harsh`]: the tone it says, with the place of the words also
+    /// when it fits, since [`prompt::rude`] decides. `None`: the answer cannot be read.
+    pub(super) fn harsh_in(&self, raw: &str, within: impl Fn(&Span) -> bool) -> Option<ToneAnswer> {
+        let v = json_value(raw, '{', '}')?;
+        let field = |k: &str| v.get(k).and_then(Value::as_str);
+        let said = field("tone")?;
+        let tone = *prompt::HARSH_TONES.iter().find(|t| same_words(t, said))?;
+        // A sentence longer than the answer may be is cut, often inside its last word.
+        let words = field("words")?;
+        let cut = words.rsplit_once(' ').map_or("", |(w, _)| w);
+        let place = [words, cut]
+            .iter()
+            .find_map(|q| self.find_part(q).into_iter().find(&within));
+        let reason = field("reason")
+            .map(str::trim)
+            .filter(|r| r.ends_with('.') && r.split(' ').count() > 1)
+            .map(str::to_owned);
+        Some(ToneAnswer {
+            tone,
+            place,
             reason,
         })
     }

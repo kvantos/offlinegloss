@@ -15,6 +15,7 @@ is stored (FR-029).
 | `FRAME_END_CHARS` | 1,500 | sections from the end in the frame (R3) |
 | `OPENING_CHARS` | 2,000 | text for the intent request in the long path |
 | `PAIRS` / `PAIR_MIN` / `PAIR_SURE` | 6 / 0.25 / 0.5 | pairs asked, smallest similarity asked, similarity at which unplaced quotes still count (R4) |
+| `PAIR_FIGURES` | 3 | shared figures from which a pair is asked and its unplaced quotes count, whatever the similarity (F2) |
 
 Characters are Unicode code points, as everywhere in 008.
 

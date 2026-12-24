@@ -196,6 +196,18 @@ user to try it.
 
 ---
 
+## Phase 9: Follow-ups after the merge
+
+From research.md E1 "Follow-up" and F; asked for by the maintainer on 2026-12-24.
+
+- [X] T061 [P] A goal and next steps need 3 words: `crates/core/src/write/analyze.rs`, test in `crates/core/tests/write_analyze.rs` (F1)
+- [X] T062 [P] Pairs by shared figures: `crates/core/src/write/parts.rs`, `analyze.rs`; tests there and in `crates/core/tests/write_analyze.rs` (F2)
+- [X] T063 Harsh sentences: `prompt::harsh` and `prompt::rude` in `crates/core/src/write/prompt.rs`, used in `long.rs`; snapshot and tests (F3)
+- [X] T064 The wording of the long evaluation texts (F4)
+- [X] T065 Evaluation of the long texts, results in research.md F5
+
+---
+
 ## Dependencies & Execution Order
 
 - **Setup → Foundational**: block everything.
