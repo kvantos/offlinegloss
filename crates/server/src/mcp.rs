@@ -944,6 +944,9 @@ fn phrases_text(r: &PhraseResult) -> String {
             if i.confirmed == Some(false) {
                 line.push_str(" (not confirmed)");
             }
+            if !i.also.is_empty() {
+                line.push_str(&format!(" (also in the dictionary: {})", i.also.join("; ")));
+            }
             if let Some(s) = &i.sentence {
                 line.push_str(&format!(" — \"{s}\""));
             }

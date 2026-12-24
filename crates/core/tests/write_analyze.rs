@@ -692,12 +692,13 @@ fn long_script(frame: &str) -> Script {
                 r#"{"first":"In the first six weeks we received 1,900 questions about invoices.","second":"From October, questions about invoices grew to 1,900 in six weeks.","same":"yes"}"#,
             ),
             rule("You check English grammar", "[]"),
+            rule("You judge one sentence", "yes"),
             rule(
                 "keep changing their wishes",
                 r#"{"words":"they can build the tools themselves","tone":"demanding","reason":"It sounds like a threat."}"#,
             ),
             rule(
-                "You judge the tone",
+                "You look for single sentences",
                 r#"{"words":"","tone":"fits","reason":"Plain and factual."}"#,
             ),
         ],
@@ -721,7 +722,8 @@ fn kinds(e: &ScriptedEngine) -> Vec<&'static str> {
             [
                 ("What kind of text", "intent"),
                 ("For each part, copy", "frame"),
-                ("You judge the tone", "tone"),
+                ("You look for single sentences", "tone"),
+                ("You judge one sentence", "rude"),
                 ("most alike", "pair"),
                 ("You check English grammar", "grammar"),
             ]
@@ -836,7 +838,9 @@ fn a_long_report_is_read_in_parts() {
     else {
         unreachable!()
     };
-    assert_eq!(*requests, r.len() - 1);
+    // Confirming a harsh sentence takes a second and is not planned.
+    let confirmed = k.iter().filter(|x| **x == "rude").count();
+    assert_eq!(*requests, r.len() - 1 - confirmed);
     assert_eq!(*parts, k.iter().filter(|x| **x == "tone").count());
     let progress: Vec<_> = steps
         .iter()
@@ -923,7 +927,7 @@ fn pairs_need_a_quote_in_each_section() {
             ),
             billing,
             invoices,
-            0.3,
+            false,
         )
         .unwrap()
         .unwrap();
@@ -936,14 +940,17 @@ fn pairs_need_a_quote_in_each_section() {
         "We got 1,900 invoice questions.",
         "We got 1,900 invoice questions.",
     );
-    assert_eq!(c.pair(&same, billing, invoices, 0.3), Some(None));
-    assert_eq!(c.pair(&same, billing, invoices, 0.9), Some(None));
+    assert_eq!(c.pair(&same, billing, invoices, false), Some(None));
+    assert_eq!(c.pair(&same, billing, invoices, true), Some(None));
     let elsewhere = answer("Eleven agents.", "Questions went to 1,900.");
-    assert_eq!(c.pair(&elsewhere, billing, invoices, 0.9), Some(None));
+    assert_eq!(c.pair(&elsewhere, billing, invoices, true), Some(None));
     // Rewritten quotes: only when the sections share most words; then the headings.
     let rewritten = answer("They got 1,900 questions.", "Questions went to 1,900.");
-    assert_eq!(c.pair(&rewritten, billing, invoices, 0.3), Some(None));
-    let sure = c.pair(&rewritten, billing, invoices, 0.6).unwrap().unwrap();
+    assert_eq!(c.pair(&rewritten, billing, invoices, false), Some(None));
+    let sure = c
+        .pair(&rewritten, billing, invoices, true)
+        .unwrap()
+        .unwrap();
     assert_eq!(&text[sure.places[0].clone()], "Billing");
     assert_eq!(&text[sure.places[1].clone()], "Invoices");
     assert_eq!(
@@ -951,11 +958,11 @@ fn pairs_need_a_quote_in_each_section() {
             r#"{"first":"","second":"","same":"no"}"#,
             billing,
             invoices,
-            0.9
+            true
         ),
         Some(None)
     );
-    assert_eq!(c.pair("nonsense", billing, invoices, 0.9), None);
+    assert_eq!(c.pair("nonsense", billing, invoices, true), None);
 }
 
 /// 010 US2 (FR-013–FR-015): only the chosen checks ask the model; a model check that cannot
@@ -1083,6 +1090,63 @@ fn the_start_and_the_end_reach_the_model() {
         frame.contains("This report explains our year") && frame.contains(LONG_NEXT),
         "{frame}"
     );
+}
+
+/// 010 research F3: the harshest sentence of a part counts only when it is rude on its own,
+/// whatever tone the first answer gave it.
+#[test]
+fn a_harsh_sentence_needs_confirmation() {
+    let tone_with = |tone: &str, rude: &str| {
+        let mut rules = long_script(&frame_answer(LONG_NEXT)).rules;
+        for r in &mut rules {
+            if r.contains == "You judge one sentence" {
+                r.turn = ScriptedTurn::text(&[rude]);
+            } else if r.contains == "keep changing their wishes" {
+                let answer = format!(
+                    r#"{{"words":"they can build the tools themselves","tone":"{tone}","reason":"It sounds like a threat."}}"#
+                );
+                r.turn = ScriptedTurn::text(&[&answer]);
+            }
+        }
+        let e = ScriptedEngine::new(Script {
+            rules,
+            ..Script::default()
+        });
+        let a = run(&e, &request(&long_report(true), Some(Intent::Report))).unwrap();
+        assert_eq!(kinds(&e).iter().filter(|k| **k == "rude").count(), 1);
+        let found: Vec<String> = a
+            .findings
+            .iter()
+            .filter(|f| f.category == Category::Tone)
+            .map(|f| f.rule.clone())
+            .collect();
+        (found, a.tone.unwrap().fits)
+    };
+    assert_eq!(
+        tone_with("demanding", "yes"),
+        (vec!["demanding".to_owned()], false)
+    );
+    assert_eq!(tone_with("demanding", "no"), (vec![], true));
+    assert_eq!(
+        tone_with("fits", "yes"),
+        (vec!["blaming".to_owned()], false)
+    );
+    assert_eq!(tone_with("fits", "no"), (vec![], true));
+}
+
+/// 010 research F1: one word that happens to be in a long text is no goal.
+#[test]
+fn a_goal_of_one_word_is_no_goal() {
+    let text = "# Move\n\nThe works council said that we inform people late. We moved 40 desks. Please approve the last costs by May.";
+    let c = Checked::new(text, false);
+    let missing = |goal: &str, next: &str| {
+        let raw = serde_json::json!({"goal": goal, "evidence": "We moved 40 desks.",
+            "next_steps": next, "main_message": ""});
+        c.parts(Intent::Report, &raw.to_string()).unwrap().missing
+    };
+    let next = "Please approve the last costs by May.";
+    assert_eq!(missing("inform", next), ["goal"]);
+    assert_eq!(missing("we inform people late", "costs"), ["next_steps"]);
 }
 
 /// 010 research R7: an answer the context cut is unreadable, never half a finding: the 008

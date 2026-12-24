@@ -210,7 +210,7 @@ The rules of the notes now apply to the bank: no contractions except in informal
 "must" or "should", no filler words such as "just" or "really", no exclamation marks. Phrase
 bank results now show their meaning in the CLI, like the model's. Eight more functions are
 wanted (opening, introducing, next steps, options, recommending, a problem, acknowledging,
-absence); they are a later piece of work.
+absence); they were added after the merge (Follow-ups, 4).
 
 **Rationale**: small, reviewed by hand, works on every device; the notes stay private (FR-023).
 
@@ -337,20 +337,41 @@ as slow and misses SC-003 clearly. Its replacements have the same grammar slips 
 a hand me understand", "much superior than"). E2B stays the recommended model. Rating sheet:
 `target/llm-check/phrase-eval/20261219T070049Z-gemma-4-e4b.md`.
 
-## Follow-ups (not in 009)
+## Follow-ups
 
-Found in the quickstart (T058) and the maintainer's rating (E1); none blocks the merge.
+Found in the quickstart (T058) and the maintainer's rating (E1); none blocked the merge. All were
+done after it (tasks T060–T064); what was decided stands under each.
 
 1. **The hint for a switched-off thesaurus.** With `oewn-en` installed but disabled, `phrase`
    says "No thesaurus installed: offlinegloss dict install oewn-en". It could say that the
    thesaurus is switched off and name `offlinegloss dict enable oewn-en`.
+   **Done**: `phrase::search_installed`, used by the CLI and the server; the reason in `skipped` is
+   `thesaurus switched off: <ids>`.
 2. **The query padded out in the model's results.** For an expression, the model often returns
    the query with words added: for "look into", three of five results were "look into
    something", "look into the details" and "look into the matter". Only exact repeats of the
    query are dropped today. The answer check could also drop a result that contains the whole
    query, or the prompt could ask for expressions without the query's words.
+   **Done** in the answer check, so the prompt and its evaluation (E1) stay valid: for a query of
+   two or more words, a result that contains the whole query is dropped (`padded`). An idiom that
+   the dictionary lists as an entry of its own stays ("give up the ghost" for "give up"), and so do
+   sayings. One-word queries are left alone: "work one's fingers to the bone" is a fair answer
+   for "work". Inflected forms of the query ("looking into it") are not recognised.
 3. **Expressions with more than one meaning.** The maintainer left 7 results unrated because the
    expression has other meanings than the one given ("lay out", "keep up with", "bring back",
    "knock out", "get through", "learn from", "take away"): a quarter of the phrasal verbs. A
    result could say "also means …" when the installed English dictionary (`wikt-en-en`) lists
    further senses; the confirmation check already looks up that entry.
+   **Done**: a result has `also`, at most two further meanings from the dictionary. The listed
+   meaning with the most words in common with the model's is taken to be the one given and left
+   out; obsolete, archaic, dated, historical and rare senses never count, nor do glosses without a
+   meaning ("Used other than figuratively …", "Alternative spelling of …"). When no listed meaning
+   shares a word with the model's, the first two are shown, and one of them can then be the given
+   meaning in other words ("put off": "to delay"), so the output says `also in the dictionary`.
+   Checked on the recorded answers of E1 with `wikt-en-en`: 122 results kept.
+4. **Eight more phrase bank functions**, wanted since the bank review (R6, T029): `opening`,
+   `introducing`, `next-steps`, `options`, `recommending`, `problem`, `acknowledging`, `absence`.
+   **Done**: 70 phrases, by the rules of the notes, which a test now checks for the whole bank. No
+   example shares more than a common frame ("I would like to introduce") with the notes. The
+   search word `introduce` moved from `announcement` to `introducing`. The maintainer has not
+   reviewed these phrases yet.

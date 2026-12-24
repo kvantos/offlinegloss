@@ -33,6 +33,15 @@ pub const FUNCTION_WORDS: &[&str] = &[
     "of", "on", "or", "so", "that", "the", "this", "to", "was", "with",
 ];
 
+/// Glosses of the English dictionary (Wiktionary) that tell no meaning start like this.
+pub const NO_MEANING: &[&str] = &[
+    "used other than",
+    "alternative",
+    "synonym of",
+    "misspelling of",
+    "see ",
+];
+
 /// Sense tags of the English dictionary that mean a register (as in the thesaurus build).
 pub fn register_of_tag(tag: &str) -> Option<Register> {
     match tag {

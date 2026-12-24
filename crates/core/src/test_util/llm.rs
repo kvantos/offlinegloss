@@ -640,7 +640,7 @@ pub fn eval_script() -> Script {
 /// request's system message, and the reply.
 pub const WRITE_TEXT: &str = "Hi Anna,\n\nWe utilize the new contract. Could you please \
                               check it? She have waited for long.\n\nBest regards,\nTom";
-pub const WRITE_ANSWERS: [(&str, &str); 5] = [
+pub const WRITE_ANSWERS: [(&str, &str); 6] = [
     ("What kind of text is this?", "request"),
     (
         "You check a text",
@@ -657,6 +657,11 @@ pub const WRITE_ANSWERS: [(&str, &str); 5] = [
     (
         "You help a writer",
         r#"{"wordings":["We use the new contract."]}"#,
+    ),
+    // The tone of a part of a long text.
+    (
+        "You look for single sentences",
+        r#"{"words":"","tone":"fits","reason":"Plain facts."}"#,
     ),
 ];
 

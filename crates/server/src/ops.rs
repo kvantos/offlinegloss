@@ -6,7 +6,6 @@ use offlinegloss_core::api::{
     API_VERSION, ApiError, ErrorCode, FindingsEvent, LookupParams, PhraseFunctions, PhrasesEvent,
     ServerInfo, StreamEvent, SuggestParams, SuggestResult, WordingsRequest, core_api_error,
 };
-use offlinegloss_core::dict::ogdict::DictKind;
 use offlinegloss_core::dict::{LookupQuery, LookupResult, lookup, registry};
 use offlinegloss_core::paths::Paths;
 use offlinegloss_core::phrase::{self, PhraseQuery, PhraseResult};
@@ -326,9 +325,7 @@ impl PhraseSearch {
         tokio::task::spawn_blocking(move || {
             let result = if query.has_part(phrase::Part::Offline) {
                 let db = UserDb::open(&paths.user_db())?;
-                let thesauri = registry::open_enabled_kind(&db, &paths, &[], DictKind::Thesaurus)?;
-                drop(db);
-                phrase::search_offline(&query, &thesauri)?
+                phrase::search_installed(&query, &db, &paths)?
             } else {
                 PhraseResult::empty(&query.query)
             };

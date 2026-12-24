@@ -482,6 +482,16 @@ pub fn fixture_thesaurus_en(paths: &Paths) -> Result<()> {
 /// `test-en-idioms`: an English dictionary with idioms, phrasal verbs and sayings, tagged
 /// as Wiktionary tags them, for confirming model results (009 research R5).
 pub fn fixture_en_idioms(paths: &Paths) -> Result<()> {
+    let several = |hw: &str, glosses: &[(&str, &str)]| {
+        let senses = glosses
+            .iter()
+            .map(|(gloss, tag)| Sense {
+                tags: vec![tag.to_string()],
+                ..sense(gloss, None)
+            })
+            .collect();
+        (entry(hw, &[], None, "verb", senses), vec![])
+    };
     let e = |hw: &str, pos: &str, tags: &[&str]| {
         let s = Sense {
             tags: tags.iter().map(|t| t.to_string()).collect(),
@@ -515,6 +525,26 @@ pub fn fixture_en_idioms(paths: &Paths) -> Result<()> {
             e("busy as a bee", "adj", &[]),
             e("start afresh", "verb", &[]),
             e("swamped", "adj", &["informal"]),
+            // More than one meaning (009 follow-up 3).
+            several(
+                "take away",
+                &[
+                    (
+                        "To remove something and put it in a different place.",
+                        "transitive",
+                    ),
+                    ("To subtract or diminish something.", "transitive"),
+                    ("To lead someone to another life.", "obsolete"),
+                    (
+                        "Used other than figuratively or idiomatically: see take, away.",
+                        "",
+                    ),
+                    (
+                        "To learn or understand the main point of an event.",
+                        "idiomatic",
+                    ),
+                ],
+            ),
         ],
     )
 }

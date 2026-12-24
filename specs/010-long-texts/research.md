@@ -379,3 +379,75 @@ an evaluation run of about three hours.
 pairs, grammar). About 25 minutes"; the CLI reported "AI check: 33 findings · 26 min". The laptop
 suspended for 53 min during the run; wall time minus the suspend was 24.5 min including loading the
 model. Under the 35-minute target.
+
+## F. Follow-ups of E1 (2026-12-24)
+
+The four follow-ups of E1, done after the merge (tasks T061–T065). Prompt version 4. The requests for
+texts up to 10,000 characters did not change.
+
+**F1. Short quotes for parts.** The goal and the next steps of a report count only with at least 3
+words of the text. In the recorded 008 answers (`final-gemma-4-e2b`, 8 reports) every accepted
+quote has more, so nothing changes there.
+
+**F2. Repeats in other words.** A repeat keeps its figures when it changes its words. Figures with two
+or more digits count, years do not. A pair is asked when its sections share 0.25 of their words
+**or 3 figures**, ranked by similarity plus 0.1 per shared figure; from 3 shared figures on, quotes
+the model rewrote still count, as from 0.5 similarity. On L3–L5 this asks all 7 planted pairs (before:
+5) and adds no other pair: the complete texts keep the single pair "Next steps" / "Next steps".
+
+**F3. Harsh sentences.** Asked for the tone of a part, the model judges the part. Three changes were
+tried on the 5 planted parts of L4B and L5B and on 4 to 5 clean parts:
+
+| Request | Planted parts found | False |
+|---|---|---|
+| Tone of the part (008 prompt), E1 | 2 of 7 | 0 |
+| Name the harshest sentence, then its tone | 5 of 5 | 2 of 4 |
+| The same, reason before the tone | 4 of 5 | 1 of 5 |
+
+Naming works, judging does not: "The landlord expects energy costs of about 2,100 euros a month" was
+called demanding. So the named sentence is judged again, alone, with yes or no (about 1 s):
+
+| Confirmation | Rude sentences confirmed | False |
+|---|---|---|
+| First wording | 5 of 8 | 0 of 10 |
+| With sarcasm in the question and two more examples | 8 of 10 | 0 of 10 |
+
+**Decision**: for parts of long texts, `prompt::harsh` names the harshest sentence and `prompt::rude`
+decides. Its answer wins over the first one in both directions. Missed: "It is not our fault that the
+warehouse cannot count" and "It would be nice if the managers read a report for once". The samples
+are small, and the wording was changed once after seeing the first misses. **Lost**: a part of a long
+text is no longer called too casual or too formal; that was never measured in long texts, and the
+note about contractions stays.
+
+**Alternatives**: asking the confirmation for every sentence (about 300 requests, 5 minutes more for
+30,000 characters, and more chances for false findings); more words in the instant rule `harsh`
+(finds words, not sarcasm).
+
+**F4. The wording of the long texts.** Twelve phrasings that were not clean English were changed in
+`long1`–`long6` ("4.3 of 5", "sick on 11.2 days", "all phones are encrypted since then", …). Planted
+problems, headings and all other texts are unchanged. The writing set is now version 2, so
+`eval compare` refuses to mix it with older runs.
+
+**F5. Evaluation (2026-12-24)**: `write check --ai --intent report --audience manager` with Gemma 4
+E2B, the same laptop, on the six long texts; `long5` with every check, the others without grammar.
+
+| | E1 | Now | Target |
+|---|---|---|---|
+| Missing parts, B texts | 3/6 | **5/6** (83 %) | ≥ 80 % (SC-002) — met |
+| Parts reported missing that are there, A texts | 0 | 0 | ≤ 20 % — met |
+| Main message placed right | 6/6 | 6/6 | — |
+| Planted harsh sentences | 2/7 | **7/7** | found in the first and the last third alike (SC-003) — met |
+| False tone findings | 0 | 0 in 6 texts | — |
+| Planted repeated sections | 3/7 | **7/7** | ≥ 70 % (SC-004) — met |
+| False repeated pairs | 0 | 0 in 6 texts | ≤ 1 per 3 texts — met |
+| Grammar changes in `long5` | not recorded per text; 100 in all six | 10 | — |
+| Time of `long5`, all checks | 1,147 s | 1,238 s | — |
+
+- The missed part: in long4 the next steps are still "The details are in the chapters above."
+- Of the 10 grammar changes, two are fair ("at its meeting", "made up the difference"); the rest are
+  the known errors of 008, such as changed tenses.
+- **What this does not show**: the fixes were made for these texts, whose B versions repeat the same
+  three harsh sentences and three pairs. Only the confirmation question was tried on sentences
+  outside them (F3). Real reports will do worse; the maintainer's own texts are the next test.
+- **Not run again**: the texts up to 10,000 characters. Their prompts did not change, and the only
+  check that did (F1) gives the same result on their recorded answers.

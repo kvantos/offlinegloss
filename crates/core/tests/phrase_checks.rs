@@ -61,6 +61,70 @@ fn duplicates_the_query_and_incomplete_results_are_dropped() {
     assert_eq!(c.dropped, 4);
 }
 
+/// Follow-up 2: the query with words added is not another way to say it, but an idiom of its
+/// own that contains the query is.
+#[test]
+fn the_query_padded_out_is_dropped() {
+    let (_t, d) = dicts();
+    let check = |q: &str, list: Vec<Raw>| {
+        let c = checks::check_ideas(&PhraseQuery::new(q), list, &d).unwrap();
+        let texts: Vec<_> = all(&c.groups).iter().map(|(_, i)| i.text.clone()).collect();
+        (texts, c.dropped_by.get("padded").copied().unwrap_or(0))
+    };
+    let n = Register::Neutral;
+    let (texts, padded) = check(
+        "look into",
+        vec![
+            raw(Kind::PhrasalVerb, "look into something", n),
+            raw(Kind::Idiom, "Look into the matter.", n),
+            raw(Kind::Phrasing, "look into the details", n),
+            raw(Kind::Phrasing, "examine closely", n),
+        ],
+    );
+    assert_eq!((texts, padded), (vec!["examine closely".to_owned()], 3));
+    let (texts, padded) = check(
+        "go back",
+        vec![
+            raw(Kind::Idiom, "go back to the drawing board", n),
+            raw(Kind::Idiom, "go back to the start", n),
+        ],
+    );
+    assert_eq!(texts, ["go back to the drawing board"]);
+    assert_eq!(padded, 1);
+    // One word: many real expressions contain it.
+    let (texts, padded) = check(
+        "work",
+        vec![raw(Kind::Idiom, "work my fingers to the bone", n)],
+    );
+    assert_eq!((texts.len(), padded), (1, 0));
+}
+
+/// Follow-up 3: other current meanings of an expression the dictionary lists.
+#[test]
+fn further_meanings_are_named() {
+    let (_t, d) = dicts();
+    let also = |text: &str, meaning: &str| {
+        let mut r = raw(Kind::PhrasalVerb, text, Register::Neutral);
+        r.meaning = Some(meaning.into());
+        let c = checks::check_ideas(&PhraseQuery::new("get"), vec![r], &d).unwrap();
+        find(&c.groups, text).unwrap().1.also.clone()
+    };
+    let remove = "to remove something and put it in a different place";
+    let subtract = "to subtract or diminish something";
+    let learn = "to learn or understand the main point of an event";
+    // The meaning the model gave is left out, and so is the obsolete one.
+    assert_eq!(
+        also("take away", "learn the main point from something"),
+        [remove, subtract]
+    );
+    assert_eq!(also("take away", "remove from a place"), [subtract, learn]);
+    // At most two, also when no listed meaning is close to the given one.
+    assert_eq!(also("take away", "steal"), [remove, subtract]);
+    // One meaning, or not listed.
+    assert!(also("put off", "delay").is_empty());
+    assert!(also("back out", "withdraw").is_empty());
+}
+
 #[test]
 fn phrasal_verbs_of_the_wrong_shape_are_relabelled() {
     let (_t, d) = dicts();

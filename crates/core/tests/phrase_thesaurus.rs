@@ -1,11 +1,13 @@
 //! 009 T013: synonyms from the fixture thesaurus (spec US1; data-model.md §2; research R3).
 
 use offlinegloss_core::dict::ogdict::DictKind;
-use offlinegloss_core::dict::registry::{OpenDict, open_enabled_kind};
+use offlinegloss_core::dict::registry::{self, OpenDict, open_enabled_kind};
 use offlinegloss_core::phrase::{
-    Group, Kind, NO_THESAURUS, PhraseQuery, PhraseResult, Register, Source, search_offline,
+    self, Group, Kind, NO_THESAURUS, PhraseQuery, PhraseResult, Register, Source, THESAURUS_OFF,
+    search_offline,
 };
 use offlinegloss_core::test_util::{TestData, install_phrase_fixtures};
+use offlinegloss_core::userdata::db::UserDb;
 
 fn data() -> TestData {
     let t = TestData::new();
@@ -152,6 +154,23 @@ fn unknown_word_and_no_thesaurus() {
         ("synonyms", NO_THESAURUS)
     );
     drop(empty);
+}
+
+/// Follow-up 1: installed, but switched off.
+#[test]
+fn a_switched_off_thesaurus_is_named() {
+    let t = data();
+    let db = UserDb::open(&t.paths.user_db()).unwrap();
+    let reasons = |db: &UserDb| -> Vec<String> {
+        let r = phrase::search_installed(&PhraseQuery::new("issue"), db, &t.paths).unwrap();
+        r.skipped.into_iter().map(|s| s.reason).collect()
+    };
+    assert!(reasons(&db).is_empty());
+    let id = thesauri(&t)[0].id.clone();
+    registry::set_enabled(&db, &id, false).unwrap();
+    assert_eq!(reasons(&db), [format!("{THESAURUS_OFF}{id}")]);
+    registry::remove(&db, &t.paths, &id).unwrap();
+    assert_eq!(reasons(&db), [NO_THESAURUS]);
 }
 
 #[test]

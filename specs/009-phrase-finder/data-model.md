@@ -29,7 +29,7 @@ Not English (R7 of 001's language detection: any Han or Cyrillic character): `in
 | `base_form` | the headword found when the query is an inflected form ("issued" → "issue"), else null |
 | `groups` | ordered list of **Group**; synonyms first, then phrase bank, then model kinds in the order phrasing, idiom, phrasal verb, saying |
 | `hidden` | number of senses and synonyms left out (cut lists, dated, offensive); 0 with `all` |
-| `skipped` | checks that did not run, e.g. `{"check":"synonyms","reason":"no thesaurus installed"}` |
+| `skipped` | checks that did not run, e.g. `{"check":"synonyms","reason":"no thesaurus installed"}`; `thesaurus switched off: oewn-en` when it is installed but disabled |
 | `model` | as in 008 (`id`, `reason`, `notes`, `ms`, `error`); null without the model part |
 
 **Group**
@@ -56,6 +56,7 @@ Not English (R7 of 001's language detection: any Han or Cyrillic character): `in
 | `confirmed` | idiom, phrasal verb and saying from the model: true when an installed English dictionary has the expression (R5); null otherwise |
 | `level` | bank `request` only: politeness 1 (direct) to 4 (most polite) |
 | `sentence` | US4 only: the user's sentence with only the marked words replaced |
+| `also` | idiom, phrasal verb and saying from the model: at most two further meanings the dictionary lists; left out of the JSON when empty (Follow-ups 3) |
 
 Ordering inside a synonym group: register `unknown`/`neutral`/`formal`, then `informal`, then
 `dated`, then `offensive` (edge case "offensive words"). Duplicates (case-insensitive) are removed,
@@ -65,7 +66,8 @@ the first kept.
 
 1. Drop a result whose `text` equals the query or the marked word, or repeats an earlier one
    (compared without case, extra spaces and final punctuation), and a result of a kind that was
-   not asked for (also after check 5); at most 3 per kind (2 sayings).
+   not asked for (also after check 5); at most 3 per kind (2 sayings). For a query of two or more
+   words also a result that only adds words to it (Follow-ups 2).
 2. Drop a result without `meaning` (ideas) or without `sentence` (US4).
 3. US4: drop a result whose `sentence` differs from the user's sentence outside the marked span,
    compared after normalizing spaces and quotes, or whose `text` is not what stands in the span
@@ -118,7 +120,8 @@ shorter form of it (queries of at least 5 characters) → that function, with a 
 
 Starting functions (design inputs §7): `adding`, `comparing`, `contrast`, `cause`, `result`,
 `example`, `sequence`, `summary`, `request`, `apology`, `appreciation`, `wishes`, `announcement`,
-`reminder`, `agreeing`, `disagreeing`.
+`reminder`, `agreeing`, `disagreeing`. Added after the merge (research, Follow-ups 4): `opening`,
+`introducing`, `next-steps`, `options`, `recommending`, `problem`, `acknowledging`, `absence`.
 
 ## 5. Model requests
 

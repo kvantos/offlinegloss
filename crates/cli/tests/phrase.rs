@@ -94,7 +94,7 @@ fn functions_list() {
     );
     let (_, out, _) = env.run(&["--json", "phrase", "--functions"]);
     let v: Value = serde_json::from_str(&out).unwrap();
-    assert_eq!(v["functions"].as_array().unwrap().len(), 16);
+    assert_eq!(v["functions"].as_array().unwrap().len(), 24);
 }
 
 #[test]
@@ -104,6 +104,20 @@ fn without_thesaurus_the_bank_still_works() {
     assert_eq!(code, 0, "{err}");
     assert!(err.contains("offlinegloss dict install oewn-en"), "{err}");
     assert!(out.contains("PHRASE BANK · contrast"), "{out}");
+}
+
+#[test]
+fn a_switched_off_thesaurus_is_not_called_missing() {
+    let env = env();
+    let (code, _, err) = env.run(&["dict", "disable", "test-thesaurus-en"]);
+    assert_eq!(code, 0, "{err}");
+    let (code, _, err) = env.run(&["phrase", "however"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        err.contains("switched off: offlinegloss dict enable test-thesaurus-en"),
+        "{err}"
+    );
+    assert!(!err.contains("dict install"), "{err}");
 }
 
 #[test]

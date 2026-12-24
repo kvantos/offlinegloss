@@ -259,11 +259,13 @@ impl Worker {
         if s.shutting_down.load(Ordering::SeqCst) {
             return Err(shutting_down_error());
         }
-        let cancel = CancelFlag::new();
+        // Before the job is sent: when the caller leaves while it is handed over, this future
+        // is dropped, and the guard with it cancels the job.
+        let guard = CancelGuard(CancelFlag::new());
         let (tx, rx) = mpsc::unbounded_channel();
         let job = Job {
             request,
-            cancel: cancel.clone(),
+            cancel: guard.0.clone(),
             tx,
             _permit: permit,
         };
@@ -275,10 +277,7 @@ impl Worker {
         if !sent {
             return Err(shutting_down_error());
         }
-        Ok(JobHandle {
-            rx,
-            guard: CancelGuard(cancel),
-        })
+        Ok(JobHandle { rx, guard })
     }
 
     /// Stops taking jobs, cancels the running one (its caller gets the shutdown error) and

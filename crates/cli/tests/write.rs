@@ -647,7 +647,7 @@ fn long_env() -> Env {
             ),
             rule("most alike", r#"{"first":"","second":"","same":"no"}"#),
             rule("You check English grammar", "[]"),
-            rule("You judge the tone", FITS),
+            rule("You look for single sentences", FITS),
         ],
         ..Script::default()
     });

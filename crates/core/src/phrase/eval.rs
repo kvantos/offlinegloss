@@ -441,6 +441,7 @@ fn seconds(s: Option<f64>) -> String {
 fn check_label(check: &str) -> &str {
     match check {
         "repeat" => "repeat or the query itself",
+        "padded" => "the query with words added",
         "incomplete" => "meaning, example or sentence missing",
         "changed_sentence" => "sentence changed outside the word",
         "register" => "other register than asked",

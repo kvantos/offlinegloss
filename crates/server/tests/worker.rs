@@ -343,6 +343,41 @@ async fn leaving_stops_all_requests_of_an_analysis() {
     assert_eq!(left, 2, "{log:?}");
 }
 
+/// A client that leaves while its job is handed to the worker cancels it too: the future of
+/// `submit` is dropped before there is a handle.
+#[test]
+fn leaving_while_the_job_is_handed_over_cancels_it() {
+    use offlinegloss_server::worker::JobRequest;
+    let e = Env::new(slow_rule_script());
+    let job = |text: &str| {
+        JobRequest::Translate(serde_json::from_value(body(text, false)).expect("a request"))
+    };
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .max_blocking_threads(1)
+        .enable_all()
+        .build()
+        .unwrap();
+    rt.block_on(async {
+        let worker = offlinegloss_server::Worker::start(e.backend(), waits(10_000));
+        // The only blocking thread is taken, so handing over waits.
+        let (free, taken) = std::sync::mpsc::channel::<()>();
+        let blocker = tokio::task::spawn_blocking(move || taken.recv());
+        {
+            let submit = worker.submit(job(SLOW));
+            tokio::pin!(submit);
+            let early = tokio::time::timeout(Duration::from_millis(50), submit.as_mut()).await;
+            assert!(early.is_err(), "the job is still being handed over");
+        }
+        free.send(()).unwrap();
+        blocker.await.unwrap().unwrap();
+        let t = Instant::now();
+        let quick = worker.submit(job("Я читаю книгу.")).await.unwrap();
+        quick.finish(|_| {}).await.unwrap();
+        assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
+    });
+}
+
 /// 010 US4 (FR-023, SC-008): a request that arrives during a writing check runs after the
 /// check's current request, not after the whole check, and gets no `busy` while it waits
 /// behind a check request, even past `queue_wait`.
