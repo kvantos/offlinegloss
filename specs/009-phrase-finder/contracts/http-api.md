@@ -33,7 +33,10 @@ never waits for a running generation (FR-020). Field rules: data-model.md §1.
 
 - With `sentence`, model results are of kind `phrasing` and carry `sentence`.
 - `function` (bank groups): `{ "id": "request", "name": "Polite request" }`.
-- `skipped`: e.g. `{"check":"synonyms","reason":"no thesaurus installed"}`.
+- `skipped`: e.g. `{"check":"synonyms","reason":"no thesaurus installed"}`, or `thesaurus switched
+  off: oewn-en`.
+- `also` (added after 009): further meanings of a model expression in the dictionary; absent when
+  there are none.
 - **The model part failed**: with `offline` also requested, status 200 with the offline results and
   `model.error` = `{"code","message"}`; with `["model"]` alone, the error response of 003.
 - `query` not English, empty, over 200 characters, or not in `sentence`: `invalid_input`.

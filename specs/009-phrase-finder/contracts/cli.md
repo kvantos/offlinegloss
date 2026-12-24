@@ -105,6 +105,8 @@ modal verb: verb; an article or possessive: noun), all classes otherwise; withou
 followed by "Fit to the sentence was not checked: add --ai." `--in` with only model kinds other
 than `phrasing` exits 2: the model gives replacements, which are of kind `phrasing`.
 
+- When the dictionary lists a model expression with further meanings, a line below the example
+  names up to two: `also in the dictionary: to subtract something`.
 - Results go to stdout; notes (base form, hidden count, loading, skipped parts) to stderr. A
   sense without synonyms in WordNet is not shown.
 - Register words and `(AI)`, `(not confirmed)` are text, not only color.

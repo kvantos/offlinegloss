@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use offlinegloss_core::phrase::bank::{self, How};
 use offlinegloss_core::phrase::{Kind, PhraseQuery, Register, Source, search_offline};
 
-const STARTING: [&str; 16] = [
+const FUNCTIONS: [&str; 24] = [
     "adding",
     "comparing",
     "contrast",
@@ -22,6 +22,14 @@ const STARTING: [&str; 16] = [
     "reminder",
     "agreeing",
     "disagreeing",
+    "opening",
+    "introducing",
+    "next-steps",
+    "options",
+    "recommending",
+    "problem",
+    "acknowledging",
+    "absence",
 ];
 
 #[test]
@@ -29,7 +37,7 @@ fn shipped_bank_is_complete() {
     let all = bank::all();
     let ids: HashSet<&str> = all.iter().map(|f| f.id.as_str()).collect();
     assert_eq!(ids.len(), all.len(), "ids are unique");
-    for id in STARTING {
+    for id in FUNCTIONS {
         assert!(ids.contains(id), "missing function {id}");
     }
     let mut names = HashSet::new();
@@ -66,6 +74,39 @@ fn shipped_bank_is_complete() {
     assert!((1..=4).all(|l| levels.contains(&l)));
 }
 
+/// The rules of the maintainer's notes (009 T029), which hold for the whole bank.
+#[test]
+fn the_bank_follows_the_writing_rules() {
+    for f in bank::all() {
+        for p in &f.phrases {
+            let text = format!("{} {}", p.text, p.example).to_lowercase();
+            let has = |w: &str| {
+                text.split(|c: char| !c.is_alphanumeric() && c != '\'')
+                    .any(|x| x == w)
+            };
+            assert!(!text.contains('!'), "{}: {}", f.id, p.text);
+            for w in ["must", "should", "really"] {
+                assert!(!has(w), "{}: {} has \"{w}\"", f.id, p.text);
+            }
+            assert!(
+                !has("just") || p.text.starts_with("just as"),
+                "{}: {}",
+                f.id,
+                p.text
+            );
+            let short = ["n't", "'ll", "'m", "'re", "'ve", "'d", "let's", "it's"]
+                .iter()
+                .any(|c| text.contains(c));
+            assert!(
+                !short || p.register == Register::Informal,
+                "{}: \"{}\" has a short form",
+                f.id,
+                p.text
+            );
+        }
+    }
+}
+
 fn matched(q: &str) -> Vec<(String, How)> {
     bank::find(q)
         .into_iter()
@@ -88,6 +129,17 @@ fn matching_by_id_alias_phrase_and_distance() {
         matched("appreciaton"),
         [("appreciation".to_owned(), How::Close)]
     );
+    // The functions added after 009.
+    for (q, id) in [
+        ("introduce", "introducing"),
+        ("out-of-office", "absence"),
+        ("next step", "next-steps"),
+        ("next steps", "next-steps"),
+        ("suggestion", "options"),
+        ("recommend", "recommending"),
+    ] {
+        assert_eq!(matched(q)[0].0, id, "{q}");
+    }
     // Short queries are not matched by distance; nothing for unrelated words.
     assert!(matched("qzx").is_empty());
     assert!(matched("kubelet").is_empty());

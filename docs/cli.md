@@ -396,7 +396,7 @@ offlinegloss phrase --functions                        # the phrase bank's funct
 ```
 
 Finds synonyms for a word or expression, polite and formal ways to do something in writing
-(ask, thank, refuse, remind: the *phrase bank*), and, with `--ai`, other phrasings of an idea,
+(ask, thank, refuse, remind, introduce, recommend, report a problem: the *phrase bank*), and, with `--ai`, other phrasings of an idea,
 idioms, phrasal verbs and sayings. Each result has its register (`formal`, `neutral`,
 `informal`), and model results a meaning and an example. English only.
 
@@ -429,7 +429,7 @@ PHRASAL VERBS (AI)
 ```
 
 - Synonyms need the thesaurus: `offlinegloss dict install oewn-en` (12 MB download, 61 MB
-  installed). Inflected forms (`issues`, `began`) find their base form. The phrase bank is part of
+  installed); after `dict disable oewn-en`, `dict enable oewn-en` brings them back. Inflected forms (`issues`, `began`) find their base form. The phrase bank is part of
   the program and needs nothing.
 - An idiom, phrasal verb or saying is *confirmed* when an installed English dictionary
   (`wikt-en-en`) lists it; otherwise it is marked `(not confirmed)`. A saying no dictionary lists is
@@ -438,8 +438,9 @@ PHRASAL VERBS (AI)
   with each; a replacement that changes anything else in the sentence is dropped. Grammar around the
   word is not checked: "help me understand" does not take "explain" instead of "help".
 - The model part takes about 40 seconds for an idea and 10 seconds for a sentence on a laptop
-  CPU with Gemma 4 E2B. A small model is sometimes wrong, and a phrasal verb often has other
-  meanings than the one given: read the meaning before you use it.
+  CPU with Gemma 4 E2B. A small model is sometimes wrong: read the meaning before you use it. When
+  the dictionary lists an expression with other meanings too, a line `also in the dictionary:
+  …` names up to two of them. One can be the given meaning in other words.
 - Nothing is written to the history. With `--ai` the options of `explain` apply (`--model`,
   `--server`, `--local`, …); a home server gets only the model part.
 - No results and no `--ai`: on a terminal, `Ask the model? [y/N]`.

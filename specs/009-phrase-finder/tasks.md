@@ -202,6 +202,19 @@ clients pass (quickstart §5).
 
 ---
 
+## Phase 9: Follow-ups after the merge
+
+From research.md "Follow-ups"; asked for by the maintainer on 2026-12-24.
+
+- [X] T060 [P] A switched-off thesaurus is named with `dict enable`: `phrase::search_installed` in `crates/core/src/phrase/mod.rs`, used by `crates/cli/src/cmd/phrase.rs` and `crates/server/src/ops.rs`; tests in `crates/core/tests/phrase_thesaurus.rs` and `crates/cli/tests/phrase.rs`
+- [X] T061 [P] Drop the query padded out (`padded`) in `crates/core/src/phrase/checks.rs`; tests in `crates/core/tests/phrase_checks.rs`
+- [X] T062 `also`: further dictionary meanings of an expression, in `crates/core/src/phrase/checks.rs`, the CLI output and the MCP text; tests in `crates/core/tests/phrase_checks.rs`
+- [X] T063 Eight more functions in `crates/core/src/phrase/en/bank.json`; a test for the rules of the notes in `crates/core/tests/phrase_bank.rs`
+- [X] T064 [P] `docs/api.md`, `docs/cli.md`, `docs/roadmap.md`, contracts and data model
+- [ ] T065 Maintainer: review the 70 new phrases, as in T029
+
+---
+
 ## Dependencies & Execution Order
 
 - **Setup (Phase 1)** → **Foundational (Phase 2)** → stories.

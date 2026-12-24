@@ -599,11 +599,14 @@ curl -s -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
 - `register` of a result is `formal`, `neutral`, `informal` or `unknown`; `labels` are the
   thesaurus's own labels, such as `dated`.
 - `source` is `thesaurus`, `phrase_bank` or `model`. A model result has `confirmed`: `true` when
-  an installed dictionary lists it, `false` when none does.
+  an installed dictionary lists it, `false` when none does. When the dictionary lists it with more
+  meanings than the one given, `also` names up to two of them (`"also": ["to subtract
+  something"]`); otherwise the field is absent.
 - `base_form`: the word that was searched when `query` is an inflected form, such as `improve`
   for `improved`.
 - `hidden`: results left out (other senses, dated and offensive words); `all` shows them.
-- `skipped` lists what did not run and why, for example `synonyms` without a thesaurus.
+- `skipped` lists what did not run and why, for example `synonyms` without a thesaurus,
+  or with one that is switched off.
 
 With a sentence and the model part:
 

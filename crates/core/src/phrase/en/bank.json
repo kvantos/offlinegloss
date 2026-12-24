@@ -207,7 +207,7 @@
       "id": "announcement",
       "name": "Announcement",
       "description": "telling people about news, a change or an event",
-      "aliases": ["announce", "announcing", "news", "introduce", "invite", "invitation", "launch", "event", "update", "inform", "welcome"],
+      "aliases": ["announce", "announcing", "news", "invite", "invitation", "launch", "event", "update", "inform", "welcome"],
       "phrases": [
         {"text": "I am pleased to announce that …", "meaning": "sharing good news", "register": "formal", "example": "I am pleased to announce that Maria has joined the team."},
         {"text": "Please join me in welcoming …", "meaning": "introducing a new person", "register": "neutral", "example": "Please join me in welcoming Ken to the support team."},
@@ -266,6 +266,140 @@
         {"text": "With respect, …", "meaning": "formal, firm disagreement; can sound cold", "register": "formal", "example": "With respect, the numbers do not support that."},
         {"text": "I'd push back on that.", "meaning": "direct but not rude disagreement", "register": "informal", "example": "I'd push back on that; the users asked for it."},
         {"text": "I would suggest … instead.", "meaning": "disagreeing by proposing something else", "register": "neutral", "example": "I would suggest a shorter trial instead."}
+      ]
+    },
+    {
+      "id": "opening",
+      "name": "Opening and purpose",
+      "description": "saying why you write, in the first lines",
+      "aliases": ["purpose", "opening line", "opening lines", "first line", "reason for writing", "beginning"],
+      "phrases": [
+        {"text": "I am writing to ask about …", "meaning": "opening with a question", "register": "neutral", "example": "I am writing to ask about the training dates in June."},
+        {"text": "I am writing to let you know that …", "meaning": "opening with news", "register": "neutral", "example": "I am writing to let you know that the delivery arrived this morning."},
+        {"text": "I am writing about …", "meaning": "naming the topic", "register": "neutral", "example": "I am writing about your order of 3 March."},
+        {"text": "I am writing with regard to …", "meaning": "naming the topic, often in a letter", "register": "formal", "example": "I am writing with regard to the offer you sent in April."},
+        {"text": "This email is about …", "meaning": "naming the topic in one line", "register": "neutral", "example": "This email is about the new opening hours."},
+        {"text": "The purpose of this report is to …", "meaning": "saying the goal of a document", "register": "formal", "example": "The purpose of this report is to compare the two suppliers."},
+        {"text": "Following our call, …", "meaning": "linking to a recent conversation", "register": "neutral", "example": "Following our call, here are the three dates we discussed."},
+        {"text": "A quick question about …", "meaning": "opening a short question", "register": "informal", "example": "A quick question about the invoice: is the date right?"}
+      ]
+    },
+    {
+      "id": "introducing",
+      "name": "Introducing people",
+      "description": "introducing yourself, or two people to each other",
+      "aliases": ["introduce", "introduction", "introductions", "introduce myself", "introduce yourself", "new colleague"],
+      "phrases": [
+        {"text": "I would like to introduce …", "meaning": "presenting a person to others", "register": "neutral", "example": "I would like to introduce Lena, our new project manager."},
+        {"text": "Allow me to introduce …", "meaning": "a very formal introduction", "register": "formal", "example": "Allow me to introduce Dr Weber, the head of the laboratory."},
+        {"text": "Let me introduce myself.", "meaning": "starting to say who you are", "register": "neutral", "example": "Let me introduce myself. I am Omar, and I run the support team."},
+        {"text": "My name is … and I …", "meaning": "saying who you are and what you do", "register": "neutral", "example": "My name is Ines and I look after the website."},
+        {"text": "I am the new …", "meaning": "saying your role when you are new", "register": "neutral", "example": "I am the new contact for your orders."},
+        {"text": "Meet …", "meaning": "a short, friendly introduction", "register": "informal", "example": "Meet Paul, who joined the design team on Monday."},
+        {"text": "I would like to put you in touch with …", "meaning": "connecting two people", "register": "neutral", "example": "I would like to put you in touch with Sara, who knows the contract well."},
+        {"text": "… will be your contact for …", "meaning": "saying whom to ask from now on", "register": "neutral", "example": "Nadia will be your contact for all questions about travel."}
+      ]
+    },
+    {
+      "id": "next-steps",
+      "name": "Next steps",
+      "description": "saying who does what and by when, and whether an answer is needed",
+      "aliases": ["next step", "action", "actions", "action item", "action items", "to do", "who does what", "by when"],
+      "phrases": [
+        {"text": "The next step is to …", "meaning": "saying what happens now", "register": "neutral", "example": "The next step is to test the form with five customers."},
+        {"text": "Could you send … by …?", "meaning": "asking for something with a date", "register": "neutral", "example": "Could you send the signed form by Thursday?"},
+        {"text": "I will … by …", "meaning": "promising your own part with a date", "register": "neutral", "example": "I will finish the slides by noon on Friday."},
+        {"text": "… will take care of …", "meaning": "saying who does a task", "register": "neutral", "example": "Mia will take care of the room and the screens."},
+        {"text": "Please let me know by … whether …", "meaning": "asking for a decision with a date", "register": "neutral", "example": "Please let me know by Tuesday whether the date suits you."},
+        {"text": "Once …, we will …", "meaning": "saying that one step waits for another", "register": "neutral", "example": "Once the contract is signed, we will order the parts."},
+        {"text": "If I do not hear from you by …, I will …", "meaning": "saying what happens without an answer; can sound impatient", "register": "neutral", "example": "If I do not hear from you by Friday, I will book the smaller room."},
+        {"text": "No reply is needed.", "meaning": "saying that the message is only for information", "register": "neutral", "example": "The office is closed on Monday. No reply is needed."},
+        {"text": "Over to you.", "meaning": "saying that the other person is next", "register": "informal", "example": "The draft is in the folder. Over to you."}
+      ]
+    },
+    {
+      "id": "options",
+      "name": "Suggesting options",
+      "description": "offering a time or a choice, with alternatives",
+      "aliases": ["option", "alternative", "alternatives", "choice", "choices", "suggest", "suggesting", "suggestion", "propose", "proposal", "availability"],
+      "phrases": [
+        {"text": "Would … or … suit you?", "meaning": "offering two times", "register": "neutral", "example": "Would Monday morning or Thursday afternoon suit you?"},
+        {"text": "If that does not work, …", "meaning": "adding another way", "register": "neutral", "example": "If that does not work, we can talk on the phone."},
+        {"text": "One option is to …", "meaning": "naming one way among several", "register": "neutral", "example": "One option is to move the launch to March."},
+        {"text": "Another possibility is …", "meaning": "adding one more way", "register": "neutral", "example": "Another possibility is a shared desk near the window."},
+        {"text": "Alternatively, …", "meaning": "giving a second way", "register": "formal", "example": "Alternatively, we can send the parts by train."},
+        {"text": "We could … or …", "meaning": "putting two ways side by side", "register": "neutral", "example": "We could rent a van or ask the supplier to deliver."},
+        {"text": "Which would you prefer: … or …?", "meaning": "asking the reader to choose", "register": "neutral", "example": "Which would you prefer: a call or a short visit?"},
+        {"text": "I am free on …", "meaning": "saying when you have time", "register": "neutral", "example": "I am free on Monday after 2 pm."},
+        {"text": "How about …?", "meaning": "a light suggestion", "register": "informal", "example": "How about lunch on Thursday?"}
+      ]
+    },
+    {
+      "id": "recommending",
+      "name": "Recommending",
+      "description": "giving an opinion with its reasons",
+      "aliases": ["recommend", "recommendation", "recommendations", "advice", "advise", "opinion", "point of view"],
+      "phrases": [
+        {"text": "I recommend … for … reasons.", "meaning": "an opinion, before you list the reasons", "register": "neutral", "example": "I recommend the second offer for two reasons."},
+        {"text": "I would recommend …", "meaning": "a softer recommendation", "register": "neutral", "example": "I would recommend a short trial first."},
+        {"text": "In my opinion, …", "meaning": "marking something as your own view", "register": "neutral", "example": "In my opinion, the new layout is easier to read."},
+        {"text": "Based on …, I suggest …", "meaning": "a recommendation that rests on facts", "register": "neutral", "example": "Based on the test results, I suggest the smaller model."},
+        {"text": "The best option is …, because …", "meaning": "naming your choice and the reason together", "register": "neutral", "example": "The best option is the train, because it is cheap and fast."},
+        {"text": "The main reason is …", "meaning": "giving the strongest reason", "register": "neutral", "example": "The main reason is the price."},
+        {"text": "It would be worth …ing", "meaning": "recommending to try something", "register": "neutral", "example": "It would be worth asking two more suppliers."},
+        {"text": "We advise against …", "meaning": "recommending not to do something", "register": "formal", "example": "We advise against signing before the audit."},
+        {"text": "I'd go with …", "meaning": "a casual recommendation", "register": "informal", "example": "I'd go with the blue design."}
+      ]
+    },
+    {
+      "id": "problem",
+      "name": "Pointing out a problem",
+      "description": "saying that something is wrong without blaming anyone",
+      "aliases": ["problems", "trouble", "complaint", "complain", "complaining", "criticism", "feedback", "without blame"],
+      "phrases": [
+        {"text": "It seems that …", "meaning": "reporting a problem carefully", "register": "neutral", "example": "It seems that the link in the email does not work."},
+        {"text": "There may be a mistake in …", "meaning": "pointing to a possible mistake", "register": "neutral", "example": "There may be a mistake in the second table."},
+        {"text": "I noticed that …", "meaning": "saying what you saw, not who did it", "register": "neutral", "example": "I noticed that two pages are missing."},
+        {"text": "There seems to be a problem with …", "meaning": "naming what does not work", "register": "neutral", "example": "There seems to be a problem with the door on the first floor."},
+        {"text": "… does not match …", "meaning": "showing a difference between two things", "register": "neutral", "example": "The total on page 2 does not match the table."},
+        {"text": "Could it be that …?", "meaning": "asking instead of accusing", "register": "neutral", "example": "Could it be that the file is an older version?"},
+        {"text": "I may be wrong, but …", "meaning": "leaving room for your own mistake", "register": "neutral", "example": "I may be wrong, but the date looks like last year's."},
+        {"text": "We regret to inform you that …", "meaning": "formal bad news about a problem", "register": "formal", "example": "We regret to inform you that the delivery was damaged."},
+        {"text": "Something went wrong with …", "meaning": "naming the problem without naming a person", "register": "informal", "example": "Something went wrong with the upload."}
+      ]
+    },
+    {
+      "id": "acknowledging",
+      "name": "Confirming receipt",
+      "description": "saying you have the message and will act on it later",
+      "aliases": ["acknowledge", "acknowledgement", "acknowledgment", "receipt", "received", "confirm receipt", "got it"],
+      "phrases": [
+        {"text": "I have received your …", "meaning": "saying that something arrived", "register": "neutral", "example": "I have received your application."},
+        {"text": "We confirm receipt of …", "meaning": "saying formally that something arrived", "register": "formal", "example": "We confirm receipt of your documents."},
+        {"text": "Thank you for your message.", "meaning": "a short first answer", "register": "neutral", "example": "Thank you for your message. I will read it this afternoon."},
+        {"text": "I will reply by …", "meaning": "saying when the full answer comes", "register": "neutral", "example": "I will reply by Wednesday."},
+        {"text": "I will check this and …", "meaning": "saying what you do before you answer", "register": "neutral", "example": "I will check this and write to you tomorrow."},
+        {"text": "I need a little more time to …", "meaning": "asking for time before you answer", "register": "neutral", "example": "I need a little more time to compare the figures."},
+        {"text": "I have passed your … on to …", "meaning": "saying who deals with it now", "register": "neutral", "example": "I have passed your question on to the finance team."},
+        {"text": "Got it, thanks.", "meaning": "a very short answer", "register": "informal", "example": "Got it, thanks. I will bring the keys."},
+        {"text": "Noted.", "meaning": "the shortest answer; can sound cold", "register": "informal", "example": "Noted. I will change the date."}
+      ]
+    },
+    {
+      "id": "absence",
+      "name": "Out of office",
+      "description": "saying when you are back and whom to contact",
+      "aliases": ["out of office", "away", "on holiday", "holiday", "vacation", "on leave", "sick leave", "automatic reply", "auto-reply", "absent"],
+      "phrases": [
+        {"text": "I am away until …", "meaning": "saying how long you are away", "register": "neutral", "example": "I am away until 12 May."},
+        {"text": "I am out of the office from … to …", "meaning": "giving the first and the last day", "register": "neutral", "example": "I am out of the office from 3 to 14 July."},
+        {"text": "I will be back on …", "meaning": "saying the day you return", "register": "neutral", "example": "I will be back on Monday, 17 July."},
+        {"text": "For urgent questions, please contact …", "meaning": "naming the person who helps meanwhile", "register": "neutral", "example": "For urgent questions, please contact Elif at the front desk."},
+        {"text": "I will answer your message when I return.", "meaning": "promising a later answer", "register": "neutral", "example": "I will answer your message when I return on 17 July."},
+        {"text": "I have limited access to email.", "meaning": "warning that answers take longer", "register": "neutral", "example": "I have limited access to email until Thursday."},
+        {"text": "In my absence, …", "meaning": "saying formally who takes over", "register": "formal", "example": "In my absence, Mr Novak will answer your questions."},
+        {"text": "Your message will not be forwarded.", "meaning": "saying that nobody else reads it", "register": "formal", "example": "Your message will not be forwarded. Please write to the team address."},
+        {"text": "I'm off until …", "meaning": "a casual note to colleagues", "register": "informal", "example": "I'm off until Monday."}
       ]
     }
   ]

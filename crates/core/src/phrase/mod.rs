@@ -15,9 +15,12 @@ pub mod thesaurus;
 use serde::{Deserialize, Serialize};
 
 use crate::cancel::CancelFlag;
-use crate::dict::registry::OpenDict;
+use crate::dict::ogdict::DictKind;
+use crate::dict::registry::{self, OpenDict};
 use crate::lang::{ScriptGuess, detect_script};
 use crate::llm::{LlmEngine, LlmError, PromptFormat};
+use crate::paths::Paths;
+use crate::userdata::db::UserDb;
 use crate::write::analyze::{Answer, Check, ask_twice};
 use crate::write::{ModelRun, Skipped};
 use crate::{CoreError, Result};
@@ -272,6 +275,9 @@ pub struct PhraseItem {
     pub confirmed: Option<bool>,
     pub level: Option<u8>,
     pub sentence: Option<String>,
+    /// Model expressions that a dictionary lists with more meanings than the one given.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub also: Vec<String>,
 }
 
 impl PhraseItem {
@@ -287,6 +293,7 @@ impl PhraseItem {
             confirmed: None,
             level: None,
             sentence: None,
+            also: Vec::new(),
         }
     }
 }
@@ -341,6 +348,31 @@ impl PhraseResult {
 
 /// `skipped` entry when no thesaurus is installed.
 pub const NO_THESAURUS: &str = "no thesaurus installed";
+
+/// Start of the `skipped` reason when every installed thesaurus is switched off; their ids
+/// follow, separated by commas.
+pub const THESAURUS_OFF: &str = "thesaurus switched off: ";
+
+/// [`search_offline`] with the enabled thesauri of this device. When there is none, but an
+/// installed one is switched off, the reason says so.
+pub fn search_installed(q: &PhraseQuery, db: &UserDb, paths: &Paths) -> Result<PhraseResult> {
+    let thesauri = registry::open_enabled_kind(db, paths, &[], DictKind::Thesaurus)?;
+    let mut out = search_offline(q, &thesauri)?;
+    if thesauri.is_empty() {
+        let off: Vec<String> = registry::list(db, paths)?
+            .dictionaries
+            .into_iter()
+            .filter(|d| d.meta.kind == DictKind::Thesaurus)
+            .map(|d| d.id)
+            .collect();
+        if !off.is_empty() {
+            for s in out.skipped.iter_mut().filter(|s| s.reason == NO_THESAURUS) {
+                s.reason = format!("{THESAURUS_OFF}{}", off.join(", "));
+            }
+        }
+    }
+    Ok(out)
+}
 
 /// The offline part of a search: synonyms from `thesauri` and phrase bank functions. Never
 /// loads a model, never writes anything (FR-007, FR-016).

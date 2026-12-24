@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use serde_json::Value;
 
-use super::en::{self, FUNCTION_WORDS, OBJECTS, PARTICLES, PLACEHOLDERS, POSSESSIVES};
+use super::en::{self, FUNCTION_WORDS, NO_MEANING, OBJECTS, PARTICLES, PLACEHOLDERS, POSSESSIVES};
 use super::find_words;
 use super::prompt::max_per_kind;
 use super::{Group, Kind, PhraseItem, PhraseQuery, Register, Source};
@@ -72,7 +72,7 @@ pub struct Checked {
     /// Results that did not pass.
     pub dropped: usize,
     /// The same, by the check that dropped them (for the evaluation report): `repeat`,
-    /// `incomplete`, `changed_sentence`, `register`, `kind`, `unconfirmed_saying`, `cap`.
+    /// `padded`, `incomplete`, `changed_sentence`, `register`, `kind`, `unconfirmed_saying`, `cap`.
     pub dropped_by: BTreeMap<&'static str, usize>,
     /// Phrasal verbs given another kind (check 5).
     pub relabelled: usize,
@@ -125,6 +125,10 @@ pub fn check_ideas(q: &PhraseQuery, raw: Vec<Raw>, dicts: &[OpenDict]) -> Result
             out.drop("repeat", 1);
             continue;
         }
+        if r.kind != Kind::Saying && is_padded(&query, &r.text) && !is_own_idiom(dicts, &r)? {
+            out.drop("padded", 1);
+            continue;
+        }
         let filled = |s: Option<String>| s.filter(|s| !s.trim().is_empty());
         let (Some(meaning), Some(example)) = (filled(r.meaning), filled(r.example)) else {
             out.drop("incomplete", 1);
@@ -156,6 +160,9 @@ pub fn check_ideas(q: &PhraseQuery, raw: Vec<Raw>, dicts: &[OpenDict]) -> Result
             } else {
                 let c = confirm(dicts, &item.text, kind)?;
                 item.confirmed = Some(c.is_some());
+                if let Some(c) = &c {
+                    item.also = other_meanings(&c.meanings, item.meaning.as_deref());
+                }
                 if let Some(r) = c.and_then(|c| c.register) {
                     item.register = r;
                 }
@@ -203,6 +210,67 @@ pub fn check_ideas(q: &PhraseQuery, raw: Vec<Raw>, dicts: &[OpenDict]) -> Result
         }
     }
     Ok(out)
+}
+
+/// Whether `text` is only the query with words added: "look into the matter" for "look
+/// into". One-word queries are left alone, since many real expressions contain their word.
+fn is_padded(query: &str, text: &str) -> bool {
+    query.contains(' ') && find_words(&norm(text), query).is_some()
+}
+
+/// An idiom that contains the query, but is an entry of its own: "give up the ghost" for
+/// "give up". "Give up something" is not, since the dictionary lists it as "give up".
+fn is_own_idiom(dicts: &[OpenDict], r: &Raw) -> Result<bool> {
+    let added = words(&r.text).iter().any(|w| is(PLACEHOLDERS, w));
+    Ok(r.kind == Kind::Idiom && !added && lookup_variants(dicts, &r.text)?.is_some())
+}
+
+/// At most this many further meanings are shown.
+const MAX_ALSO: usize = 2;
+/// Longest further meaning in characters; longer glosses end with "…".
+const ALSO_CHARS: usize = 90;
+
+/// The dictionary's meanings without the one the model gave: the one that shares the most
+/// words with `given`. When none shares a word, the given one cannot be told ("postpone" is
+/// "to delay"), so the output says "in the dictionary", not "means something else".
+fn other_meanings(listed: &[String], given: Option<&str>) -> Vec<String> {
+    if listed.len() < 2 {
+        return Vec::new();
+    }
+    let content = |s: &str| -> HashSet<String> {
+        words(s)
+            .into_iter()
+            .filter(|w| !is(FUNCTION_WORDS, w) && !is(PLACEHOLDERS, w))
+            .collect()
+    };
+    let given = content(given.unwrap_or_default());
+    let shared: Vec<usize> = listed
+        .iter()
+        .map(|m| content(m).intersection(&given).count())
+        .collect();
+    let most = shared.iter().copied().max().unwrap_or(0);
+    let same = shared.iter().position(|n| *n == most && most > 0);
+    listed
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| Some(*i) != same)
+        .map(|(_, m)| shortened(m))
+        .take(MAX_ALSO)
+        .collect()
+}
+
+fn shortened(gloss: &str) -> String {
+    let g = gloss.trim().trim_end_matches('.');
+    let g = match g.strip_prefix("To ") {
+        Some(rest) => format!("to {rest}"),
+        None => g.to_owned(),
+    };
+    if g.chars().count() <= ALSO_CHARS {
+        return g;
+    }
+    let cut: String = g.chars().take(ALSO_CHARS).collect();
+    let end = cut.rfind(' ').unwrap_or(cut.len());
+    format!("{}…", cut[..end].trim_end_matches([',', ';', ' ']))
 }
 
 /// One result of a `replace` answer, before the checks.
@@ -398,6 +466,8 @@ pub struct Confirmation {
     pub proverb: bool,
     /// `informal` or `formal` when every sense of the entry says so; only for whole matches.
     pub register: Option<Register>,
+    /// The meanings listed today, without old ones; only for whole matches.
+    pub meanings: Vec<String>,
 }
 
 /// Looks up `text` of `kind` in `dicts` (R5): the whole text, also with possessives as
@@ -433,6 +503,7 @@ pub fn confirm(dicts: &[OpenDict], text: &str, kind: Kind) -> Result<Option<Conf
                         idiomatic: is_idiomatic(&entries),
                         proverb: is_proverb(&entries),
                         register: None,
+                        meanings: Vec::new(),
                     }));
                 }
             }
@@ -486,6 +557,7 @@ fn lookup_variants(dicts: &[OpenDict], text: &str) -> Result<Option<Confirmation
                 idiomatic: is_idiomatic(&entries),
                 proverb: is_proverb(&entries),
                 register: register(&entries),
+                meanings: meanings(&entries),
             }));
         }
     }
@@ -532,6 +604,29 @@ fn sense_tags(entries: &[Entry]) -> Vec<&[String]> {
         .flatten()
         .map(|s| s.tags.as_slice())
         .collect()
+}
+
+/// Tags of senses a writer today does not mean.
+const OLD_SENSES: &[&str] = &["obsolete", "archaic", "dated", "historical", "rare"];
+
+/// The different meanings of the entries, in their order.
+fn meanings(entries: &[Entry]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for e in entries {
+        let EntryBody::Structured { senses, .. } = &e.body else {
+            continue;
+        };
+        for s in senses {
+            let old = s.tags.iter().any(|t| is(OLD_SENSES, t));
+            let gloss = s.gloss.trim();
+            let lower = gloss.to_lowercase();
+            let empty = gloss.is_empty() || NO_MEANING.iter().any(|p| lower.starts_with(p));
+            if !old && !empty && !out.iter().any(|g| norm(g) == norm(gloss)) {
+                out.push(gloss.to_owned());
+            }
+        }
+    }
+    out
 }
 
 fn is_idiomatic(entries: &[Entry]) -> bool {

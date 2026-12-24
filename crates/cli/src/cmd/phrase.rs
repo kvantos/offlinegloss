@@ -4,10 +4,9 @@
 use std::io::IsTerminal;
 
 use clap::Args;
-use offlinegloss_core::dict::ogdict::DictKind;
-use offlinegloss_core::dict::registry;
 use offlinegloss_core::phrase::{
-    self, Group, Kind, NO_THESAURUS, Part, PhraseItem, PhraseQuery, PhraseResult, Register, bank,
+    self, Group, Kind, NO_THESAURUS, Part, PhraseItem, PhraseQuery, PhraseResult, Register,
+    THESAURUS_OFF, bank,
 };
 
 use super::Ctx;
@@ -103,9 +102,8 @@ pub fn run(ctx: &Ctx, args: &PhraseArgs) -> CliResult {
     }
 
     let db = ctx.db()?;
-    let thesauri = registry::open_enabled_kind(&db, &ctx.paths, &[], DictKind::Thesaurus)?;
+    let result = phrase::search_installed(&q, &db, &ctx.paths)?;
     drop(db);
-    let result = phrase::search_offline(&q, &thesauri)?;
 
     if ai {
         let mut mq = q.clone();
@@ -145,6 +143,9 @@ pub(super) fn notes(r: &PhraseResult) {
     for s in &r.skipped {
         if s.reason == NO_THESAURUS {
             crate::errln!("No thesaurus installed: offlinegloss dict install oewn-en");
+        } else if let Some(ids) = s.reason.strip_prefix(THESAURUS_OFF) {
+            let first = ids.split(", ").next().unwrap_or(ids);
+            crate::errln!("The thesaurus is switched off: offlinegloss dict enable {first}");
         } else {
             crate::errln!("note: {} not searched: {}", s.check, s.reason);
         }
@@ -275,6 +276,13 @@ fn print_model(ctx: &Ctx, g: &Group) {
             crate::outln!("   {}{note}", ctx.out.dim(&format!("\"{e}\"")));
         } else if !note.is_empty() {
             crate::outln!("  {note}");
+        }
+        if !i.also.is_empty() {
+            crate::outln!(
+                "   {}",
+                ctx.out
+                    .dim(&format!("also in the dictionary: {}", i.also.join("; ")))
+            );
         }
     }
 }
