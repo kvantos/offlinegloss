@@ -1,0 +1,29 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1/text/breaks",
+    "body": {
+      "text": "Subject: News\n\nThe warehouse opened in July. All goods lie in the warehouse. The warehouse has labels. Drivers choose a shift. The first shift starts at six. Drivers like the early shift."
+    }
+  },
+  "status": 200,
+  "response": {
+    "lang": "en",
+    "breaks": [
+      {
+        "id": "b1",
+        "paragraph": 1,
+        "at": 103,
+        "quote": "Drivers choose a shift.",
+        "before": [
+          "warehouse"
+        ],
+        "after": [
+          "shift",
+          "Drivers"
+        ],
+        "reason": "The text turns from “warehouse” to “shift, Drivers”."
+      }
+    ]
+  }
+}

@@ -3,16 +3,20 @@
 //! two cannot drift (FR-023).
 
 use offlinegloss_core::api::{
-    API_VERSION, ApiError, ErrorCode, FindingsEvent, LookupParams, PhraseFunctions, PhrasesEvent,
-    ServerInfo, StreamEvent, SuggestParams, SuggestResult, WordingsRequest, core_api_error,
+    API_VERSION, ApiError, BreaksRequest, BreaksResult, ErrorCode, FindingsEvent, LookupParams,
+    PhraseFunctions, PhrasesEvent, RepairRequest, ServerInfo, StreamEvent, StructureResult,
+    SuggestParams, SuggestResult, TextRequest, WordingsRequest, core_api_error,
 };
+use offlinegloss_core::backend::local::KnownWords;
 use offlinegloss_core::dict::{LookupQuery, LookupResult, lookup, registry};
 use offlinegloss_core::paths::Paths;
 use offlinegloss_core::phrase::{self, PhraseQuery, PhraseResult};
+use offlinegloss_core::structure::Languages;
+use offlinegloss_core::structure::repair::{Known, Repair, RepairResult};
 use offlinegloss_core::userdata::db::UserDb;
 use offlinegloss_core::write::{
     self, CheckRequest, CheckResult, ModelError, ModelRun, Part, Speller, WriteSettings, analyze,
-    wording,
+    text, wording,
 };
 
 use crate::queued::QueuedEngine;
@@ -98,13 +102,59 @@ pub async fn info(worker: &Worker) -> Result<ServerInfo, ApiError> {
     })
 }
 
+// ------------------------------------------------------------------ any text
+
+/// Runs what needs no model on a blocking thread, so that a long text does not hold up other
+/// requests; never waits for the generation worker.
+async fn instant<T: Send + 'static>(
+    f: impl FnOnce() -> offlinegloss_core::Result<T> + Send + 'static,
+) -> Result<T, ApiError> {
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(|_| ApiError::new(ErrorCode::Internal, "reading the text failed"))?
+        .map_err(|e| core_api_error(&e))
+}
+
+/// `POST /v1/text/structure`, the `text_structure` tool.
+pub async fn text_structure(req: TextRequest) -> Result<StructureResult, ApiError> {
+    instant(move || text::structure_of(&req.text, req.format.unwrap_or_default())).await
+}
+
+/// `POST /v1/text/repair`, the `repair_text` tool: with the installed dictionaries.
+pub async fn text_repair(paths: Paths, req: RepairRequest) -> Result<RepairResult, ApiError> {
+    instant(move || {
+        let words = KnownWords::open(&paths)?;
+        let has = words.as_ref().map(|w| |word: &str| w.has(word));
+        let known = has.as_ref().map(|h| h as Known<'_>);
+        let format = req.format.unwrap_or_default();
+        Repair::of(&req.text, format, Languages::builtin(), known)?.result(&req.refuse)
+    })
+    .await
+}
+
+/// `POST /v1/text/breaks`, the `suggest_breaks` tool: with the server's limits.
+pub async fn text_breaks(
+    settings: WriteSettings,
+    req: BreaksRequest,
+) -> Result<BreaksResult, ApiError> {
+    instant(move || {
+        let format = req.format.unwrap_or_default();
+        text::breaks_in(&req.text, format, &settings, &req.paragraphs)
+    })
+    .await
+}
+
 // ------------------------------------------------------------------ writing check
 
 /// The sections of a text: `POST /v1/write/sections`, the `list_sections` tool.
 pub fn sections(
     req: &write::parts::SectionsRequest,
 ) -> Result<write::parts::SectionsResult, ApiError> {
-    write::parts::list(&req.text, false).map_err(|e| core_api_error(&e))
+    let shape = write::text::Shape {
+        email: false,
+        format: req.format.unwrap_or_default(),
+    };
+    write::parts::list(&req.text, shape).map_err(|e| core_api_error(&e))
 }
 
 /// A writing check whose rules are done: `POST /v1/write/check`, the `check_text` tool. The
@@ -135,8 +185,10 @@ impl WriteCheck {
         if req.parts.is_empty() {
             return Err(invalid("parts must name \"rules\", \"model\" or both"));
         }
-        write::validate_text(&req.text).map_err(|e| core_api_error(&e))?;
+        write::language_of(&req.text, req.format.unwrap_or_default())
+            .map_err(|e| core_api_error(&e))?;
         if req.parts.contains(&Part::Model) {
+            write::validate_text(&req.text).map_err(|e| core_api_error(&e))?;
             analyze::validate_request(&req).map_err(|e| core_api_error(&e))?;
         }
         tokio::task::spawn_blocking(move || {
@@ -148,7 +200,7 @@ impl WriteCheck {
                 write::empty_result(&req, &settings)
             }?;
             if !req.parts.contains(&Part::Model) {
-                result.summary.not_run.extend(write::needs_ai(&req));
+                result.without_model(&req);
             }
             // The model may run on a server with other settings (`mcp --server`).
             req.profile = Some(result.profile);
@@ -289,9 +341,14 @@ impl WriteCheck {
 
 /// Checks the input of `POST /v1/write/wordings` before it waits for the model.
 pub fn check_wordings(req: &WordingsRequest) -> Result<(), ApiError> {
-    wording::place(&req.text, req.start, req.end)
-        .and_then(|_| wording::validate_problem(req.problem.as_deref().unwrap_or_default()))
-        .map_err(|e| core_api_error(&e))
+    wording::place_in(
+        &req.text,
+        req.format.unwrap_or_default(),
+        req.start,
+        req.end,
+    )
+    .and_then(|_| wording::validate_problem(req.problem.as_deref().unwrap_or_default()))
+    .map_err(|e| core_api_error(&e))
 }
 
 // ------------------------------------------------------------------ phrase finder

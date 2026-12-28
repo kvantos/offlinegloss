@@ -6,7 +6,9 @@ stability rules) are [specs/001-dictionary-lookup/contracts/cli.md](../specs/001
 [specs/002-local-llm/contracts/cli.md](../specs/002-local-llm/contracts/cli.md) (models,
 translation, explanations, evaluation) and
 [specs/003-home-server/contracts/cli.md](../specs/003-home-server/contracts/cli.md) (server,
-MCP, client options); this page must stay consistent with them.
+MCP, client options) and
+[specs/011-text-structure/contracts/cli.md](../specs/011-text-structure/contracts/cli.md)
+(paragraphs, raw text); this page must stay consistent with them.
 
 ## Global options
 
@@ -251,7 +253,7 @@ Shows the text with numbered highlights, the reason for each finding and a simpl
 there is one. It needs no model and no network, and it never changes or stores the text. Findings
 are advice: the exit code is 0 with or without them.
 
-It looks for long and hard sentences, simpler words, filler words and adverbs, passive voice, vague
+It looks for long and hard sentences, too long paragraphs, simpler words, filler words and adverbs, passive voice, vague
 words, spelling, mixed dates, numbers and spellings, unexplained abbreviations, and list items of
 different forms. For emails it also checks the subject line, greeting, closing, length, `!` and
 words that sound like an order.
@@ -259,8 +261,14 @@ words that sound like an order.
 - **Profile**: a text that starts with `Subject: …` is checked as an email, every other text as a
   document with longer limits. `--profile` chooses one.
 - **Spelling** needs the English–English dictionary: `offlinegloss dict install wikt-en-en`.
-- Text or Markdown, in English, up to 100,000 characters. Code, quoted lines (`>`), links, addresses
-  and paths are skipped.
+- Plain text, Markdown or Org, up to 100,000 characters. Code, tables, quoted lines (`>`), links,
+  addresses and paths are skipped. The file name tells the format (`.md`, `.org`, `.txt`), or
+  `--format plain|markdown|org`; without either it is Markdown.
+- **Paragraphs**: in an email more than 5 sentences are too long, in any other text more than 200
+  words (350 characters in Chinese). The finding names the best place for a new paragraph. The limits
+  are [settings](#settings).
+- **Russian and Chinese** texts are checked for too long paragraphs only, and without `--ai`. Style,
+  spelling and grammar are for English; the last line of the check says so.
 - `--json` prints every finding with its category, reason, suggestions and position in characters.
 
 ### With the language model: `--ai`
@@ -309,6 +317,9 @@ Reading in 89 requests (14 tone parts, frame, pairs, grammar). About 26 minutes.
   it alone. So harsh sentences are found, at most one per part, but not a tone that is too casual or
   too formal. A tone or grammar finding says which section it is in.
 - Repeated sections: the six most alike pairs of sections are compared, by their words and figures.
+- **Without headings** the text is read by its paragraphs, and every finding names its paragraph.
+  Repeats are looked for between groups of neighbouring paragraphs. The main message is then marked
+  as uncertain: in our test reports the model found only one of three late ones.
 - What could not be read is listed at the end as `not read: …`, checks that did not run as
   `not run: …`, so that no finding is never mistaken for no problem.
 
@@ -318,15 +329,17 @@ To make it shorter, choose what to check:
 offlinegloss write sections --file report.md
 offlinegloss write check --file report.md --ai --only spelling,grammar
 offlinegloss write check --file report.md --ai --section 3 --section "Cloud costs"
+offlinegloss write check --file report.md --ai --paragraph 7 --paragraph 12-15
 ```
 
 | Option | Meaning |
 |---|---|
 | `--only` | run only these checks, by the names in the summary (`simpler_word`, `grammar`, `tone`, …). `write.off` is not used then. A check that needs the model without `--ai` is named in a `not run` line |
 | `--section` | check only this section, by number or heading, as `write sections` lists them; repeatable. Up to 30,000 characters of chosen sections in a text of any length. Missing parts and the main message need the whole text and are not run |
+| `--paragraph` | the same for paragraphs, by number or range, as [`text structure`](#paragraphs-and-raw-text) lists them; not together with `--section` |
 
-`write sections` lists the sections with their numbers and lengths, instantly. `--only` and
-`--section` also work without `--ai` and in `write review`.
+`write sections` lists the sections with their numbers and lengths, instantly. `--only`,
+`--section` and `--paragraph` also work without `--ai` and in `write review`.
 
 What to expect from the model:
 
@@ -364,7 +377,7 @@ Shows one finding after another and asks what to do:
 
 | Key | What it does |
 |---|---|
-| `1`, `2`, … | use this suggestion |
+| `1`, `2`, … | use this suggestion; for a too long paragraph, start a new one at this place |
 | `e` | type your own text for the marked words; `-` removes them |
 | `w` | ask the language model for other wordings of the sentence, which get numbers too |
 | `d` | dismiss: later checks hide this finding until you change its sentence. For an unknown word you can choose "all texts", which adds it to your own words |
@@ -385,6 +398,86 @@ offlinegloss write dismissed count | clear [--yes]
 Your own words are stored as a plain list. Dismissed findings are stored only as keyed hashes: no text
 can be read from them. Someone with your data folder could still test whether a sentence they already
 know was dismissed.
+
+## Paragraphs and raw text
+
+Three commands for English, Russian and Chinese texts of up to 100,000 characters. They are instant and
+need no model and no network, and they run on this machine even when a server is set. The text comes
+from `--file`, an argument or standard input, as in `write check`; `--format` works as there.
+
+### The paragraphs of a text
+
+```
+$ offlinegloss text structure --file report.md
+Response times
+  1      96 characters   In 2026 we received 18,400 requests, 22 % …
+  2      51 characters   The busiest month was October, with 2,100 requests.
+Billing system
+  3   list, 2 items      Invoices are sent on the first of the …
+
+3 paragraphs · 2 headings · English
+```
+
+Use the numbers in `write check --paragraph`. In a long block without blank lines the paragraphs are
+assumed by their words and marked `~`.
+
+### Repairing raw text, such as OCR output
+
+```
+$ offlinegloss text repair --file scan.txt --out clean.txt
+$ offlinegloss text repair --file scan.txt --list
+ID  LINE  CHANGE         WORDS                  REASON
+c1  1     join_word      sec- / ond → second    The word was split at the end of a line.
+c2  2     join_lines     room / was → room was  The sentence goes on in the next line.
+c3  5     page_number    17                     A number alone on its line.
+```
+
+Puts lines and split words together and takes out page numbers and lines without words. It changes no
+word: misread letters stay. Without `--out` or `--replace` the text is printed, and the file stays as it
+was.
+
+| Option | Meaning |
+|---|---|
+| `--list` | the changes with their reasons instead of the text; `?` marks doubtful ones |
+| `--refuse` | leave out these changes: ids of the list or a kind, `c12,move_caption` |
+| `--review` | decide on the doubtful changes one by one, then save |
+| `--out`, `--replace` | save to a new file, or to the file that was read (asks first; `--yes` in a script) |
+
+With the dictionaries of the language installed, it knows more split words from words with a hyphen.
+
+What to expect: in our damaged test texts it put more than 99 % of the split words together and took out
+95 to 100 % of the page numbers and noise. Three limits:
+
+- When the scan lost both blank lines and indents, about one paragraph start in eight cannot be seen.
+- A line that may be noise or text stays, and the summary counts such lines.
+- Two columns side by side are not taken apart. Lines with a wide gap at the same place stay as they
+  are and are listed. Where the scan left only one space between the columns, they cannot be seen and
+  the sentences get mixed, so scan each column by itself.
+
+### Where a new paragraph could start
+
+```
+$ offlinegloss text breaks --file note.txt
+b1  before “They stand close to the engine …”
+    Here the text turns to “engine, boat”.
+b2  before “Every spring the hull is cleaned, …”
+    The text turns from “engine, boat” to “dark, bread, daughter”.
+2 places. Take them over with --review, or with --accept
+```
+
+For texts without blank lines and for too long paragraphs. `--review` asks for each place,
+`--accept 1,3` or `--accept all` takes places over, and `--out` or `--replace` saves. Only blank lines
+are added.
+
+The places are found by the words on both sides, not by understanding the text. In long articles 41 to
+54 % of them were exactly where the author had started a paragraph, in our emails, reports and notes
+59 to 75 %. So read each one before you accept it.
+
+### Languages
+
+A text in another language is refused, and the message names the three supported ones. Bulgarian is taken
+for Russian, because it has no letter of its own. A paragraph in another language inside a longer text
+is read by the rules of the whole text.
 
 ## Finding other ways to say something
 
@@ -491,7 +584,7 @@ offlinegloss translate --local "Я читаю книгу." --to zh  # this machi
   to the server. Server unreachable or too old: the offline results stay, then a message (exit 6).
 - `write check` and `write review` always check the rules on this machine; only with `--ai`, and
   for `write wordings`, is the text sent to the server. This machine's `write.*` settings count.
-- A server older than this client cannot check long texts or choose checks or sections; the rule
+- A server older than this client cannot check long texts or choose checks, sections or paragraphs; the rule
   findings are shown, then `the server is older than this client; update it …`. While a long check
   runs on a server, others can still translate in between.
   Server unreachable or too old: the rule findings stay, a message says what is missing (exit 6).
@@ -582,11 +675,12 @@ offlinegloss config set <KEY> <VALUE>      # empty value resets catalog_url / da
 | `write.off` | checks that are switched off, comma-separated (see below) | none |
 | `write.email.sentence_words`, `write.document.sentence_words` | words in a sentence before it is long (5–100) | `20`, `25` |
 | `write.email.hard_words`, `write.document.hard_words` | words in a sentence before it is hard to read (5–200) | `30`, `35` |
-| `write.email.paragraph_sentences`, `write.document.paragraph_sentences` | sentences in a paragraph (1–50) | `5`, `5` |
+| `write.email.paragraph_sentences`, `write.document.paragraph_sentences` | sentences in a paragraph, 0 = no limit (0–50) | `5`, `0` |
+| `write.email.paragraph_words`, `write.document.paragraph_words` | words in a paragraph, 0 = no limit (20–2,000); in Chinese 1.75 characters count as one word | `0`, `200` |
 | `write.email.body_sentences`, `write.document.body_sentences` | sentences in the whole text, 0 = no limit (0–200) | `5`, `0` |
 | `write.email.grade`, `write.document.grade` | school grade a long sentence may need (1–20) | `8`, `10` |
 
-Names for `write.off`: `long_sentence`, `hard_to_read`, `simpler_word`, `filler`, `passive`, `harsh`, `vague`, `spelling`, `mechanics`, `consistency`, `parallelism`, `redundant`, `structure`, `missing_part`, `main_message`, `tone`, `grammar`, `report` (repeated sections). `filler` includes adverbs. The summary of `write check` names what is off.
+Names for `write.off`: `long_sentence` (also covers long paragraphs), `long_paragraph`, `hard_to_read`, `simpler_word`, `filler`, `passive`, `harsh`, `vague`, `spelling`, `mechanics`, `consistency`, `parallelism`, `redundant`, `structure`, `missing_part`, `main_message`, `tone`, `grammar`, `report` (repeated sections). `filler` includes adverbs. The summary of `write check` names what is off.
 
 ```sh
 offlinegloss config set write.off passive,filler

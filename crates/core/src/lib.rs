@@ -13,6 +13,7 @@ pub mod normalize;
 pub mod paths;
 pub mod phrase;
 pub mod settings;
+pub mod structure;
 pub mod sysmem;
 pub mod userdata;
 pub mod write;

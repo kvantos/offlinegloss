@@ -20,8 +20,9 @@ use crate::write::{Audience, Finding, Intent, MainMessage, Place, Summary, Tone}
 /// The API version this build speaks (`/v1`).
 pub const API_VERSION: u32 = 1;
 
-/// Request body limit of the HTTP API (research R5).
-pub const MAX_BODY_BYTES: usize = 256 * 1024;
+/// Request body limit of the HTTP API (research R5). 100,000 characters, the longest text, take
+/// 300 KB in Chinese, and 600 KB in Russian or Chinese when a client writes them as `\u…`.
+pub const MAX_BODY_BYTES: usize = 1024 * 1024;
 
 /// An operation a server offers, as listed in `info.operations`. `info` and `health` are
 /// always offered and never listed.
@@ -36,6 +37,10 @@ pub enum Operation {
     WriteWordings,
     /// `POST /v1/write/sections` (specs/010-long-texts).
     WriteSections,
+    /// `POST /v1/text/…` (specs/011-text-structure).
+    TextStructure,
+    TextRepair,
+    TextBreaks,
     /// `POST /v1/phrase` and `GET /v1/phrase/functions` (specs/009-phrase-finder).
     Phrase,
     /// An operation of a newer server this build does not know.
@@ -45,7 +50,7 @@ pub enum Operation {
 
 impl Operation {
     /// Every operation of this version, in display order.
-    pub const ALL: [Operation; 8] = [
+    pub const ALL: [Operation; 11] = [
         Operation::Lookup,
         Operation::Suggest,
         Operation::Translate,
@@ -54,6 +59,9 @@ impl Operation {
         Operation::WriteWordings,
         Operation::WriteSections,
         Operation::Phrase,
+        Operation::TextStructure,
+        Operation::TextRepair,
+        Operation::TextBreaks,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -66,6 +74,9 @@ impl Operation {
             Operation::WriteWordings => "write_wordings",
             Operation::WriteSections => "write_sections",
             Operation::Phrase => "phrase",
+            Operation::TextStructure => "text_structure",
+            Operation::TextRepair => "text_repair",
+            Operation::TextBreaks => "text_breaks",
             Operation::Other => "other",
         }
     }
@@ -117,13 +128,21 @@ pub struct BackendInfo {
     pub dictionaries: Vec<DictInfo>,
     pub operations: Vec<Operation>,
     /// What the operations can do beyond 008 (specs/010-long-texts R11): `write_long`,
-    /// `write_only`, `write_sections`. Missing from older servers.
+    /// `write_only`, `write_sections`, and since 011 `write_paragraphs`, `write_languages` and
+    /// `text`. Missing from older servers.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub features: Vec<String>,
 }
 
 /// `info.features` of this version.
-pub const FEATURES: [&str; 3] = ["write_long", "write_only", "write_sections"];
+pub const FEATURES: [&str; 6] = [
+    "write_long",
+    "write_only",
+    "write_sections",
+    "write_paragraphs",
+    "write_languages",
+    "text",
+];
 
 /// `GET /v1/info`: versions plus [`BackendInfo`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -230,10 +249,92 @@ pub struct WordingsRequest {
     pub needs_fact: bool,
     #[serde(default)]
     pub audience: Option<Audience>,
+    /// The kind of file (specs/011-text-structure FR-025).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<crate::structure::Format>,
     #[serde(default)]
     pub model: Option<String>,
     #[serde(default)]
     pub stream: bool,
+}
+
+/// `POST /v1/text/structure`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TextRequest {
+    pub text: String,
+    /// The kind of file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<crate::structure::Format>,
+}
+
+/// `POST /v1/text/repair`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepairRequest {
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<crate::structure::Format>,
+    /// Changes to leave out: ids of an earlier answer for the same text, or kinds.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub refuse: Vec<String>,
+}
+
+/// `POST /v1/text/breaks`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BreaksRequest {
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<crate::structure::Format>,
+    /// Only the places in these paragraphs, by number or range; empty: in all.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paragraphs: Vec<crate::structure::ParagraphChoice>,
+}
+
+/// The paragraphs of a text (= `text structure --json`; specs/011-text-structure). Positions
+/// are characters from 0, `end` exclusive.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StructureResult {
+    pub chars: usize,
+    /// The language most of the text is in.
+    pub lang: String,
+    /// It looks like raw OCR output; `text repair` can help.
+    #[serde(default)]
+    pub looks_raw: bool,
+    pub headings: Vec<HeadingInfo>,
+    pub paragraphs: Vec<ParagraphInfo>,
+}
+
+/// Places where new paragraphs could start (= `text breaks --json`; specs/011-text-structure).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BreaksResult {
+    pub lang: String,
+    pub breaks: Vec<crate::structure::Break>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeadingInfo {
+    pub text: String,
+    pub start: usize,
+    pub end: usize,
+}
+
+/// A paragraph, a whole list or a quotation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ParagraphInfo {
+    /// From 1; the same number in every command.
+    pub number: usize,
+    pub kind: crate::structure::ParagraphKind,
+    pub start: usize,
+    pub end: usize,
+    pub chars: usize,
+    /// Sentences, or items of a list.
+    pub sentences: usize,
+    pub first_words: String,
+    /// The nearest heading above.
+    pub heading: Option<String>,
+    /// Null when its language is not supported.
+    pub lang: Option<String>,
+    /// The border was not in the text.
+    pub assumed: bool,
 }
 
 /// Its answer (= `write wordings --json`).
@@ -375,6 +476,9 @@ pub struct ProgressEvent {
     pub check: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub section: Option<usize>,
+    /// The paragraph, where the text is read by paragraph.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paragraph: Option<usize>,
     pub remaining_secs: u32,
 }
 

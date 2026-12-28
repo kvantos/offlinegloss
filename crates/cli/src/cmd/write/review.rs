@@ -10,22 +10,25 @@ use clap::Args;
 use offlinegloss_core::api::WordingsRequest;
 use offlinegloss_core::userdata::write_marks::{self, Identity, Marks};
 use offlinegloss_core::write::review::{Review, Sentences, Source, assume_terminal};
+use offlinegloss_core::write::text::{Shape, numbered};
 use offlinegloss_core::write::{
-    self, Category, CheckRequest, Finding, Part, Place, Profile, analyze,
+    self, Category, CheckRequest, Finding, ParagraphBreak, Part, Place, Profile, analyze,
 };
 
-use super::{Ctx, Hide, KindArgs, ask_wordings, model_part, notes, problem_of, rules};
+use super::{Ctx, FormatArgs, Hide, KindArgs, ask_wordings, model_part, notes, problem_of, rules};
 use crate::engine::{self, EngineArgs, Interrupt, RemoteArgs, Selected};
 use crate::output::{CliError, CliResult, exit, findings};
 
 #[derive(Debug, Args)]
 pub struct ReviewArgs {
-    /// The text to go through (plain text or Markdown)
+    /// The text to go through (plain text, Markdown or Org)
     #[arg(long, value_name = "PATH")]
     file: PathBuf,
     /// Save to this file instead of the one that was read
     #[arg(long, value_name = "PATH")]
     out: Option<PathBuf>,
+    #[command(flatten)]
+    format: FormatArgs,
     #[command(flatten)]
     kind: KindArgs,
     #[command(flatten)]
@@ -47,7 +50,7 @@ pub struct ReviewArgs {
 
 // ------------------------------------------------------------------ questions
 
-enum Reply {
+pub(in crate::cmd) enum Reply {
     Line(String),
     /// Ctrl-C, or the end of the input.
     Stop {
@@ -57,7 +60,7 @@ enum Reply {
 
 /// Reads answers on a thread, so that Ctrl-C is noticed while a question is open. The
 /// thread reads only when asked: other questions (memory) use the input too.
-struct Questions {
+pub(in crate::cmd) struct Questions {
     ask: Sender<()>,
     lines: Receiver<Option<String>>,
     /// A read is still open from a question that was interrupted.
@@ -66,7 +69,7 @@ struct Questions {
 }
 
 impl Questions {
-    fn new() -> Self {
+    pub(in crate::cmd) fn new() -> Self {
         let (ask, asked) = channel::<()>();
         let (tx, lines) = channel();
         std::thread::spawn(move || {
@@ -87,10 +90,11 @@ impl Questions {
         }
     }
 
-    fn ask(&mut self, question: &str) -> Reply {
+    pub(in crate::cmd) fn ask(&mut self, question: &str) -> Reply {
+        // Before the question is seen: a Ctrl-C right after it must not be forgotten.
+        self.interrupt.set_busy(true);
         crate::out!("{question} ");
         let _ = std::io::stdout().flush();
-        self.interrupt.set_busy(true);
         if !self.open {
             let _ = self.ask.send(());
             self.open = true;
@@ -114,7 +118,7 @@ impl Questions {
     }
 
     /// Yes or no; the second value says that it was stopped.
-    fn yes(&mut self, question: &str) -> (bool, bool) {
+    pub(in crate::cmd) fn yes(&mut self, question: &str) -> (bool, bool) {
         match self.ask(&format!("{question} [y/N]")) {
             Reply::Line(l) => (matches!(l.to_lowercase().as_str(), "y" | "yes"), false),
             Reply::Stop { interrupted } => (false, interrupted),
@@ -128,11 +132,13 @@ struct Session<'a> {
     ctx: &'a Ctx,
     args: &'a ReviewArgs,
     req: CheckRequest,
-    email: bool,
+    shape: Shape,
     review: Review,
     questions: Questions,
     /// Chosen at the first use and kept, so the model stays loaded.
     backend: Option<Selected>,
+    /// Else only the paragraphs are checked, and the model has no wordings.
+    english: bool,
 }
 
 pub fn run(ctx: &Ctx, args: &ReviewArgs) -> CliResult {
@@ -151,31 +157,38 @@ pub fn run(ctx: &Ctx, args: &ReviewArgs) -> CliResult {
         offlinegloss_core::CoreError::Io { .. } => CliError::Usage(e.to_string()),
         e => e.into(),
     })?;
-    write::validate_text(&text)?;
+    super::validate(&text, args.format.of(Some(&args.file)), args.ai)?;
     let mut req = CheckRequest {
         intent: args.kind.intent,
         audience: args.kind.audience,
         profile: args.kind.profile,
         indirect: args.indirect,
         model: args.engine.model.clone(),
+        format: args.format.named(Some(&args.file)),
         ..CheckRequest::new(text)
     };
     args.choice.apply(&mut req);
+    // Unknown sections and paragraphs are refused before anything is shown.
+    let chars = analyze::read_chars(&req)?;
     if args.ai {
-        analyze::validate_request(&req)?;
-    } else if !req.sections.is_empty() {
-        // Unknown sections are refused before anything is shown.
-        let doc = write::text::Document::parse(&req.text, false);
-        write::parts::choose(&write::parts::sections(&doc), &req.text, &req.sections)?;
+        analyze::validate_chars(chars)?;
     }
     let marks = Marks::load(&ctx.db()?)?;
     let result = rules(ctx, &req, &marks, args.show_hidden)?;
     notes(&result);
     super::hidden_note(result.summary.hidden, args.show_hidden);
+    let format = req.shape(false).format;
+    if let Some(line) = findings::assumed(&numbered(&req.text, format).paragraphs()) {
+        crate::outln!("{line}");
+    }
+    let english = result.summary.lang.is_none();
+    if !english {
+        crate::outln!("{}", write::PARAGRAPHS_ONLY);
+    }
     // The kind of text does not change while it is edited.
     req.profile = Some(result.profile);
     req.audience = Some(result.audience);
-    let email = result.profile == Profile::Email;
+    let shape = req.shape(result.profile == Profile::Email);
     let mut found = result.findings;
 
     let questions = Questions::new();
@@ -184,7 +197,7 @@ pub fn run(ctx: &Ctx, args: &ReviewArgs) -> CliResult {
         let chosen = engine::select(ctx, &args.engine, &args.remote)?;
         let hide = Hide {
             marks: &marks,
-            email,
+            shape,
             show: args.show_hidden,
         };
         let model = CheckRequest {
@@ -215,9 +228,10 @@ pub fn run(ctx: &Ctx, args: &ReviewArgs) -> CliResult {
         ctx,
         args,
         req,
-        email,
+        shape,
         questions,
         backend,
+        english,
     };
     if s.review.left() == 0 {
         crate::outln!("Nothing found.");
@@ -231,7 +245,8 @@ impl Session<'_> {
     /// Asks about every finding; `true` when it was stopped with Ctrl-C.
     fn decide(&mut self) -> CliResult<bool> {
         while let Some(f) = self.review.current().cloned() {
-            let sentences = Sentences::new(self.review.text(), self.email);
+            let sentences = Sentences::new(self.review.text(), self.shape);
+            let paragraphs = numbered(self.review.text(), self.shape.format).paragraphs();
             let place = f.places.first().cloned();
             let sentence = place.as_ref().map(|p| sentences.around(p));
             let id = sentences.identity(&f, place.as_ref());
@@ -244,7 +259,10 @@ impl Session<'_> {
                     .collect(),
                 None => Vec::new(),
             };
-            let texts: Vec<String> = choices.iter().map(|c| c.1.clone()).collect();
+            let texts: Vec<String> = match f.breaks.is_empty() {
+                true => choices.iter().map(|c| c.1.clone()).collect(),
+                false => f.breaks.iter().map(ParagraphBreak::advice).collect(),
+            };
             crate::out!(
                 "{}",
                 findings::card(
@@ -252,11 +270,12 @@ impl Session<'_> {
                     &f,
                     sentence.as_ref(),
                     &texts,
-                    self.review.left() - 1
+                    self.review.left() - 1,
+                    &paragraphs
                 )
             );
             loop {
-                let answer = match self.questions.ask(&menu(&f, choices.len())) {
+                let answer = match self.questions.ask(&menu(&f, texts.len(), self.english)) {
                     Reply::Line(l) => l.to_lowercase(),
                     Reply::Stop { interrupted } => return Ok(interrupted),
                 };
@@ -290,14 +309,21 @@ impl Session<'_> {
                             }
                         }
                     }
-                    ("w", Some(p)) => {
+                    ("w", Some(p)) if self.english => {
                         for c in self.wordings(&f, p) {
-                            crate::outln!("  {}) {}", choices.len() + 1, findings::visible(&c.1));
+                            let n = f.breaks.len() + choices.len() + 1;
+                            crate::outln!("  {n}) {}", findings::visible(&c.1));
                             choices.push(c);
                         }
                     }
                     (n, _) => {
                         let chosen = n.parse::<usize>().ok().and_then(|n| n.checked_sub(1));
+                        if let Some(b) = chosen.and_then(|i| f.breaks.get(i)) {
+                            self.review.break_at(b);
+                            self.check_again()?;
+                            break;
+                        }
+                        let chosen = chosen.and_then(|i| i.checked_sub(f.breaks.len()));
                         if let Some((p, new)) = chosen.and_then(|i| choices.get(i)).cloned() {
                             self.replace(&p, &new)?;
                             break;
@@ -345,9 +371,22 @@ impl Session<'_> {
     /// Runs the rules on the changed text.
     fn check_again(&mut self) -> CliResult<()> {
         self.req.text = self.review.text().to_owned();
+        // An edit can also remove a paragraph; a choice of what is left stays possible.
+        let chosen = !self.req.paragraphs.is_empty();
+        let n = numbered(&self.req.text, self.shape.format)
+            .paragraphs()
+            .len();
+        self.req.paragraphs.retain(|c| c.first <= n);
+        for c in &mut self.req.paragraphs {
+            c.last = c.last.min(n);
+        }
+        if chosen && self.req.paragraphs.is_empty() {
+            self.review.refresh(Vec::new());
+            return Ok(());
+        }
         // An edit can remove the last word; then there is nothing to check.
-        let found = match write::validate_text(&self.req.text) {
-            Ok(()) => {
+        let found = match write::language_of(&self.req.text, self.shape.format) {
+            Ok(_) => {
                 let marks = Marks::load(&self.ctx.db()?)?;
                 rules(self.ctx, &self.req, &marks, self.args.show_hidden)?.findings
             }
@@ -366,6 +405,7 @@ impl Session<'_> {
             problem: Some(problem_of(f, place)),
             needs_fact: f.category == Category::Vague,
             audience: super::audience(self.ctx, &self.args.kind),
+            format: self.req.format,
             model: self.args.engine.model.clone(),
             stream: false,
         };
@@ -409,6 +449,10 @@ impl Session<'_> {
         };
         crate::outln!("\nChanges:");
         for c in changes {
+            if let Some(p) = &c.paragraph {
+                crate::outln!("  new paragraph at “{}”", line(p));
+                continue;
+            }
             let after = match line(&c.after) {
                 s if s.is_empty() => "(removed)".into(),
                 s => s,
@@ -463,7 +507,7 @@ impl Session<'_> {
     fn remember(&self) -> CliResult<()> {
         let db = self.ctx.db()?;
         let marks = Marks::load(&db)?;
-        let sentences = Sentences::new(self.review.text(), self.email);
+        let sentences = Sentences::new(self.review.text(), self.shape);
         for f in self.review.dismissed() {
             let id = sentences.identity(f, f.places.first());
             if !marks.contains(&id) {
@@ -474,14 +518,19 @@ impl Session<'_> {
     }
 }
 
-fn menu(f: &Finding, choices: usize) -> String {
+fn menu(f: &Finding, choices: usize, english: bool) -> String {
     let mut s = match choices {
         0 => String::new(),
+        1 if !f.breaks.is_empty() => "[1] new paragraph  ".into(),
+        n if !f.breaks.is_empty() => format!("[1-{n}] new paragraph  "),
         1 => "[1] use suggestion  ".into(),
         n => format!("[1-{n}] use suggestion  "),
     };
     if !f.places.is_empty() {
-        s.push_str("[e]dit  [w]ordings  ");
+        s.push_str("[e]dit  ");
+        if english {
+            s.push_str("[w]ordings  ");
+        }
     }
     s.push_str(if f.hidden { "[r]estore" } else { "[d]ismiss" });
     s + "  [s]kip  [q]uit >"

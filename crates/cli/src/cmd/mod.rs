@@ -15,6 +15,7 @@ pub mod phrase;
 mod phrase_ai;
 pub mod serve;
 pub mod server;
+pub mod text;
 pub mod translate;
 pub mod write;
 

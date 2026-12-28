@@ -236,3 +236,85 @@ async fn no_phrase_text_in_files_or_log() {
         }
     }
 }
+
+/// 011 (FR-021): texts, headings, first words, repairs, breaks and their reasons.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn no_text_of_the_text_paths_in_files_or_log() {
+    let e = Env::without_model(marker_script());
+    let s = e.spawn(quick()).await;
+    let c = Running::client();
+    let long = "The Qzvword7732 opened. The Qzvword7732 is new. The Qzvword7732 has labels. Drivers like \
+                Qzvctx7733. The Qzvctx7733 starts early. Many like the Qzvctx7733.";
+    let text = format!(
+        "Subject: Qzvtext7731\n\nQzvquery7734 begins here and goes on until the end of the Qzvres-\n\
+         ult7735 in the next line, as it does in raw text of this kind.\n\n{long}\n"
+    );
+    let org = format!("* Qzvlemma7736\n\n{long}\n");
+    // What must appear in an answer, to be sure that it could have been kept.
+    for (path, body, answer) in [
+        (
+            "text/structure",
+            json!({"text": org, "format": "org"}),
+            "Qzvlemma7736",
+        ),
+        ("text/repair", json!({"text": text}), "Qzvresult7735"),
+        ("text/breaks", json!({"text": text}), "Qzvctx7733"),
+        (
+            "write/check",
+            json!({"text": text, "only": ["long_paragraph"]}),
+            "breaks",
+        ),
+    ] {
+        let r = c
+            .post(s.url(&format!("/v1/{path}")))
+            .json(&body)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 200, "{path}");
+        let answered = r.text().await.unwrap();
+        assert!(answered.contains(answer), "{path}: {answered}");
+    }
+    // Errors: a refused change, a format and a paragraph that do not exist.
+    for (path, body) in [
+        ("repair", json!({"text": text, "refuse": ["Qzvquery7734"]})),
+        ("structure", json!({"text": text, "format": "Qzvquery7734"})),
+        ("breaks", json!({"text": text, "paragraphs": [99]})),
+    ] {
+        let r = c
+            .post(s.url(&format!("/v1/text/{path}")))
+            .json(&body)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 400, "{path}");
+    }
+    let mut all = Vec::new();
+    files(e.data.dir.path(), &mut all);
+    assert!(!all.is_empty());
+    for f in &all {
+        let bytes = std::fs::read(f).unwrap();
+        for m in MARKERS {
+            assert!(
+                !bytes.windows(m.len()).any(|w| w == m.as_bytes()),
+                "{m} found in {}",
+                f.display()
+            );
+        }
+    }
+    let log = e.log_lines();
+    assert_eq!(log.len(), 7, "{log:?}");
+    for op in [
+        "text_structure 200",
+        "text_repair 200",
+        "text_breaks 200",
+        "text_breaks 400",
+    ] {
+        assert!(log.iter().any(|l| l.contains(op)), "{op}: {log:?}");
+    }
+    for line in &log {
+        for m in MARKERS {
+            assert!(!line.contains(m), "{line}");
+        }
+    }
+}

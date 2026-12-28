@@ -176,12 +176,14 @@ Tailscale or Caddy carry the traffic.
 
 OfflineGloss offers its dictionaries, translation and explanations to AI assistants as MCP
 tools: `lookup`, `suggest`, `translate`, `explain`, `info`, and for your own English texts
-`check_text`, `list_sections`, `suggest_wordings` and `find_phrases`. There are two ways to connect.
+`check_text`, `list_sections`, `suggest_wordings` and `find_phrases`. `text_structure`, `repair_text`
+and `suggest_breaks` read English, Russian and Chinese texts: paragraphs, raw OCR text, and places for
+new paragraphs. There are two ways to connect.
 
 **On the same machine (stdio):** the assistant starts `offlinegloss mcp`. It uses this
 machine's dictionaries and models, or the configured server (`remote.url`) for whatever needs
-a model, exactly like the CLI. It needs no network for lookups, and for `check_text` and
-`find_phrases` without `ai`.
+a model, exactly like the CLI. It needs no network for lookups, for the three text tools, and for
+`check_text` and `find_phrases` without `ai`.
 
 ```sh
 claude mcp add offlinegloss -- offlinegloss mcp         # Claude Code

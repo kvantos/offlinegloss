@@ -1,11 +1,140 @@
 //! The text as blocks, sentences and words with byte positions (research R2). Built once
-//! per check; every rule works on it.
+//! per check; every rule works on it. Lines, sentences and paragraphs come from
+//! [`structure`]; here are the parts of an email, the words and the figures.
 
-use std::ops::Range;
+use super::{WriteSettings, en};
+use crate::api::{BreaksResult, HeadingInfo, ParagraphInfo, StructureResult};
+use crate::structure::breaks::{Proposal, Size};
+use crate::structure::lang::Function;
+use crate::structure::{
+    self, Format, Language, Languages, Limit, Line, Paragraph, Reading, breaks, format, paragraphs,
+    sentences,
+};
 
-use super::en;
+pub use crate::structure::Span;
+use crate::structure::trim;
 
-pub type Span = Range<usize>;
+/// The text as its paragraphs are numbered, everywhere the same, whatever the check is told:
+/// the parts of an email have no number when the text begins like one.
+pub fn numbered(text: &str, format: Format) -> Document<'_> {
+    let first = text.trim_start().lines().next().unwrap_or("").trim_end();
+    let email = has_subject(text) || first.ends_with([',', '!']) && is_greeting(first);
+    Document::parse(text, Shape { email, format })
+}
+
+/// `text structure`: the paragraphs with the numbers that findings and `--paragraph` use. A
+/// text in another language is refused (specs/011-text-structure data-model §8).
+pub fn structure_of(text: &str, format: Format) -> crate::Result<StructureResult> {
+    structure::validate(text)?;
+    let languages = Languages::builtin();
+    let lang = languages
+        .recognise_file(text, format)
+        .ok_or_else(|| languages.not_supported())?;
+    let doc = numbered(text, format);
+    let map = CharMap::new(text);
+    Ok(StructureResult {
+        chars: text.chars().count(),
+        lang: lang.code.to_owned(),
+        looks_raw: structure::repair::looks_raw(text, format, languages),
+        headings: doc
+            .blocks
+            .iter()
+            .filter(|b| b.kind == BlockKind::Heading)
+            .map(|b| HeadingInfo {
+                text: text[b.span.clone()].to_owned(),
+                start: map.char_at(b.span.start),
+                end: map.char_at(b.span.end),
+            })
+            .filter(|h| h.text.contains(char::is_alphanumeric))
+            .collect(),
+        paragraphs: doc
+            .paragraphs()
+            .into_iter()
+            .map(|p| {
+                let (start, end) = (map.char_at(p.span.start), map.char_at(p.span.end));
+                ParagraphInfo {
+                    number: p.number,
+                    kind: p.kind,
+                    start,
+                    end,
+                    chars: end - start,
+                    sentences: p.sentences,
+                    first_words: p.first_words,
+                    heading: p.heading,
+                    lang: p.lang.map(str::to_owned),
+                    assumed: p.assumed,
+                }
+            })
+            .collect(),
+    })
+}
+
+/// `text breaks`: places where new paragraphs could start, for people to accept or skip. The
+/// text is not changed; [`structure::breaks::accept`] does that. The limits are the user's.
+pub fn breaks_of(
+    text: &str,
+    format: Format,
+    settings: &WriteSettings,
+) -> crate::Result<BreaksResult> {
+    breaks_in(text, format, settings, &[])
+}
+
+/// As [`breaks_of`], only in the `chosen` paragraphs; none chosen: in all. The ids are those of
+/// the whole list.
+pub fn breaks_in(
+    text: &str,
+    format: Format,
+    settings: &WriteSettings,
+    chosen: &[structure::ParagraphChoice],
+) -> crate::Result<BreaksResult> {
+    structure::validate(text)?;
+    let languages = Languages::builtin();
+    let lang = languages
+        .recognise_file(text, format)
+        .ok_or_else(|| languages.not_supported())?;
+    lang.require(Function::Breaks)?;
+    let doc = numbered(text, format);
+    let (blocks, reading) = (doc.structure_blocks(), doc.reading());
+    let paragraphs = paragraphs::number(text, &blocks, &reading);
+    let chosen: Vec<usize> = paragraphs::choose(&paragraphs, chosen)?
+        .iter()
+        .map(|p| p.number)
+        .collect();
+    let mut found = breaks::propose(
+        text,
+        &blocks,
+        &paragraphs,
+        &reading,
+        settings
+            .limits(settings.profile_for(None, None, text))
+            .paragraph(),
+    );
+    if !chosen.is_empty() {
+        found.retain(|b| chosen.contains(&b.paragraph));
+    }
+    Ok(BreaksResult {
+        lang: lang.code.to_owned(),
+        breaks: found,
+    })
+}
+
+/// How a text is read.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Shape {
+    /// Look for a greeting, a closing and a signature.
+    pub email: bool,
+    pub format: Format,
+}
+
+impl From<bool> for Shape {
+    /// `email`, in the format every text has without a file name.
+    fn from(email: bool) -> Self {
+        Self {
+            email,
+            ..Self::default()
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BlockKind {
@@ -77,6 +206,8 @@ impl Sentence {
 pub struct Block {
     pub kind: BlockKind,
     pub span: Span,
+    /// Number of marks before a heading; 0 for a short line of its own.
+    pub level: usize,
     /// Empty for blocks that are only looked at as a whole.
     pub sentences: Vec<Sentence>,
 }
@@ -92,8 +223,23 @@ pub struct Stats {
 #[derive(Debug, Clone)]
 pub struct Document<'a> {
     pub text: &'a str,
+    pub shape: Shape,
     pub blocks: Vec<Block>,
 }
+
+/// A paragraph that is longer than its limit.
+#[derive(Debug, Clone)]
+pub(super) struct LongParagraph {
+    pub span: Span,
+    pub size: Size,
+    /// Whether its words are divided by spaces; else its length is told in characters.
+    pub spaces: bool,
+    /// The best one first.
+    pub breaks: Vec<Proposal>,
+}
+
+/// Breaks shown for one paragraph; the review asks again when the rest is still too long.
+const BEST_BREAKS: usize = 3;
 
 /// A heading and what stands under it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -120,154 +266,132 @@ pub fn has_subject(text: &str) -> bool {
         .is_some_and(|s| s.eq_ignore_ascii_case("subject:"))
 }
 
-/// One line without its line break, trimmed.
-#[derive(Debug, Clone)]
-struct Line {
-    span: Span,
-    /// Columns before the first character.
-    indent: usize,
-}
-
-impl Line {
-    fn s<'a>(&self, text: &'a str) -> &'a str {
-        &text[self.span.clone()]
-    }
-}
-
-fn trim(text: &str, span: Span) -> Span {
-    let s = &text[span.clone()];
-    let start = span.start + (s.len() - s.trim_start().len());
-    let end = span.end - (s.len() - s.trim_end().len());
-    start.min(end)..end
-}
-
-fn lines(text: &str) -> Vec<Line> {
-    let mut out = Vec::new();
-    let mut at = 0;
-    for l in text.split_inclusive('\n') {
-        let span = trim(text, at..at + l.len());
-        out.push(Line {
-            indent: span.start - at,
-            span,
-        });
-        at += l.len();
-    }
-    out
-}
-
-/// Length of a list marker with the space after it: `- `, `* `, `• `, `1. `, `b) `.
-fn list_marker(s: &str) -> Option<usize> {
-    let marker = s.split(char::is_whitespace).next()?;
-    let rest = &s[marker.len()..];
-    let body = rest.trim_start();
-    if body.is_empty() {
-        return None;
-    }
-    let numbered = || {
-        let n = marker.strip_suffix(['.', ')'])?;
-        let digits = !n.is_empty() && n.len() <= 3 && n.bytes().all(|b| b.is_ascii_digit());
-        let letter = marker.ends_with(')') && n.len() == 1 && n.as_bytes()[0].is_ascii_lowercase();
-        (digits || letter).then_some(())
-    };
-    (matches!(marker, "-" | "*" | "+" | "•" | "–" | "—") || numbered().is_some())
-        .then(|| s.len() - body.len())
-}
-
-fn ends_sentence(s: &str) -> bool {
-    s.trim_end_matches(['"', '\'', '”', '’', ')', ']', '*', '_'])
-        .ends_with(['.', '!', '?', '…', ':', ';'])
-}
-
 impl<'a> Document<'a> {
-    /// `email`: look for a greeting, a closing and a signature.
-    pub fn parse(text: &'a str, email: bool) -> Self {
-        let lines = lines(text);
+    /// `shape`: whether it is an email, and the kind of file.
+    pub fn parse(text: &'a str, shape: impl Into<Shape>) -> Self {
+        let shape = shape.into();
+        let lines = format::lines(text, shape.format);
+        let mut groups = structure::groups(&lines);
+        let reader = Reader::new(text, shape.format);
         let mut blocks: Vec<Block> = Vec::new();
-        let mut i = 0;
-        while i < lines.len() && lines[i].span.is_empty() {
-            i += 1;
-        }
-        if has_subject(text) {
-            let l = &lines[i];
-            let span = trim(text, l.span.start + 8..l.span.end);
-            blocks.push(Block {
-                kind: BlockKind::Subject,
-                span,
-                sentences: Vec::new(),
-            });
-            i += 1;
-        }
-        let first_body = blocks.len();
-
-        // Groups of lines up to a blank line; markers start a block of their own.
-        while i < lines.len() {
-            let s = lines[i].s(text);
-            if s.is_empty() {
-                i += 1;
-            } else if let Some(fence) = ["```", "~~~"].into_iter().find(|f| s.starts_with(f)) {
-                let start = i;
-                i += 1;
-                while i < lines.len() && !lines[i].s(text).starts_with(fence) {
-                    i += 1;
-                }
-                let last = i.min(lines.len() - 1);
-                blocks.push(plain(BlockKind::Code, &lines[start..=last]));
-                i += 1;
-            } else if s.starts_with('>') || s.starts_with('|') {
-                let (mark, kind) = if s.starts_with('>') {
-                    ('>', BlockKind::Quoted)
-                } else {
-                    ('|', BlockKind::Code)
-                };
-                let start = i;
-                while i < lines.len() && lines[i].s(text).starts_with(mark) {
-                    i += 1;
-                }
-                blocks.push(plain(kind, &lines[start..i]));
-            } else if s.starts_with('#') && s.trim_start_matches('#').starts_with([' ', '\t']) {
-                let hashes = s.len() - s.trim_start_matches('#').len();
-                let span = trim(text, lines[i].span.start + hashes..lines[i].span.end);
-                blocks.push(prose(text, BlockKind::Heading, vec![span]));
-                i += 1;
-            } else if let Some(marker) = list_marker(s) {
-                let first = lines[i].span.start + marker..lines[i].span.end;
-                let mut spans = vec![first];
-                i += 1;
-                // Lines that go on with the item.
-                while i < lines.len() && continues(text, &lines[i]) && lines[i].indent > 0 {
-                    spans.push(lines[i].span.clone());
-                    i += 1;
-                }
-                blocks.push(prose(text, BlockKind::ListItem, spans));
-            } else {
-                let start = i;
-                while i < lines.len() && continues(text, &lines[i]) {
-                    i += 1;
-                }
-                let mut group = &lines[start..i];
-                let first = blocks.len() == first_body;
-                if email && first && is_greeting(group[0].s(text)) {
-                    blocks.push(plain(BlockKind::Greeting, &group[..1]));
-                    group = &group[1..];
-                }
-                if group.is_empty() {
-                    continue;
-                }
-                let rest_is_empty = lines[i..].iter().all(|l| l.span.is_empty());
-                let single = group.len() == 1 && !ends_sentence(group[0].s(text));
-                let short = group[0].s(text).split_whitespace().count() <= 12;
-                if single && short && !email && !(first && rest_is_empty) {
-                    blocks.push(prose(text, BlockKind::Heading, vec![group[0].span.clone()]));
-                } else {
-                    blocks.push(prose(text, BlockKind::Paragraph, join_wrapped(text, group)));
-                }
+        if has_subject(text)
+            && let Some(first) = groups.first_mut()
+        {
+            let l = first.lines.remove(0);
+            blocks.push(Block::plain(
+                BlockKind::Subject,
+                trim(text, l.start + 8..l.end),
+            ));
+            if first.lines.is_empty() {
+                groups.remove(0);
             }
         }
-        let mut doc = Self { text, blocks };
-        if email {
+        // A single line is the text to check, not its heading.
+        let alone = groups.len() == 1;
+        if shape.email
+            && let Some(first) = groups.first_mut()
+            && first.kind == structure::BlockKind::Paragraph
+            && is_greeting(&text[first.lines[0].clone()])
+        {
+            let l = first.lines.remove(0);
+            blocks.push(Block::plain(BlockKind::Greeting, l));
+            if first.lines.is_empty() {
+                groups.remove(0);
+            }
+        }
+        for g in &groups {
+            let mut b = reader.block(g);
+            if !shape.email && !alone && structure::is_short_line(text, g, shape.format) {
+                b.kind = BlockKind::Heading;
+            }
+            blocks.push(b);
+        }
+        let mut doc = Self {
+            text,
+            shape,
+            blocks,
+        };
+        if shape.email {
             doc.find_closing(&lines);
         }
         doc
+    }
+
+    /// The blocks that are paragraphs or stand between them; not the subject, greeting,
+    /// closing and signature of an email.
+    fn structure_blocks(&self) -> Vec<structure::Block> {
+        self.blocks
+            .iter()
+            .filter_map(|b| {
+                Some(structure::Block {
+                    kind: match b.kind {
+                        BlockKind::Paragraph => structure::BlockKind::Paragraph,
+                        BlockKind::Heading => structure::BlockKind::Heading,
+                        BlockKind::ListItem => structure::BlockKind::Item,
+                        BlockKind::Quoted => structure::BlockKind::Quotation,
+                        BlockKind::Code => structure::BlockKind::Fixed,
+                        BlockKind::Subject
+                        | BlockKind::Greeting
+                        | BlockKind::Closing
+                        | BlockKind::Signature => return None,
+                    },
+                    span: b.span.clone(),
+                    level: b.level,
+                    sentences: b.sentences.iter().map(|s| s.span.clone()).collect(),
+                })
+            })
+            .collect()
+    }
+
+    /// The paragraphs over `limit`, each with its best breaks (specs/011-text-structure FR-018).
+    pub(super) fn long_paragraphs(&self, limit: Limit) -> Vec<LongParagraph> {
+        let r = self.reading();
+        let mut out = Vec::new();
+        for b in self.structure_blocks() {
+            let s = &self.text[b.span.clone()];
+            let lang = r.languages.of_paragraph(s, r.whole).or(r.whole);
+            let Some(lang) = lang.filter(|l| l.can(Function::LongParagraph)) else {
+                continue;
+            };
+            let size = Size {
+                sentences: b.sentences.len(),
+                words: breaks::words(s, lang),
+            };
+            if b.kind != structure::BlockKind::Paragraph || !limit.is_passed(size) {
+                continue;
+            }
+            let mut best = breaks::of_block(self.text, &b, &r, limit);
+            best.sort_by(|a, b| b.change.total_cmp(&a.change));
+            best.truncate(BEST_BREAKS);
+            out.push(LongParagraph {
+                span: b.span,
+                size,
+                spaces: lang.space_between_sentences,
+                breaks: best,
+            });
+        }
+        out
+    }
+
+    /// The limits of an email count only with a subject line, as for the kind of a text.
+    fn reading(&self) -> Reading<'static> {
+        let languages = Languages::builtin();
+        Reading {
+            languages,
+            whole: languages.recognise_file(self.text, self.shape.format),
+            format: self.shape.format,
+            limit: if has_subject(self.text) {
+                Limit::EMAIL
+            } else {
+                Limit::OTHER
+            },
+        }
+    }
+
+    /// The paragraphs with their numbers. The subject, greeting, closing and signature of an
+    /// email have none (specs/011-text-structure data-model §4).
+    pub fn paragraphs(&self) -> Vec<Paragraph> {
+        paragraphs::number(self.text, &self.structure_blocks(), &self.reading())
     }
 
     /// Splits off a closing such as `Best regards,` and what follows it.
@@ -275,7 +399,7 @@ impl<'a> Document<'a> {
         let text = self.text;
         let body: Vec<&Line> = lines
             .iter()
-            .filter(|l| !l.span.is_empty())
+            .filter(|l| !l.is_blank())
             .filter(|l| {
                 self.blocks.iter().any(|b| {
                     matches!(b.kind, BlockKind::Paragraph | BlockKind::Heading)
@@ -289,30 +413,28 @@ impl<'a> Document<'a> {
             .iter()
             .rev()
             .take(8)
-            .find(|l| is_closing(l.s(text)))
+            .find(|l| is_closing(l.text(text)))
             .map(|l| l.span.clone());
         if let Some(c) = closing {
             self.cut_from(c.start);
-            self.blocks.push(Block {
-                kind: BlockKind::Closing,
-                span: c.clone(),
-                sentences: Vec::new(),
-            });
-            let rest: Vec<Line> = lines
+            self.blocks
+                .push(Block::plain(BlockKind::Closing, c.clone()));
+            let rest: Vec<&Line> = lines
                 .iter()
                 .filter(|l| l.span.start >= c.end && !l.span.is_empty())
-                .cloned()
                 .collect();
             // Quoted replies below the signature are skipped like everywhere.
             let own = rest
                 .iter()
-                .position(|l| l.s(text).starts_with('>'))
+                .position(|l| l.text(text).starts_with('>'))
                 .unwrap_or(rest.len());
             if own > 0 {
-                self.blocks.push(plain(BlockKind::Signature, &rest[..own]));
+                self.blocks
+                    .push(Block::lines(BlockKind::Signature, &rest[..own]));
             }
             if own < rest.len() {
-                self.blocks.push(plain(BlockKind::Quoted, &rest[own..]));
+                self.blocks
+                    .push(Block::lines(BlockKind::Quoted, &rest[own..]));
             }
             return;
         }
@@ -327,7 +449,7 @@ impl<'a> Document<'a> {
             && paragraphs > 1
             && text[b.span.clone()]
                 .lines()
-                .all(|l| l.split_whitespace().count() <= 4 && !ends_sentence(l.trim()))
+                .all(|l| l.split_whitespace().count() <= 4 && !structure::ends_sentence(l.trim()))
         {
             b.kind = BlockKind::Signature;
             b.sentences.clear();
@@ -353,16 +475,11 @@ impl<'a> Document<'a> {
             .iter()
             .filter(|b| b.kind == BlockKind::Heading)
             .collect();
-        // Number of `#`; 0 for a short line of its own.
-        let level = |b: &Block| {
-            let before = self.text[..b.span.start].trim_end_matches([' ', '\t']);
-            before.len() - before.trim_end_matches('#').len()
-        };
         let starts_with_heading =
             matches!(self.blocks.first(), Some(b) if b.kind == BlockKind::Heading);
         let title = match headings.as_slice() {
             [first, second, ..] if starts_with_heading => {
-                level(first) == 0 || level(first) < level(second)
+                first.level == 0 || first.level < second.level
             }
             _ => false,
         };
@@ -448,56 +565,73 @@ impl<'a> Document<'a> {
             sentences,
             words,
             grade: (grade(sentences, words, syll) * 10.0).round() / 10.0,
-            // 200 words per minute, rounded up.
-            reading_secs: (words * 3).div_ceil(10) as u32,
+            reading_secs: reading_secs(words),
         }
     }
 }
 
-fn plain(kind: BlockKind, lines: &[Line]) -> Block {
-    Block {
-        kind,
-        span: lines[0].span.start..lines[lines.len() - 1].span.end,
-        sentences: Vec::new(),
-    }
+/// 200 words per minute, rounded up.
+pub(super) fn reading_secs(words: usize) -> u32 {
+    (words * 3).div_ceil(10) as u32
 }
 
-fn prose(text: &str, kind: BlockKind, pieces: Vec<Span>) -> Block {
-    Block {
-        kind,
-        span: pieces[0].start..pieces[pieces.len() - 1].end,
-        sentences: pieces
-            .into_iter()
-            .flat_map(|p| split_sentences(text, p))
-            .collect(),
-    }
-}
-
-/// Whether the line belongs to the paragraph or list item before it.
-fn continues(text: &str, l: &Line) -> bool {
-    let s = l.s(text);
-    !(s.is_empty()
-        || s.starts_with(['>', '|', '#'])
-        || s.starts_with("```")
-        || s.starts_with("~~~")
-        || list_marker(s).is_some())
-}
-
-/// Joins lines that were wrapped at a margin; short lines stay pieces of their own, so an
-/// address does not become one long sentence.
-fn join_wrapped(text: &str, lines: &[Line]) -> Vec<Span> {
-    let mut out: Vec<Span> = Vec::new();
-    let mut prev_len = 0;
-    for l in lines {
-        let s = l.s(text);
-        let wrapped = prev_len >= 45 || s.starts_with(char::is_lowercase);
-        match out.last_mut() {
-            Some(p) if wrapped => p.end = l.span.end,
-            _ => out.push(l.span.clone()),
+impl Block {
+    fn plain(kind: BlockKind, span: Span) -> Self {
+        Self {
+            kind,
+            span,
+            level: 0,
+            sentences: Vec::new(),
         }
-        prev_len = s.chars().count();
     }
-    out
+
+    fn lines(kind: BlockKind, lines: &[&Line]) -> Self {
+        Self::plain(kind, lines[0].span.start..lines[lines.len() - 1].span.end)
+    }
+}
+
+/// Turns groups of lines into blocks with words.
+struct Reader<'a> {
+    text: &'a str,
+    format: Format,
+    lang: Option<&'static Language>,
+}
+
+impl<'a> Reader<'a> {
+    fn new(text: &'a str, format: Format) -> Self {
+        Self {
+            text,
+            format,
+            lang: Languages::builtin().recognise_file(text, format),
+        }
+    }
+
+    fn block(&self, g: &structure::Group) -> Block {
+        let b = structure::block(self.text, g, Languages::builtin(), self.lang, self.format);
+        Block {
+            kind: match b.kind {
+                structure::BlockKind::Paragraph => BlockKind::Paragraph,
+                structure::BlockKind::Heading => BlockKind::Heading,
+                structure::BlockKind::Item => BlockKind::ListItem,
+                structure::BlockKind::Quotation => BlockKind::Quoted,
+                structure::BlockKind::Fixed => BlockKind::Code,
+            },
+            span: b.span,
+            level: b.level,
+            // Quotations are someone else's words: not checked.
+            sentences: match b.kind {
+                structure::BlockKind::Quotation => Vec::new(),
+                _ => b
+                    .sentences
+                    .into_iter()
+                    .filter_map(|span| {
+                        let words = words(self.text, span.clone(), self.format);
+                        (!words.is_empty()).then_some(Sentence { span, words })
+                    })
+                    .collect(),
+            },
+        }
+    }
 }
 
 /// `Hi Anna,` `Dear colleagues,` `Mark,`
@@ -523,94 +657,6 @@ fn is_closing(line: &str) -> bool {
                 .strip_prefix(c.as_str())
                 .is_some_and(|r| !r.starts_with(char::is_alphanumeric))
         })
-}
-
-/// Splits a piece of a block into sentences. A period after an abbreviation or an initial
-/// does not end one; a lowercase word after a real end does not hide it.
-fn split_sentences(text: &str, piece: Span) -> Vec<Sentence> {
-    let s = &text[piece.clone()];
-    let mut out = Vec::new();
-    let mut start = 0;
-    let mut code = false;
-    let mut it = s.char_indices().peekable();
-    while let Some((i, c)) = it.next() {
-        if c == '`' {
-            code = !code;
-        }
-        if code || !matches!(c, '.' | '?' | '!' | '…') {
-            continue;
-        }
-        let mut end = i + c.len_utf8();
-        while let Some(&(j, n)) = it.peek() {
-            if !matches!(n, '.' | '?' | '!' | '…') {
-                break;
-            }
-            end = j + n.len_utf8();
-            it.next();
-        }
-        let marks = end;
-        while let Some(&(j, n)) = it.peek() {
-            if !matches!(n, '"' | '\'' | '”' | '’' | '»' | ')' | ']' | '*' | '_') {
-                break;
-            }
-            end = j + n.len_utf8();
-            it.next();
-        }
-        let rest = &s[end..];
-        if !rest.is_empty() && !rest.starts_with(char::is_whitespace) {
-            continue;
-        }
-        let lower_next = rest.trim_start().starts_with(char::is_lowercase);
-        let run = &s[i..marks];
-        let go_on = if run == "." {
-            end == marks && is_abbreviation(&s[start..i], rest.trim_start())
-        } else {
-            // "Really?" she asked. / Well… maybe.
-            lower_next && (end > marks || run.contains("..") || run.contains('…'))
-        };
-        if !go_on {
-            push_sentence(text, piece.start + start..piece.start + end, &mut out);
-            start = end;
-        }
-    }
-    push_sentence(text, piece.start + start..piece.end, &mut out);
-    out
-}
-
-/// Whether the period after `before` belongs to an abbreviation.
-fn is_abbreviation(before: &str, next: &str) -> bool {
-    let word = before
-        .rsplit(|c: char| c.is_whitespace() || matches!(c, '(' | '[' | '"' | '“'))
-        .next()
-        .unwrap_or("");
-    let lower = word.to_lowercase();
-    let lang = en::rules();
-    if lang.abbreviations.contains(&lower) {
-        return true;
-    }
-    // "etc." and "U.S." may also end a sentence: look at the next word.
-    let dotted = lang.abbreviations_mid.contains(&lower)
-        || (word.contains('.') && word.split('.').all(|p| p.chars().count() == 1));
-    if dotted {
-        return !next.starts_with(char::is_uppercase);
-    }
-    // Initials: "J. Smith", but "you and I. Then" and "building B. The room".
-    let next_word: String = next.chars().take_while(|c| c.is_alphabetic()).collect();
-    let mut ch = word.chars();
-    matches!((ch.next(), ch.next()), (Some(c), None) if c.is_uppercase() && c != 'I'
-        && next.starts_with(char::is_uppercase)
-        && !lang.is_function_word(&next_word.to_lowercase()))
-}
-
-fn push_sentence(text: &str, span: Span, out: &mut Vec<Sentence>) {
-    let span = trim(text, span);
-    if span.is_empty() {
-        return;
-    }
-    let words = words(text, span.clone());
-    if !words.is_empty() {
-        out.push(Sentence { span, words });
-    }
 }
 
 fn is_apostrophe(c: char) -> bool {
@@ -649,7 +695,7 @@ fn is_opaque(chunk: &str) -> bool {
 }
 
 /// Words of a sentence; links, addresses, paths and inline code are one opaque word each.
-fn words(text: &str, span: Span) -> Vec<Word> {
+fn words(text: &str, span: Span, format: Format) -> Vec<Word> {
     let s = &text[span.clone()];
     let mut out = Vec::new();
     let mut push = |range: Span, kind: WordKind| {
@@ -663,6 +709,18 @@ fn words(text: &str, span: Span) -> Vec<Word> {
     while at < s.len() {
         let rest = &s[at..];
         let c = rest.chars().next().expect("not at the end");
+        if format == Format::Org {
+            if let Some(len) = org_opaque(s, at) {
+                push(at..at + len, WordKind::Opaque);
+                at += len;
+                continue;
+            }
+            // `/emphasis/` is not a path.
+            if c == '/' && sentences::org_marked(s, at, &['/']).is_some() {
+                at += 1;
+                continue;
+            }
+        }
         // Inline code, and the address of a Markdown link.
         let closing = match c {
             '`' => Some('`'),
@@ -707,6 +765,16 @@ fn words(text: &str, span: Span) -> Vec<Word> {
         at += len;
     }
     out
+}
+
+/// Length of the part of Org text at `at` that is not words: `=verbatim=`, `~code~`, and
+/// the address of `[[address][words]]`.
+fn org_opaque(s: &str, at: usize) -> Option<usize> {
+    if let Some(end) = sentences::org_verbatim(s, at) {
+        return Some(end - at);
+    }
+    let link = s[at..].strip_prefix("[[")?;
+    Some(2 + link.find(']')? + 1)
 }
 
 /// Length of the word at the start of `s`: letters and digits with inner apostrophes and

@@ -38,13 +38,14 @@ the server's network address instead.
   `[::1]` also gets `403 forbidden`.
 - **JSON.** Bodies are JSON in UTF-8. POST requests must send
   `Content-Type: application/json`, otherwise the answer is `400 invalid_input`.
-- **Limits.** A request body may be at most 256 KiB (`413 payload_too_large`). Text limits:
-  `text` up to 10,000 characters (100,000 for a writing check without the model, 30,000 with it), `word` up to 100, `context` up to 1,000, `q` up to 200.
+- **Limits.** A request body may be at most 1 MiB (`413 payload_too_large`). Text limits:
+  `text` up to 10,000 characters (100,000 for a writing check without the model and for `/v1/text/…`,
+  30,000 for a check with the model), `word` up to 100, `context` up to 1,000, `q` up to 200.
 - **One generation at a time.** The server runs one translation, explanation or writing check
   with the model at a time.
   Other generation requests wait up to `server.queue_wait_secs` (default 10 seconds), then get
-  `503 busy` with `Retry-After: 5`. Dictionary requests and the rules of the writing
-  check never wait. The model part of a writing check asks the model request by request and
+  `503 busy` with `Retry-After: 5`. Dictionary requests, `/v1/text/…` and the rules of the
+  writing check never wait. The model part of a writing check asks the model request by request and
   lets other requests in between; a request waiting behind one of its requests does not get
   `busy`.
 - **Cancelling.** Closing the connection stops the generation within a second.
@@ -71,8 +72,10 @@ of this server. A role is `translate`, `explain`, or `lang:<code>` for a model t
 language rule picks (`model.by_language`). `operations` lists what the server can do beyond
 `health` and `info`; newer servers may list more. `features` says what the writing check can
 do beyond its first version: `write_long` (texts up to 30,000 characters with the model),
-`write_only` (the `only` field) and `write_sections` (the `sections` field); older servers
-leave it out.
+`write_only` (the `only` field), `write_sections` (the `sections` field), `write_paragraphs`
+(the `paragraphs` and `format` fields) and `write_languages` (the paragraphs of Russian and Chinese
+texts). `text` stands for the three paths under `/v1/text`. Older servers leave out what they do not
+have.
 
 <!-- example: info -->
 ```sh
@@ -94,8 +97,9 @@ curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:7737/v1/info
       "license": "CC BY-SA 4.0", "entries": 125552 }
   ],
   "operations": ["lookup", "suggest", "translate", "explain", "write_check", "write_wordings",
-                 "write_sections", "phrase"],
-  "features": ["write_long", "write_only", "write_sections"]
+                 "write_sections", "phrase", "text_structure", "text_repair", "text_breaks"],
+  "features": ["write_long", "write_only", "write_sections", "write_paragraphs", "write_languages",
+               "text"]
 }
 ```
 
@@ -356,19 +360,22 @@ data: {"word":"книгами","context":null,"lang":"en","from":"ru","model":"g
 ## `POST /v1/write/check`
 
 Says what could be better in an English text, with a reason for each finding. Nothing is
-rewritten: your app shows the findings and the writer decides.
+rewritten: your app shows the findings and the writer decides. In Russian and Chinese texts it finds
+too long paragraphs, without the model.
 
 | Field | Meaning |
 |---|---|
-| `text` | the text, 1–100,000 characters; 1–30,000 with the model part, or 30,000 in the chosen `sections` (required) |
+| `text` | the text, 1–100,000 characters; 1–30,000 with the model part, or 30,000 in the chosen `sections` or `paragraphs` (required) |
 | `parts` | `["rules"]` (default): instant, no model; `["rules", "model"]`: also missing parts, the main message, tone, grammar and repeated sections of a report; `["model"]`: only those |
 | `intent` | `email`, `request`, `introduction`, `announcement`, `apology`, `reply`, `out_of_office` or `report`; the model proposes one when left out |
 | `audience` | who reads it: `co_worker`, `manager`, `external` or `general`; default the server's `write.audience` |
 | `profile` | limits of an `email` or a `document`; default from the intent, the server's `write.profile` or the text |
 | `indirect` | `true`: the main message comes late on purpose |
 | `model` | a general model installed on the server |
-| `only` | run only these categories, for example `["spelling", "grammar"]`; the server's `write.off` is not used then |
+| `only` | run only these categories, for example `["spelling", "grammar"]`; the server's `write.off` is not used then. `long_paragraph` names one rule of the category `long_sentence` |
 | `sections` | check only these sections, by number or heading, as [`/v1/write/sections`](#post-v1writesections) lists them, for example `[3, "Cloud costs"]`; places stay in the whole text |
+| `paragraphs` | check only these paragraphs, by number or range, as [`/v1/text/structure`](#post-v1textstructure) lists them, for example `[7, "3-5"]`; not together with `sections` |
+| `format` | how the text is written: `plain`, `markdown` (default) or `org` |
 | `stream` | `true` for an event stream |
 
 The server's `write.*` settings decide the limits and which categories are off.
@@ -414,11 +421,56 @@ curl -s -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   English–English dictionary.
 - `not_run` lists checks that were chosen but did not run, with a `reason`: `needs_ai` (a
   model check in `only` without the model part), `whole_text` (missing parts and the main
-  message when `sections` are chosen), `not_report` (repeated sections of a text that is not a
-  report), `unreadable` (the model's answer could not be read).
+  message when `sections` or `paragraphs` are chosen), `not_report` (repeated sections of a text
+  that is not a report), `unreadable` (the model's answer could not be read), `language` (the check
+  reads English texts only).
 - For a long text or chosen sections, `sections` lists the sections read (`number`, `heading`,
   `start`, `end`), `not_read` the parts the model could not read (`number`, `heading`, `check`,
-  `reason`), and a tone or grammar finding has the `section` it is in.
+  `reason`), and a tone or grammar finding has the `section` it is in. Where a text is read by
+  paragraph, `not_read` has the `paragraph` instead.
+- In a text of more than one paragraph a finding has the `paragraph` it is in, and the `heading`
+  above, if there is one.
+- `summary` may have `lang` (the text is Russian or Chinese; only its paragraphs were checked, and
+  `grade` is 0), `assumed_paragraphs` (the text has no paragraphs; it was read in so many) and
+  `looks_raw` (it looks like raw OCR text; see [`/v1/text/repair`](#post-v1textrepair)).
+- `main_message` may have `"uncertain": true`: a long text without headings.
+- A paragraph is too long with more than 5 sentences in an email, or more than 200 words (350
+  characters in Chinese) in another text, unless the server's settings say otherwise. The finding has
+  the category `long_sentence` and the rule `long_paragraph`. Its `breaks`, at most three with the best
+  first, say where a new paragraph could start; your app puts the blank line in when the writer
+  accepts one.
+
+<!-- example: write-check-paragraph -->
+```sh
+curl -s -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"text": "Прочитайте это.\n\nСклад открылся в июле. Все товары лежат на складе. На складе есть надписи. Водители выбирают смену. Первая смена начинается в шесть. Водители любят раннюю смену.", "profile": "email", "only": ["long_paragraph", "spelling"]}' \
+  http://127.0.0.1:7737/v1/write/check
+```
+
+```json
+{
+  "profile": "email",
+  "intent": null,
+  "intent_proposed": false,
+  "audience": "general",
+  "summary": { "lang": "ru", "sentences": 7, "words": 27, "grade": 0.0, "reading_secs": 9,
+               "by_category": { "long_sentence": 1 }, "off": ["long_sentence", "…"], "skipped": [],
+               "not_run": [{ "check": "spelling", "reason": "language" }] },
+  "findings": [
+    { "id": "r1", "category": "long_sentence", "rule": "long_paragraph", "origin": "rule",
+      "priority": "normal",
+      "places": [{ "start": 17, "end": 178, "quote": "Склад открылся в июле. …" }],
+      "reason": "This paragraph has 6 sentences. Shorter ones, up to 5, are easier to scan.",
+      "suggestions": [],
+      "breaks": [{ "at": 92, "quote": "Водители выбирают смену.",
+                   "reason": "The text turns from “складе” to “Водители, смену”." }],
+      "paragraph": 2 }
+  ],
+  "main_message": null,
+  "tone": null,
+  "model": null
+}
+```
 
 <!-- example: write-check-only -->
 ```sh
@@ -439,6 +491,7 @@ curl -s -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   "findings": [
     { "id": "r1", "category": "simpler_word", "rule": "simpler_word", "origin": "rule",
       "priority": "normal", "places": [{ "start": 12, "end": 19, "quote": "utilize" }],
+      "heading": "Costs", "paragraph": 1,
       "reason": "A shorter word reads faster.", "suggestions": ["use"] }
   ],
   "main_message": null,
@@ -459,7 +512,7 @@ A streamed check sends the rule findings at once, then each result of the model:
 | `meta`, `status` | as for translations | the model is chosen and loaded |
 | `findings` | `{"check", "findings", …}` with only the new findings | after each request to the model: `intent` (with `intent`, `intent_proposed`), `parts` (with `main_message`), `tone` (with `tone`), `overlap` (repeated sections, only for a `report` with several headings), `grammar` (every five sentences) |
 | `plan` | `{"requests", "parts", "checks", "estimate_secs"}` | a long text or chosen sections: once, before the first request after `intent` |
-| `progress` | `{"done", "requests", "check", "section", "remaining_secs"}` | a long text or chosen sections: after each request; `section` when the request was about one |
+| `progress` | `{"done", "requests", "check", "section", "paragraph", "remaining_secs"}` | a long text, chosen sections or paragraphs: after each request; `section` when the request was about one, `paragraph` where the text is read by paragraph |
 | `done` | the full answer, as without streaming | last event |
 
 <!-- example: write-check-stream -->
@@ -499,7 +552,7 @@ data: {"profile":"document","intent":"request","intent_proposed":true,"audience"
 
 The sections of a text, for the `sections` field of a check: instant, without the model.
 Section 0 is the text before the first heading, when there is one. `start` and `end` count
-characters as in `places`.
+characters as in `places`. `format` is optional, as in a check.
 
 <!-- example: write-sections -->
 ```sh
@@ -529,6 +582,7 @@ Up to three other wordings for one place of a text, from the server's model.
 | `start`, `end` | the place, in characters as above; at most 1,000 characters in one paragraph (required) |
 | `problem` | what is wrong there, up to 300 characters, for example the `reason` of a finding |
 | `needs_fact` | `true`: a fact is missing that only the writer knows; only wordings with a placeholder such as `[date]` are returned. Use it for `vague` findings |
+| `format` | how the text is written, as in a check |
 | `audience`, `model`, `stream` | as above; the events are `meta`, `status` and `done` |
 
 <!-- example: write-wordings -->
@@ -548,6 +602,121 @@ curl -s -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
 
 A suggestion replaces the whole `place` of the answer, which is your place widened to whole
 sentences. `suggestions` is empty when the model has no better wording.
+
+## `POST /v1/text/structure`
+
+The paragraphs of an English, Russian or Chinese text, with or without headings: instant, without the
+model. Paragraph numbers are the same in every request for the same text; use them in `paragraphs`.
+
+| Field | Meaning |
+|---|---|
+| `text` | the text, 1–100,000 characters (required) |
+| `format` | `plain`, `markdown` (default) or `org`. Name it for Org files: `*` means a heading there and a list item in Markdown |
+
+<!-- example: text-structure -->
+```sh
+curl -s -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"text": "* Costs\n\nWe paid more. It hurt.\n\n- one\n- two\n", "format": "org"}' \
+  http://127.0.0.1:7737/v1/text/structure
+```
+
+```json
+{
+  "chars": 45,
+  "lang": "en",
+  "looks_raw": false,
+  "headings": [{ "text": "Costs", "start": 2, "end": 7 }],
+  "paragraphs": [
+    { "number": 1, "kind": "paragraph", "start": 9, "end": 31, "chars": 22, "sentences": 2,
+      "first_words": "We paid more. It hurt.", "heading": "Costs", "lang": "en", "assumed": false },
+    { "number": 2, "kind": "list", "start": 35, "end": 44, "chars": 9, "sentences": 2,
+      "first_words": "one", "heading": "Costs", "lang": "en", "assumed": false }
+  ]
+}
+```
+
+- `kind` is `paragraph`, `list` (one number for the whole list; `sentences` counts its items) or
+  `quotation`.
+- `assumed`: the text has no blank lines there, and the border was found by its words.
+- `lang` of a paragraph is null when its language is not supported.
+- `looks_raw`: it looks like raw OCR text.
+
+## `POST /v1/text/repair`
+
+Puts the lines and split words of raw text, such as OCR output, together, and takes out page numbers
+and lines without words. No word is changed. The answer has the new text and every change with its
+reason; show the doubtful ones (`"certain": false`) to the user before you use the text. The server
+uses its dictionaries to tell a split word from a hyphen; without them more changes are doubtful.
+
+| Field | Meaning |
+|---|---|
+| `text` | the raw text with its line breaks, 1–100,000 characters (required) |
+| `format` | as above |
+| `refuse` | changes to leave out: ids of an earlier answer for the same text, or kinds, for example `["c12", "move_caption"]` |
+
+<!-- example: text-repair -->
+```sh
+curl -s -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"text": "Мастер пришёл рано утром и сразу начал рабо-\nту в подвале старого дома, где было холодно\nи темно, но света хватало для всех.\n\n42\n\nПотом он закрыл дверь и ушёл домой.\n"}' \
+  http://127.0.0.1:7737/v1/text/repair
+```
+
+```json
+{
+  "text": "Мастер пришёл рано утром и сразу начал работу в подвале старого дома, где было холодно и темно, но света хватало для всех.\n\nПотом он закрыл дверь и ушёл домой.\n",
+  "lang": "ru",
+  "nothing_to_do": false,
+  "counts": { "join_lines": 1, "join_word": 1, "page_number": 1 },
+  "changes": [
+    { "id": "c1", "kind": "join_word", "certain": true, "line": 1, "before": "рабо- / ту",
+      "after": "работу", "reason": "The word was split at the end of a line." },
+    { "id": "c2", "kind": "join_lines", "certain": true, "line": 2, "before": "холодно / и",
+      "after": "холодно и", "reason": "The sentence goes on in the next line." },
+    { "id": "c3", "kind": "page_number", "certain": true, "line": 5, "before": "42", "after": "",
+      "reason": "A number alone on its line." }
+  ],
+  "doubtful_lines": []
+}
+```
+
+- `kind` is `join_lines`, `join_word`, `keep_hyphen` (joined, and the hyphen belongs to the word),
+  `page_number`, `noise` or `move_caption`. `line` counts from 1 in the text you sent.
+- `doubtful_lines` stay in the text as they are (`line`, `text`, `kind`, `reason`). `kind` is `noise` (it
+  may be noise) or `columns` (two columns side by side, which are not taken apart).
+- `nothing_to_do`: the text needs no repair and comes back unchanged.
+
+## `POST /v1/text/breaks`
+
+Places where new paragraphs could start: in a text without blank lines, and in paragraphs that are too
+long. They are proposals for the writer. The text is not changed: your app puts a blank line at `at`,
+in place of the white space there, when the writer accepts one.
+
+| Field | Meaning |
+|---|---|
+| `text` | the text, 1–100,000 characters (required) |
+| `format` | as above |
+| `paragraphs` | only the places in these paragraphs, by number or range, for example `[2, "4-6"]` |
+
+The limits are those of a check: of an email when the text starts with a line `Subject: …`, else of a
+document.
+
+<!-- example: text-breaks -->
+```sh
+curl -s -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"text": "Subject: News\n\nThe warehouse opened in July. All goods lie in the warehouse. The warehouse has labels. Drivers choose a shift. The first shift starts at six. Drivers like the early shift."}' \
+  http://127.0.0.1:7737/v1/text/breaks
+```
+
+```json
+{
+  "lang": "en",
+  "breaks": [
+    { "id": "b1", "paragraph": 1, "at": 103, "quote": "Drivers choose a shift.",
+      "before": ["warehouse"], "after": ["shift", "Drivers"],
+      "reason": "The text turns from “warehouse” to “shift, Drivers”." }
+  ]
+}
+```
 
 ## `POST /v1/phrase`
 
@@ -700,11 +869,11 @@ The `code` is stable; the `message` is for people and may change. `busy` errors 
 
 | Code | HTTP | Meaning |
 |---|---|---|
-| `invalid_input` | 400 | bad language, text too long, empty word, bad JSON, POST without `Content-Type: application/json` |
+| `invalid_input` | 400 | bad or unsupported language, text too long, empty word, bad JSON, POST without `Content-Type: application/json` |
 | `unauthorized` | 401 | missing or wrong token |
 | `forbidden` | 403 | a request from a web page (`Origin` header), or a non-local `Host` with `--no-auth` |
 | `not_found` | 404 | unknown path, or a `model` the server does not have |
-| `payload_too_large` | 413 | body over 256 KiB |
+| `payload_too_large` | 413 | body over 1 MiB |
 | `model_needed` | 503 | the server has no usable model (lookups still work) |
 | `engine_unavailable` | 503 | the engine is not reachable (Ollama down, its model missing) or the server is shutting down |
 | `memory` | 503 | the model does not fit in the server's available memory now |

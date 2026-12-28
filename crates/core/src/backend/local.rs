@@ -14,6 +14,8 @@ use crate::api::{
     TranslateResult, WordingsRequest, WordingsResult,
 };
 use crate::cancel::CancelFlag;
+use crate::dict::ogdict::KeyKind;
+use crate::dict::registry::{self as dictionaries, OpenDict};
 use crate::lang::Lang;
 use crate::llm::catalog::ModelCatalog;
 use crate::llm::explain::{self, ExplainRequest};
@@ -23,6 +25,7 @@ use crate::llm::translate::{self, TranslateRequest};
 use crate::llm::{
     GenOutcome, GenRequest, LlmEngine, LlmError, ModelInfo, PromptFormat, fmt_bytes, service,
 };
+use crate::normalize::normalize_key;
 use crate::paths::Paths;
 use crate::phrase::{self, PhraseModelResult, PhraseQuery};
 use crate::settings::Settings;
@@ -47,6 +50,28 @@ pub enum MemoryNotice<'a> {
         need: u64,
         available: u64,
     },
+}
+
+/// The words of the installed dictionaries, for the repair of split words
+/// (specs/011-text-structure R3).
+pub struct KnownWords(Vec<OpenDict>);
+
+impl KnownWords {
+    /// `None` without an enabled dictionary; the repair works without one.
+    pub fn open(paths: &Paths) -> Result<Option<Self>> {
+        let db = UserDb::open(&paths.user_db())?;
+        let dicts = dictionaries::open_enabled(&db, paths, &[])?;
+        Ok((!dicts.is_empty()).then_some(Self(dicts)))
+    }
+
+    /// Whether one of them has `word`, also as a form of another word.
+    pub fn has(&self, word: &str) -> bool {
+        let key = normalize_key(word);
+        let kinds = [KeyKind::Headword, KeyKind::Variant, KeyKind::Form];
+        self.0
+            .iter()
+            .any(|d| d.dict.find(&key, &kinds).is_ok_and(|hits| !hits.is_empty()))
+    }
 }
 
 /// How a [`LocalBackend`] loads models.
@@ -503,7 +528,12 @@ impl Backend for LocalBackend {
         on_event: &mut dyn FnMut(StreamEvent),
     ) -> std::result::Result<WordingsResult, LlmError> {
         // Before a model is loaded for nothing.
-        let place = wording::place(&req.text, req.start, req.end)?;
+        let place = wording::place_in(
+            &req.text,
+            req.format.unwrap_or_default(),
+            req.start,
+            req.end,
+        )?;
         if let Some(p) = &req.problem {
             wording::validate_problem(p)?;
         }

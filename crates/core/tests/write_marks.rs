@@ -78,6 +78,28 @@ fn a_dismissed_finding_stays_hidden_until_its_sentence_changes() {
     assert_eq!(shown(&t, MAIL).1, 0);
 }
 
+/// 011 US4: the version before kept a dismissed `long_paragraph` with this category, rule,
+/// sentence and words; more settings and new reasons do not bring it back.
+#[test]
+fn a_long_paragraph_dismissed_before_stays_hidden() {
+    use offlinegloss_core::userdata::write_marks::Identity;
+    let t = TestData::new();
+    let long = "We left. ".repeat(6);
+    let long = long.trim();
+    let text = format!("Hi Anna,\n\n{long}\n\nCall me.\n\nBye,\nTom");
+    let has = |v: &(Vec<String>, usize)| v.0.iter().any(|r| r == "long_paragraph");
+    assert!(has(&shown(&t, &text)));
+    let id = Identity {
+        category: offlinegloss_core::write::Category::LongSentence,
+        rule: "long_paragraph".into(),
+        sentence: long.into(),
+        words: long.into(),
+    };
+    dismiss(&t.db(), &id).unwrap();
+    let after = shown(&t, &text);
+    assert!(!has(&after) && after.1 == 1, "{after:?}");
+}
+
 #[test]
 fn of_several_places_only_the_dismissed_one_goes() {
     let t = TestData::new();

@@ -197,7 +197,7 @@ fn tools_and_schemas() {
     let list = h.request("tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().unwrap();
     let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names.len(), 9, "{names:?}");
+    assert_eq!(names.len(), 12, "{names:?}");
     for n in [
         "lookup",
         "suggest",
@@ -206,6 +206,9 @@ fn tools_and_schemas() {
         "check_text",
         "suggest_wordings",
         "find_phrases",
+        "text_structure",
+        "repair_text",
+        "suggest_breaks",
         "info",
     ] {
         assert!(names.contains(&n), "{names:?}");
@@ -253,6 +256,15 @@ fn tools_and_schemas() {
         description.contains("do not apply it without asking"),
         "{description}"
     );
+    // 011: they suggest and never change a file, and Org text must be named.
+    for n in ["text_structure", "repair_text", "suggest_breaks"] {
+        let t = tool(n);
+        assert_eq!(t["inputSchema"]["required"], json!(["text"]), "{t}");
+        let d = t["description"].as_str().unwrap();
+        assert!(d.contains("format=org") && d.contains("no model"), "{d}");
+        assert!(d.contains("hanges nothing") || d.contains("uggest"), "{d}");
+        assert!(t["inputSchema"].to_string().contains("\"org\""), "{t}");
+    }
     assert_eq!(h.close(), 0, "exits 0 when stdin closes");
 }
 

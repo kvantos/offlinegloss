@@ -1,8 +1,8 @@
-//! Long sentences and paragraphs, and sentences that are hard to read.
+//! Long sentences, and sentences that are hard to read.
 
 use super::{Context, Raw};
 use crate::write::Category;
-use crate::write::text::{Block, BlockKind, Sentence};
+use crate::write::text::{BlockKind, Sentence};
 
 /// How far above the limit of the text one sentence must be: a formula jumps a lot on
 /// single sentences, and only long words should trigger it.
@@ -45,38 +45,6 @@ pub fn check(cx: &Context, out: &mut Vec<Raw>) {
                 "long_sentence",
                 place,
                 cx.lang.reason("long_sentence", &values),
-            ));
-        }
-    }
-    let paragraphs = |b: &&Block| b.kind == BlockKind::Paragraph;
-    // An email body that is one long paragraph is one problem: `long_body`.
-    let body = lim.body_sentences as usize;
-    if cx.email()
-        && body > 0
-        && cx.doc.blocks.iter().filter(paragraphs).count() == 1
-        && cx
-            .doc
-            .blocks
-            .iter()
-            .find(paragraphs)
-            .is_some_and(|b| b.sentences.len() > body)
-    {
-        return;
-    }
-    for b in &cx.doc.blocks {
-        let n = b.sentences.len();
-        if b.kind == BlockKind::Paragraph && n > lim.paragraph_sentences as usize {
-            out.push(Raw::new(
-                Category::LongSentence,
-                "long_paragraph",
-                vec![b.span.clone()],
-                cx.lang.reason(
-                    "long_paragraph",
-                    &[
-                        ("n", &num(n)),
-                        ("limit", &num(lim.paragraph_sentences as usize)),
-                    ],
-                ),
             ));
         }
     }

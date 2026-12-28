@@ -1,0 +1,12 @@
+---
+source: crates/cli/tests/text.rs
+expression: out
+---
+Response times
+  1      76 characters   In 2026 we received 18,400 requests, 22 % …
+  2      45 characters   The busiest month was October. We were tired.
+Billing system
+  3   list, 2 items      Invoices are sent on the first. …
+  4   quotation          Said by someone.
+
+4 paragraphs · 2 headings · English

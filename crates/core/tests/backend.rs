@@ -498,7 +498,10 @@ fn info_lists_models_with_roles_and_dictionaries() {
             "write_check",
             "write_wordings",
             "write_sections",
-            "phrase"
+            "phrase",
+            "text_structure",
+            "text_repair",
+            "text_breaks"
         ]
     );
 }
@@ -574,6 +577,7 @@ fn write_wordings_result() {
         end: 40,
         problem: None,
         needs_fact: false,
+        format: None,
         audience: None,
         model: None,
         stream: false,

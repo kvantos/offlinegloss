@@ -72,7 +72,14 @@ fn wrong_input_is_a_usage_error() {
         (vec!["--file", &latin1], "not UTF-8"),
         (vec!["   "], "empty"),
         (vec![], "empty"),
-        (vec!["Я читаю книгу."], "only English"),
+        (
+            vec!["Я читаю книгу.", "--ai"],
+            "the AI check reads English texts",
+        ),
+        (
+            vec!["El informe no está listo y los datos son de ayer."],
+            "supported are English, Russian and Chinese",
+        ),
         (vec!["Text.", "--profile", "letter"], "email or document"),
     ] {
         let mut a = vec!["write", "check"];
@@ -572,6 +579,8 @@ fn bad_write_settings_name_what_is_right() {
         ("write.email.sentence_words", "many", "from 5 to 100"),
         ("write.document.grade", "21", "from 1 to 20"),
         ("write.document.body_sentences", "201", "from 0 to 200"),
+        ("write.email.paragraph_sentences", "51", "from 0 to 50"),
+        ("write.document.paragraph_words", "10", "from 20 to 2000"),
         ("write.off", "filler,nonsense", "known:"),
         ("write.profile", "letter", "auto, email or document"),
         ("write.audience", "boss", "co-worker"),
@@ -798,4 +807,192 @@ fn sections_are_listed_and_chosen() {
         err.contains("Costs") && err.contains("Plans"),
         "the list of sections: {err}"
     );
+}
+
+/// 011 US1: every finding names its paragraph; `--paragraph` checks some of them.
+#[test]
+fn paragraphs_are_named_and_chosen() {
+    let env = Env::new();
+    let text = "We utilize the tool.\n\n# Costs\n\nWe utilize it often.\n\nIn order to grow we \
+                hire.\n\nWe commence today.\n";
+    let path = file(&env, "p.md", text);
+    let (code, out, err) = env.run(&["write", "check", "--file", &path]);
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains("paragraph 1 “We utilize the tool.”"), "{out}");
+    assert!(
+        out.contains("“Costs” · paragraph 3 “In order to grow we hire.”"),
+        "{out}"
+    );
+    let chosen = |args: &[&str]| -> Vec<u64> {
+        let (code, v) = env.json(&[&["write", "check", "--file", &path][..], args].concat());
+        assert_eq!(code, 0);
+        let f = v["findings"].as_array().unwrap();
+        f.iter().map(|f| f["paragraph"].as_u64().unwrap()).collect()
+    };
+    assert_eq!(chosen(&[]).len(), 4);
+    let two = chosen(&["--paragraph", "3-4", "--paragraph", "1"]);
+    assert_eq!(two, [1, 3, 4]);
+
+    for (args, what) in [
+        (
+            &["--paragraph", "9"][..],
+            "there is no paragraph 9; the text has 4",
+        ),
+        (&["--paragraph", "x"], "is not a paragraph number"),
+        (
+            &["--paragraph", "1", "--section", "1"],
+            "cannot be used with",
+        ),
+    ] {
+        let (code, _, err) = env.run(&[&["write", "check", "--file", &path][..], args].concat());
+        assert_eq!(code, 2, "{err}");
+        assert!(err.contains(what), "{err}");
+    }
+    let (_, out, _) = env.run(&[
+        "write",
+        "check",
+        "--file",
+        &path,
+        "--paragraph",
+        "1",
+        "--only",
+        "main_message",
+    ]);
+    assert!(out.contains("not run: main message"), "{out}");
+}
+
+/// 011 FR-025: Org files in every `write` command.
+#[test]
+fn org_files() {
+    let env = Env::new();
+    let org = "* Costs\n:PROPERTIES:\n:NOTE: utilize\n:END:\nWe utilize the tool.\n\n* Plans\nWe commence it.\n";
+    let path = file(&env, "p.org", org);
+    let quotes = |args: &[&str]| -> Vec<String> {
+        let (code, v) = env.json(args);
+        assert_eq!(code, 0);
+        let f = v["findings"].as_array().unwrap();
+        f.iter()
+            .map(|f| f["places"][0]["quote"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(
+        quotes(&["write", "check", "--file", &path]),
+        ["utilize", "commence"]
+    );
+    assert_eq!(
+        quotes(&["write", "check", "--format", "org", org]),
+        ["utilize", "commence"]
+    );
+    let (_, v) = env.json(&["write", "sections", "--file", &path]);
+    assert_eq!(v["sections"][1]["heading"], "Plans", "{v}");
+}
+
+/// 011 US1 (R8): the main message of a long text without headings is uncertain.
+#[test]
+fn a_long_text_without_headings_is_checked_by_paragraph() {
+    let env = long_env();
+    let text: String = long_report()
+        .split("\n\n")
+        .filter(|b| !b.starts_with('#'))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    let path = file(&env, "r.txt", &text);
+    let args = [
+        "write",
+        "check",
+        "--file",
+        &path,
+        "--ai",
+        "--only",
+        "main_message,tone",
+    ];
+    let (code, out, err) = env.run(&args);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        out.contains("(uncertain: the text has no headings)"),
+        "{out}"
+    );
+    assert!(err.contains("tone · paragraph "), "{err}");
+    assert!(!err.contains("section 0"), "{err}");
+    let (code, out, err) = env.run(&[&args[..], &["--paragraph", "2-3"]].concat());
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        out.contains(
+            "not run: main message (they need the whole text, and paragraphs were chosen)"
+        ),
+        "{out}"
+    );
+}
+
+// ------------------------------------------------------------------ 011: long paragraphs
+
+const PARAGRAPHS_ONLY: &str = "Only the paragraphs were checked. Style, spelling and grammar are \
+                               checked in English texts only.";
+
+/// 011 US4: the best break is shown with its reason, in every language.
+#[test]
+fn a_long_paragraph_shows_its_best_break() {
+    let env = Env::new();
+    let en = "Please read this.\n\nThe new warehouse opened in July. All goods now lie in one \
+              warehouse. The shelves of the warehouse have labels. Drivers choose their shift for a \
+              month. The first shift starts at six. Most drivers like the early shift. A driver may \
+              swap a shift with another driver.";
+    let ru = "Прочитайте это.\n\nНовый склад открылся в июле. Весь товар лежит на одном складе. Полки \
+              склада подписаны. Водители выбирают смену на месяц. Первая смена начинается в шесть. \
+              Многим водителям нравится ранняя смена. Водитель может поменяться сменой с другим \
+              водителем.";
+    let zh = "请看这个。\n\n新仓库七月开放。所有货物都放在一个仓库里。仓库的货架有标签。司机提前一个月选择班次。\
+              早班六点开始。多数司机喜欢早班。司机可以和别的司机交换班次。";
+    for (text, quote, lang) in [
+        (en, "Drivers choose their shift", None),
+        (ru, "Водители выбирают смену", Some("Russian")),
+        (zh, "司机提前", Some("Chinese")),
+    ] {
+        let only = [
+            "write",
+            "check",
+            text,
+            "--profile",
+            "email",
+            "--only",
+            "long_paragraph",
+        ];
+        let (code, out, err) = env.run(&only);
+        assert_eq!(code, 0, "{err}");
+        let flat = out.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(
+            flat.contains(&format!("A new paragraph could start at “{quote}")),
+            "{out}"
+        );
+        assert!(out.contains("only: long paragraph"), "{out}");
+        let last = out.trim_end().lines().last().unwrap();
+        assert_eq!(last == PARAGRAPHS_ONLY, lang.is_some(), "{out}");
+        assert_eq!(out.contains("grade"), lang.is_none(), "{out}");
+        if let Some(l) = lang {
+            assert!(out.contains(l), "{out}");
+        }
+        let (_, v) = env.json(&only);
+        let breaks = v["findings"][0]["breaks"].as_array().unwrap();
+        assert!(breaks[0]["at"].is_u64() && breaks[0]["reason"].is_string());
+        // As a document it is short enough.
+        let (_, out, _) = env.run(&["write", "check", text, "--profile", "document"]);
+        assert!(!out.contains("new paragraph"), "{out}");
+        assert_eq!(out.contains(PARAGRAPHS_ONLY), lang.is_some(), "{out}");
+    }
+}
+
+/// The limits of `write check` are also those of `text breaks`.
+#[test]
+fn text_breaks_uses_the_paragraph_settings() {
+    let env = Env::new();
+    let text = "We left early. ".repeat(12);
+    let count = || {
+        let (_, v) = env.json(&["text", "breaks", text.trim()]);
+        v["breaks"].as_array().unwrap().len()
+    };
+    let usual = count();
+    set(&env, "write.document.paragraph_sentences", "4");
+    assert_eq!(count(), 2, "usually {usual}");
+    set(&env, "write.document.paragraph_sentences", "0");
+    assert_eq!(count(), usual);
 }
