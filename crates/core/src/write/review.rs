@@ -7,8 +7,9 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
-use super::text::{CharMap, Document, Span};
-use super::{CheckResult, Finding, Origin, Place, by_category};
+use super::text::{CharMap, Document, Shape, Span};
+use super::{CheckRequest, CheckResult, Finding, Origin, ParagraphBreak, Place, by_category};
+use crate::structure::breaks::blank_line;
 use crate::userdata::write_marks::{Identity, Marks};
 use crate::{CoreError, Result};
 
@@ -32,9 +33,9 @@ pub struct Sentences<'a> {
 }
 
 impl<'a> Sentences<'a> {
-    /// `email` as in [`Document::parse`].
-    pub fn new(text: &'a str, email: bool) -> Self {
-        let doc = Document::parse(text, email);
+    /// `shape` as in [`Document::parse`].
+    pub fn new(text: &'a str, shape: impl Into<Shape>) -> Self {
+        let doc = Document::parse(text, shape);
         Self {
             text,
             spans: doc.sentences().map(|(_, s)| s.span.clone()).collect(),
@@ -85,12 +86,12 @@ impl<'a> Sentences<'a> {
 /// several places only the dismissed ones go. Returns how many findings are dismissed.
 pub fn hide(
     text: &str,
-    email: bool,
+    shape: impl Into<Shape>,
     findings: &mut Vec<Finding>,
     marks: &Marks,
     show: bool,
 ) -> usize {
-    let sentences = Sentences::new(text, email);
+    let sentences = Sentences::new(text, shape);
     let mut n = 0;
     findings.retain_mut(|f| {
         let dismissed = |p: Option<&Place>| marks.contains(&sentences.identity(f, p));
@@ -116,9 +117,9 @@ pub fn hide(
 
 impl CheckResult {
     /// [`hide`] for the findings so far, with the count in the summary.
-    pub fn hide_dismissed(&mut self, text: &str, marks: &Marks, show: bool) {
-        let email = self.profile == super::Profile::Email;
-        let n = hide(text, email, &mut self.findings, marks, show);
+    pub fn hide_dismissed(&mut self, req: &CheckRequest, marks: &Marks, show: bool) {
+        let shape = req.shape(self.profile == super::Profile::Email);
+        let n = hide(&req.text, shape, &mut self.findings, marks, show);
         self.summary.hidden = Some(n);
         self.summary.by_category = by_category(&self.findings);
     }
@@ -131,6 +132,8 @@ impl CheckResult {
 pub struct Change {
     pub before: String,
     pub after: String,
+    /// The first words of the paragraph that begins here, when a blank line was put in.
+    pub paragraph: Option<String>,
 }
 
 /// A finding that was dismissed or skipped; it is not asked about again in this review.
@@ -262,6 +265,7 @@ impl Review {
         self.changes.push(Change {
             before,
             after: new.to_owned(),
+            paragraph: None,
         });
 
         let len = new.chars().count();
@@ -300,6 +304,19 @@ impl Review {
             }
             false
         });
+    }
+
+    /// Puts a blank line before the sentence of `b`; only the white space there changes (011
+    /// FR-018). The rules run again afterwards, as after [`Review::replace`].
+    pub fn break_at(&mut self, b: &ParagraphBreak) {
+        let map = CharMap::new(&self.text);
+        let at = map.byte_at(b.at);
+        let start = map.char_at(self.text[..at].trim_end().len());
+        let known = self.changes.len();
+        self.replace(start, b.at, blank_line(&self.text));
+        if let Some(c) = self.changes.get_mut(known) {
+            c.paragraph = Some(b.quote.clone());
+        }
     }
 
     /// Takes the rule findings of the changed text. Findings already decided do not come

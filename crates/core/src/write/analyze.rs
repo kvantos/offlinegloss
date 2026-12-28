@@ -8,16 +8,18 @@ use serde_json::Value;
 
 use super::en::{self, LanguageRules};
 use super::intent::{Audience, Intent};
+use super::parts::{self, SectionInfo};
 use super::profile::Profile;
 use super::prompt::{self, MAIN_MESSAGE};
 use super::rules::Raw;
-use super::text::{BlockKind, CharMap, Document, Section, Sentence, Span, fold};
+use super::text::{BlockKind, CharMap, Document, Section, Sentence, Shape, Span, fold};
 use super::{
     Category, CheckRequest, Finding, MainMessage, NotRead, NotRun, Origin, Priority, SectionRead,
-    Skipped, Tone, WriteSettings,
+    Skipped, Tone, Whereabouts, WriteSettings,
 };
 use crate::cancel::CancelFlag;
 use crate::llm::{GenEnd, GenRequest, LlmEngine, LlmError, PromptFormat, strip_think};
+use crate::structure::paragraphs;
 use crate::{CoreError, Result};
 
 /// Up to this many characters the model part reads the text in one request each, as in 008
@@ -30,24 +32,41 @@ const EARLY_SENTENCES: usize = 3;
 /// A goal or next steps in a report need this many words of the text: one word ("inform")
 /// is somewhere in every long text (010 research F1).
 const PART_WORDS: usize = 3;
+/// A quote whose first words are in the text one after another, at least this many, is from
+/// the text, also when the model joined it with a later sentence (011 E1).
+const BEGINNING_WORDS: usize = 8;
 /// The retry is not greedy: the same question would give the same unreadable answer.
 const RETRY_TEMPERATURE: f32 = 0.3;
 
-/// The limit of the model part for `req`: the whole text, or the chosen sections together
-/// (specs/010-long-texts FR-001, FR-017). Unknown sections are refused with the list.
-pub fn validate_request(req: &super::CheckRequest) -> Result<()> {
-    if req.sections.is_empty() {
-        return validate_length(&req.text);
+/// Characters the model part reads: the whole text, or the chosen sections or paragraphs
+/// together. Unknown ones are refused.
+pub fn read_chars(req: &CheckRequest) -> Result<usize> {
+    let text = req.text.as_str();
+    req.validate_choice()?;
+    if !req.paragraphs.is_empty() {
+        let places = Whereabouts::of(text, req.shape(false).format);
+        let chosen = paragraphs::choose(&places.paragraphs, &req.paragraphs)?;
+        return Ok(chosen
+            .iter()
+            .map(|p| super::parts::chars(text, &p.span))
+            .sum());
     }
-    let doc = super::text::Document::parse(&req.text, req.profile == Some(super::Profile::Email));
+    if req.sections.is_empty() {
+        return Ok(text.chars().count());
+    }
+    let doc = Document::parse(text, req.shape(req.profile == Some(Profile::Email)));
     let all = super::parts::sections(&doc);
-    let chosen = super::parts::choose(&all, &req.text, &req.sections)?;
-    let chars = all
+    let chosen = super::parts::choose(&all, text, &req.sections)?;
+    Ok(all
         .iter()
         .filter(|s| chosen.contains(&s.number))
-        .map(|s| super::parts::chars(&req.text, &s.span))
-        .sum();
-    validate_chars(chars)
+        .map(|s| super::parts::chars(text, &s.span))
+        .sum())
+}
+
+/// The limit of the model part for `req` (specs/010-long-texts FR-001, FR-017).
+pub fn validate_request(req: &CheckRequest) -> Result<()> {
+    validate_chars(read_chars(req)?)
 }
 
 /// Refuses texts that are too long for the model part.
@@ -60,7 +79,7 @@ pub fn validate_chars(chars: usize) -> Result<()> {
     if chars > MAX_LONG_CHARS {
         return Err(CoreError::InvalidInput(format!(
             "the text has {chars} characters; the AI check reads at most {MAX_LONG_CHARS}. \
-             Choose sections to check a longer text"
+             Choose sections or paragraphs to check a longer text"
         )));
     }
     Ok(())
@@ -122,6 +141,22 @@ impl<'a> Quotes<'a> {
                 start..end + usize::from(mark)
             })
             .collect()
+    }
+}
+
+impl Quotes<'_> {
+    /// The longest beginning of `quote` that is in the text, of [`BEGINNING_WORDS`] or more.
+    fn find_beginning(&self, quote: &str) -> Option<Span> {
+        let want = tokens(quote);
+        let same = |i: usize| {
+            let both = self.tokens[i..].iter().zip(&want);
+            both.take_while(|(a, b)| a.0 == b.0).count()
+        };
+        let (n, i) = (0..self.tokens.len())
+            .map(|i| (same(i), std::cmp::Reverse(i)))
+            .max()?;
+        let i = i.0;
+        (n >= BEGINNING_WORDS).then(|| self.tokens[i].1.start..self.tokens[i + n - 1].1.end)
     }
 }
 
@@ -231,9 +266,9 @@ pub(super) fn parse_rude(raw: &str) -> Option<bool> {
 }
 
 impl<'a> Checked<'a> {
-    pub fn new(text: &'a str, email: bool) -> Self {
+    pub fn new(text: &'a str, shape: impl Into<Shape>) -> Self {
         Self {
-            doc: Document::parse(text, email),
+            doc: Document::parse(text, shape),
             quotes: Quotes::new(text),
             lang: en::rules(),
         }
@@ -271,6 +306,10 @@ impl<'a> Checked<'a> {
         if !places.is_empty() {
             return places;
         }
+        // The number above a paragraph is not in the text (specs/011-text-structure R8).
+        if let Some(q) = parts::without_label(quote) {
+            return self.find_part(q);
+        }
         match quote.split_once(". ") {
             Some((first, _)) if tokens(first).len() > 3 => self.quotes.find(first),
             _ => places,
@@ -282,7 +321,10 @@ impl<'a> Checked<'a> {
         if is_placeholder(quote) {
             return false;
         }
-        let places = self.find_part(quote);
+        let mut places = self.find_part(quote);
+        if places.is_empty() {
+            places.extend(self.quotes.find_beginning(quote));
+        }
         let Some(first) = places.first() else {
             return false;
         };
@@ -393,13 +435,13 @@ impl<'a> Checked<'a> {
 
     /// The overlap answer for two sections asked alone (specs/010-long-texts research R4): one
     /// quote in each. Quotes that cannot be placed still count when the pair is `sure`
-    /// ([`super::parts::Pair::sure`]); the places are then their headings.
+    /// ([`super::parts::Pair::sure`]); the places are then their beginnings.
     /// The outer `None`: the answer cannot be read; the inner one: no overlap.
     pub fn pair(
         &self,
         raw: &str,
-        first: &super::parts::SectionInfo,
-        second: &super::parts::SectionInfo,
+        first: &SectionInfo,
+        second: &SectionInfo,
         sure: bool,
     ) -> Option<Option<OverlapAnswer>> {
         let v = json_value(raw, '{', '}')?;
@@ -408,7 +450,7 @@ impl<'a> Checked<'a> {
         if !field("same")?.eq_ignore_ascii_case("yes") {
             return Some(None);
         }
-        let place = |quote: &str, s: &super::parts::SectionInfo| {
+        let place = |quote: &str, s: &SectionInfo| {
             self.find_part(quote)
                 .into_iter()
                 .find(|p| s.span.contains(&p.start))
@@ -434,19 +476,29 @@ impl<'a> Checked<'a> {
         let places = match places {
             Some([x, y]) if other_figures(of(&x), of(&y)) => return Some(None),
             Some(p) => p,
-            None if sure
-                && rewritten()
-                && !first.heading_span.is_empty()
-                && !second.heading_span.is_empty() =>
-            {
-                [first.heading_span.clone(), second.heading_span.clone()]
-            }
+            None if sure && rewritten() => match (self.beginning(first), self.beginning(second)) {
+                (Some(x), Some(y)) => [x, y],
+                _ => return Some(None),
+            },
             None => return Some(None),
         };
         Some(Some(OverlapAnswer {
             headings: [first.heading.clone(), second.heading.clone()],
             places,
         }))
+    }
+
+    /// Where a section begins for the reader: its heading, or its first sentence when it has
+    /// none of its own.
+    fn beginning(&self, s: &SectionInfo) -> Option<Span> {
+        if !s.numbered {
+            return Some(s.heading_span.clone()).filter(|h| !h.is_empty());
+        }
+        self.doc
+            .sentences()
+            .map(|(_, x)| &x.span)
+            .find(|x| s.span.contains(&x.start))
+            .cloned()
     }
 
     /// `None`: the answer cannot be read.
@@ -488,6 +540,8 @@ impl<'a> Checked<'a> {
         let reason = field("reason")
             .map(str::trim)
             .filter(|r| r.ends_with('.') && r.split(' ').count() > 1)
+            // The user does not know the numbers the model saw.
+            .filter(|r| !names_label(r))
             .map(str::to_owned);
         Some(ToneAnswer {
             tone,
@@ -745,6 +799,8 @@ pub enum Step {
         requests: usize,
         check: &'static str,
         section: Option<usize>,
+        /// Where the text is read by paragraph.
+        paragraph: Option<usize>,
         remaining_secs: u32,
     },
 }
@@ -840,20 +896,33 @@ pub(super) struct Findings<'a> {
     pub(super) map: CharMap,
     pub(super) off: &'a [Category],
     pub(super) count: usize,
+    pub(super) places: Whereabouts,
 }
 
-impl Findings<'_> {
+impl<'a> Findings<'a> {
+    pub(super) fn new(req: &'a CheckRequest, off: &'a [Category]) -> Self {
+        let text = req.text.as_str();
+        Self {
+            text,
+            map: CharMap::new(text),
+            off,
+            count: 0,
+            places: Whereabouts::of(text, req.shape(false).format),
+        }
+    }
+
     pub(super) fn add(&mut self, raw: Vec<Raw>) -> Vec<Finding> {
         raw.into_iter()
             .filter(|f| !self.off.contains(&f.category))
             .map(|f| {
                 self.count += 1;
-                f.finding(
-                    format!("m{}", self.count),
-                    Origin::Model,
-                    self.text,
-                    &self.map,
-                )
+                let at = f.places.first().map(|p| p.start);
+                let id = format!("m{}", self.count);
+                let mut f = f.finding(id, Origin::Model, self.text, &self.map);
+                if let Some(at) = at {
+                    self.places.name(&mut f, at);
+                }
+                f
             })
             .collect()
     }
@@ -872,6 +941,7 @@ pub(super) fn raw(
         places,
         reason,
         suggestions: Vec::new(),
+        breaks: Vec::new(),
     }
 }
 
@@ -909,6 +979,7 @@ pub(super) fn parts_findings(
             start: map.char_at(place.start),
             end: map.char_at(place.end),
             early,
+            uncertain: false,
         });
     }
     (found, main_message)
@@ -1028,19 +1099,14 @@ pub fn analyze(
         answers: Vec::new(),
         skipped: Vec::new(),
     };
-    let mut to = Findings {
-        text,
-        map: CharMap::new(text),
-        off: &settings.off,
-        count: 0,
-    };
+    let mut to = Findings::new(req, &settings.off);
     let mut findings: Vec<Finding> = Vec::new();
 
     let (intent, proposed) = intent_of(&mut run, req, settings, text)?;
     if req.intent.is_some() || proposed {
         on_step(Step::Intent { intent, proposed });
     }
-    let checked = Checked::new(text, intent.profile() == Profile::Email);
+    let checked = Checked::new(text, req.shape(intent.profile() == Profile::Email));
 
     let mut main_message = None;
     if !(off(Category::MissingPart) && off(Category::MainMessage)) {
@@ -1098,13 +1164,29 @@ pub fn analyze(
             reason: "not_report".into(),
         });
     }
-    if intent == Intent::Report && !off(Category::Report) && checked.has_sections() {
+    if intent != Intent::Report || off(Category::Report) {
+        // Nothing to compare.
+    } else if checked.has_sections() {
         let answer = run.ask(Check::Overlap, prompt::overlap(text), |raw| {
             checked.overlap(raw)
         })?;
         if let Some(a) = answer {
             let found = a.map(|o| overlap_finding(&o));
             let found = to.add(found.into_iter().collect());
+            findings.extend(found.iter().cloned());
+            on_step(Step::Overlap { findings: found });
+        }
+    } else if !region.headings {
+        // Without headings, the most similar paragraphs (specs/011-text-structure R8).
+        let compared = parts::groups(text, &region.units, parts::GROUP_CHARS);
+        for p in parts::pairs(text, &compared) {
+            let (a, b) = (&compared[p.first], &compared[p.second]);
+            let both = format!("{}\n\n{}", a.text(text), b.text(text));
+            let answer = run.ask(Check::Overlap, prompt::overlap(&both), |raw| {
+                checked.pair(raw, a, b, p.sure())
+            })?;
+            let Some(Some(o)) = answer else { continue };
+            let found = to.add(vec![repeat_finding(&o, [a, b], &to.places)]);
             findings.extend(found.iter().cloned());
             on_step(Step::Overlap { findings: found });
         }
@@ -1143,6 +1225,39 @@ pub(super) fn overlap_finding(o: &OverlapAnswer) -> Raw {
     let mut f = raw(Category::Report, "overlap", o.places.to_vec(), reason);
     f.priority = Priority::Normal;
     f
+}
+
+/// The finding for two parts that say the same; those without a heading of their own are
+/// named by their paragraph and its first words.
+pub(super) fn repeat_finding(
+    o: &OverlapAnswer,
+    parts: [&SectionInfo; 2],
+    places: &Whereabouts,
+) -> Raw {
+    if parts.iter().all(|p| p.paragraph.is_none()) {
+        return overlap_finding(o);
+    }
+    let name = |i: usize| {
+        let at = o.places[i].start;
+        match places.paragraph_at(at) {
+            Some(p) if parts[i].paragraph.is_some() => {
+                format!("paragraph {} “{}”", p.number, p.beginning())
+            }
+            _ => format!("the section “{}”", o.headings[i]),
+        }
+    };
+    let (mut first, second) = (name(0), name(1));
+    first[..1].make_ascii_uppercase();
+    let reason = en::rules().reason("overlap_parts", &[("first", &first), ("second", &second)]);
+    let mut f = raw(Category::Report, "overlap", o.places.to_vec(), reason);
+    f.priority = Priority::Normal;
+    f
+}
+
+/// "Part 7" in a sentence of the model.
+fn names_label(s: &str) -> bool {
+    s.match_indices("Part ")
+        .any(|(i, p)| s[i + p.len()..].starts_with(|c: char| c.is_ascii_digit()))
 }
 
 /// One grammar request for the sentences at `batch`; `None`: no readable answer.

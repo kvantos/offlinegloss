@@ -105,15 +105,298 @@ fn hard_to_read_replaces_long() {
 
 #[test]
 fn long_paragraphs() {
-    let five = "We left. ".repeat(5);
     let six = "We left. ".repeat(6);
-    assert!(doc(five.trim()).is_empty());
-    assert_eq!(of(&doc(six.trim()), "long_paragraph"), [six.trim()]);
+    // 011 FR-018: sentences count in emails only.
+    assert!(doc(six.trim()).is_empty());
     // A long body in one paragraph is one finding; with more paragraphs both help.
     let f = mail(six.trim());
     assert_eq!((f.len(), f[0].rule.as_str()), (1, "long_body"));
     let f = mail(&format!("{}\n\nCall me.", six.trim()));
     assert_eq!(f.len(), 2);
+    // Without the finding about the body, the paragraph is named.
+    let run = |only: Option<Vec<Category>>, off: Vec<Category>| {
+        let req = CheckRequest {
+            only,
+            profile: Some(Profile::Email),
+            ..CheckRequest::new(six.trim().to_owned())
+        };
+        let s = WriteSettings {
+            off,
+            ..WriteSettings::default()
+        };
+        let f = check_rules(&req, &s, &Speller::default()).unwrap().findings;
+        f.into_iter().map(|f| f.rule).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        run(Some(vec![Category::LongParagraph]), vec![]),
+        ["long_paragraph"]
+    );
+    assert!(run(None, vec![Category::Structure]).contains(&"long_paragraph".to_owned()));
+}
+
+const LANGS: [&str; 3] = ["en", "ru", "zh"];
+
+/// A paragraph with two topics, the first one shorter.
+fn two_topics(lang: &str) -> (String, String) {
+    let (a, b) = match lang {
+        "en" => (
+            "The new warehouse opened in July. All goods now lie in one warehouse. The shelves of the warehouse have labels.",
+            "Drivers choose their shift for a month. The first shift starts at six. Most drivers like the early shift. A driver may swap a shift with another driver.",
+        ),
+        "ru" => (
+            "Новый склад открылся в июле. Весь товар лежит на одном складе. Полки склада подписаны.",
+            "Водители выбирают смену на месяц. Первая смена начинается в шесть. Многим водителям нравится ранняя смена. Водитель может поменяться сменой с другим водителем.",
+        ),
+        _ => (
+            "新仓库七月开放。所有货物都放在一个仓库里。仓库的货架有标签。",
+            "司机提前一个月选择班次。早班六点开始。多数司机喜欢早班。司机可以和别的司机交换班次。",
+        ),
+    };
+    (a.into(), b.into())
+}
+
+fn long(lang: &str, sentences: usize) -> String {
+    let s = match lang {
+        "en" => "We left early. ",
+        "ru" => "Мы ушли рано. ",
+        _ => "我们走了。",
+    };
+    s.repeat(sentences).trim().to_owned()
+}
+
+/// One paragraph of `n` words in sentences of ten, or `n` characters in Chinese.
+fn sized(lang: &str, n: usize) -> String {
+    let (word, end, step) = match lang {
+        "en" => ("we", ".", 10),
+        "ru" => ("мы", ".", 10),
+        _ => ("我", "。", 20),
+    };
+    let space = if lang == "zh" { "" } else { " " };
+    let all = vec![word; n];
+    let sentences: Vec<String> = all
+        .chunks(step)
+        .map(|c| {
+            let s = c.join(space) + end;
+            let first = s.chars().next().unwrap();
+            first.to_uppercase().chain(s.chars().skip(1)).collect()
+        })
+        .collect();
+    sentences.join(space)
+}
+
+fn overlong(text: &str, p: Profile, s: &WriteSettings) -> Vec<Finding> {
+    let mut f = check_with(text, p, s).findings;
+    f.retain(|f| f.rule == "long_paragraph");
+    f
+}
+
+/// 011 US4: one finding for the paragraph, with places where a new one could start.
+#[test]
+fn an_overlong_paragraph_has_places_to_break_it() {
+    let s = WriteSettings::default();
+    for lang in LANGS {
+        let (a, b) = two_topics(lang);
+        let space = if lang == "zh" { "" } else { " " };
+        let long = format!("{a}{space}{b}");
+        // Another paragraph, so that the body is not one paragraph (`long_body`).
+        let text = format!("{}\n\n{long}", self::long(lang, 1));
+        let f = overlong(&text, Profile::Email, &s);
+        assert_eq!(f.len(), 1, "{lang}: {f:#?}");
+        let f = &f[0];
+        assert_eq!(f.category, Category::LongSentence);
+        assert_eq!(f.places[0].quote, long);
+        assert!(f.reason.contains("7 sentences") && f.reason.contains("up to 5"));
+        assert!((1..=3).contains(&f.breaks.len()), "{lang}: {f:#?}");
+        // The best one is where the topic changes.
+        let at = text.find(&b).unwrap();
+        assert_eq!(f.breaks[0].at, text[..at].chars().count(), "{lang}: {f:#?}");
+        assert!(!f.breaks[0].reason.is_empty());
+        let start = f.breaks[0].quote.trim_end_matches([' ', '…']);
+        assert!(b.starts_with(start), "{lang}: {start}");
+    }
+}
+
+#[test]
+fn paragraph_limits_in_every_language() {
+    let s = WriteSettings::default();
+    for lang in LANGS {
+        let (most, unit) = if lang == "zh" {
+            (350, "characters")
+        } else {
+            (200, "words")
+        };
+        let mail = |n| format!("{}\n\n{}", long(lang, 1), long(lang, n));
+        assert!(overlong(&mail(5), Profile::Email, &s).is_empty(), "{lang}");
+        assert_eq!(overlong(&mail(6), Profile::Email, &s).len(), 1, "{lang}");
+        let doc = |text: &str| overlong(text, Profile::Document, &s);
+        assert!(doc(&long(lang, 8)).is_empty(), "{lang}");
+        assert!(doc(&sized(lang, most)).is_empty(), "{lang}");
+        let f = doc(&sized(lang, most + 1));
+        assert_eq!(f.len(), 1, "{lang}");
+        let reason = &f[0].reason;
+        assert!(reason.contains(&format!("{} {unit}", most + 1)), "{reason}");
+        assert!(reason.contains(&format!("up to {most}")), "{reason}");
+    }
+}
+
+#[test]
+fn paragraph_settings_in_every_language() {
+    for lang in LANGS {
+        let text = format!("{}\n\n{}", long(lang, 1), sized(lang, 420));
+        for p in [Profile::Email, Profile::Document] {
+            let run = |sentences: u32, words: u32| {
+                let mut s = WriteSettings::default();
+                for l in [&mut s.email, &mut s.document] {
+                    l.paragraph_sentences = Some(sentences);
+                    l.paragraph_words = Some(words);
+                }
+                s.validate().unwrap();
+                overlong(&text, p, &s)
+            };
+            assert!(run(0, 0).is_empty(), "{lang}");
+            assert_eq!(run(50, 0).len(), 0, "{lang}");
+            assert_eq!(run(0, 2000).len(), 0, "{lang}");
+            assert!(run(3, 0)[0].reason.contains("sentences"), "{lang}");
+            assert!(!run(0, 100)[0].reason.contains("sentences"), "{lang}");
+            // Both are passed: still one finding.
+            let both = run(3, 100);
+            assert_eq!(both.len(), 1, "{lang}");
+            assert!(both[0].reason.contains("sentences"), "{lang}");
+        }
+        // A limit set before this feature stays in force beside the new one.
+        let mut s = WriteSettings::default();
+        s.document.paragraph_sentences = Some(6);
+        assert_eq!(overlong(&long(lang, 7), Profile::Document, &s).len(), 1);
+        assert!(overlong(&long(lang, 6), Profile::Document, &s).is_empty());
+    }
+}
+
+#[test]
+fn an_overlong_paragraph_of_few_sentences_has_no_break() {
+    for (lang, word, end) in [("en", "we ", "."), ("ru", "мы ", "."), ("zh", "我", "。")] {
+        let s = word.repeat(180).trim().to_owned() + end;
+        let mut c = s.chars();
+        let s: String = c.next().unwrap().to_uppercase().chain(c).collect();
+        let text = [s.clone(), s].join(if lang == "zh" { "" } else { " " });
+        let f = overlong(&text, Profile::Document, &WriteSettings::default());
+        assert_eq!(f.len(), 1, "{lang}");
+        assert!(f[0].breaks.is_empty(), "{lang}: {f:#?}");
+        let v = serde_json::to_value(&f[0]).unwrap();
+        assert!(v.get("breaks").is_none());
+    }
+}
+
+#[test]
+fn only_paragraphs_can_be_overlong() {
+    let mut s = WriteSettings::default();
+    s.document.paragraph_sentences = Some(5);
+    for lang in LANGS {
+        let l = long(lang, 9);
+        for text in [
+            format!("{l}\n\n- {l}\n- {l}"),
+            format!("{l}\n\n| {l} | {l} |\n|---|---|\n| {l} | {l} |"),
+            format!("{l}\n\n> {l}\n> {l}"),
+            format!("{l}\n\n```\n{l}\n{l}\n```"),
+        ] {
+            let req = CheckRequest {
+                profile: Some(Profile::Document),
+                format: Some(offlinegloss_core::structure::Format::Markdown),
+                ..CheckRequest::new(text.clone())
+            };
+            let r = check_rules(&req, &s, &Speller::default()).unwrap();
+            // The first one, which shows that the text is checked.
+            assert_eq!(of(&r.findings, "long_paragraph"), [l.as_str()], "{text}");
+        }
+    }
+}
+
+#[test]
+fn long_paragraph_is_chosen_and_switched_off_by_name() {
+    let text = format!("{} {}", words(22), long("en", 9));
+    let text = format!("We left.\n\n{text}");
+    let run = |only: Option<Vec<Category>>, off: Vec<Category>| {
+        let req = CheckRequest {
+            only,
+            profile: Some(Profile::Email),
+            ..CheckRequest::new(text.clone())
+        };
+        let s = WriteSettings {
+            off,
+            ..WriteSettings::default()
+        };
+        let f = check_rules(&req, &s, &Speller::default()).unwrap().findings;
+        let has = |r: &str| f.iter().any(|f| f.rule == r);
+        (has("long_sentence"), has("long_paragraph"))
+    };
+    use Category::{LongParagraph, LongSentence};
+    assert_eq!(run(None, vec![]), (true, true));
+    assert_eq!(run(None, vec![LongParagraph]), (true, false));
+    // The category has always covered both.
+    assert_eq!(run(None, vec![LongSentence]), (false, false));
+    assert_eq!(run(Some(vec![LongSentence]), vec![]), (true, true));
+    assert_eq!(run(Some(vec![LongParagraph]), vec![]), (false, true));
+    assert_eq!("long_paragraph".parse(), Ok(LongParagraph));
+    // Clients before 011 do not know the name: it is not in what they read.
+    let s = WriteSettings {
+        off: vec![LongParagraph, Category::Filler],
+        ..WriteSettings::default()
+    };
+    let r = check_with("We left.", Profile::Document, &s);
+    let v = serde_json::to_value(&r.summary).unwrap();
+    assert_eq!(v["off"], serde_json::json!(["filler"]));
+}
+
+/// 011 FR-020: what is not checked in a text is always said.
+#[test]
+fn other_languages_say_what_was_not_checked() {
+    let s = WriteSettings::default();
+    for (lang, text) in [("ru", long("ru", 2)), ("zh", long("zh", 2))] {
+        let r = check(&text, Profile::Document);
+        assert!(r.findings.is_empty());
+        assert_eq!(r.summary.lang.as_deref(), Some(lang));
+        assert_eq!((r.summary.sentences, r.summary.grade), (2, 0.0));
+        let checks: Vec<&str> = r.summary.not_run.iter().map(|n| n.check.as_str()).collect();
+        for c in ["spelling", "grammar", "long_sentence", "hard_to_read"] {
+            assert!(checks.contains(&c), "{lang}: {checks:?}");
+        }
+        assert!(!checks.contains(&"long_paragraph"));
+        assert!(r.summary.not_run.iter().all(|n| n.reason == "language"));
+
+        // Chosen checks are named, and only they.
+        let only = |c: Category| {
+            let req = CheckRequest {
+                only: Some(vec![c]),
+                ..CheckRequest::new(text.clone())
+            };
+            let r = check_rules(&req, &s, &Speller::default()).unwrap();
+            assert_eq!(r.summary.lang.as_deref(), Some(lang));
+            let v: Vec<String> = r.summary.not_run.into_iter().map(|n| n.check).collect();
+            v
+        };
+        assert_eq!(only(Category::Spelling), ["spelling"]);
+        assert_eq!(only(Category::Tone), ["tone"]);
+        assert!(only(Category::LongParagraph).is_empty());
+
+        // The model reads English.
+        let e = offlinegloss_core::write::validate_text(&text).unwrap_err();
+        let e = e.to_string();
+        assert!(
+            e.contains(
+                "the AI check reads English texts; for this text there are: write check \
+                 without --ai, text structure, text repair, text breaks"
+            ),
+            "{e}"
+        );
+    }
+    let r = check("We left.", Profile::Document);
+    assert_eq!((r.summary.lang, r.summary.not_run.len()), (None, 0));
+    let spanish = "El informe no está listo y los datos de la empresa son de ayer.";
+    let e = check_rules(&CheckRequest::new(spanish), &s, &Speller::default()).unwrap_err();
+    assert!(
+        e.to_string()
+            .contains("supported are English, Russian and Chinese"),
+        "{e}"
+    );
 }
 
 #[test]
@@ -379,8 +662,6 @@ fn texts_that_are_declined() {
     };
     for (t, why) in [
         (" \n\t", "empty"),
-        ("Я читаю книгу каждый день.", "English"),
-        ("我每天看书。", "English"),
         (
             "Wir haben die Zahlen nicht und der Bericht ist zu spät.",
             "English",
@@ -444,4 +725,105 @@ fn thirty_thousand_characters_in_two_seconds() {
     let took = started.elapsed();
     assert!(!r.findings.is_empty());
     assert!(took < std::time::Duration::from_secs(2), "{took:?}");
+}
+
+// ------------------------------------------------------------------ 011: paragraphs, Org
+
+/// 011 FR-003, FR-004.
+#[test]
+fn findings_name_their_paragraph_and_follow_the_choice() {
+    let text = "# Costs\n\nWe utilize the tool.\n\nIt works.\n\n## Plans\n\nIn order to grow, we \
+                hire. We utilize it.\n\n- utilize this\n- and that";
+    let f = doc(text);
+    let places: Vec<_> = f
+        .iter()
+        .filter(|f| matches!(f.rule.as_str(), "simpler_word" | "filler"))
+        .map(|f| (f.paragraph, f.heading.as_deref()))
+        .collect();
+    assert!(places.contains(&(Some(1), Some("Costs"))), "{f:#?}");
+    assert!(places.contains(&(Some(3), Some("Plans"))), "{f:#?}");
+    // One paragraph has no number to look for.
+    assert!(
+        doc("We utilize the tool.")
+            .iter()
+            .all(|f| f.paragraph.is_none())
+    );
+
+    let mut req = CheckRequest::new(text);
+    req.profile = Some(Profile::Document);
+    req.paragraphs = vec!["3-4".parse().unwrap()];
+    let r = check_rules(&req, &WriteSettings::default(), &Speller::default()).unwrap();
+    assert!(!r.findings.is_empty());
+    for f in &r.findings {
+        assert!(matches!(f.paragraph, Some(3 | 4)), "{f:?}");
+        let (a, b) = (f.places[0].start, f.places[0].end);
+        let quote: String = text.chars().skip(a).take(b - a).collect();
+        assert_eq!(quote, f.places[0].quote);
+    }
+    req.sections = vec!["1".parse().unwrap()];
+    let e = check_rules(&req, &WriteSettings::default(), &Speller::default()).unwrap_err();
+    assert!(e.to_string().contains("sections or paragraphs"), "{e}");
+}
+
+/// 011 FR-025, SC-013: the same report as Markdown and as Org.
+#[test]
+fn org_gives_the_findings_of_markdown() {
+    use offlinegloss_core::structure::Format;
+    let md = "# The year\n\nWe utilize the tool. In order to grow, we hire.\n\n| utilize | b |\n\n\
+              ## Plans\n\n- We commence today.\n- It is good.\n\n```\nutilize\n```\n\nWe utilize it.";
+    let org = "#+TITLE: We utilize\n* The year\n:PROPERTIES:\n:NOTE: utilize\n:END:\n# utilize\n\n\
+               We utilize the tool. In order to grow, we hire.\n\n| utilize | b |\n\n\
+               ** TODO Plans :utilize:\n\n- We commence today.\n- It is good.\n\n#+begin_src sh\n\
+               utilize\n#+end_src\n\nWe utilize it.";
+    let of = |text: &str, format| -> Vec<(String, String, Option<usize>, Option<String>)> {
+        let mut req = CheckRequest::new(text);
+        req.format = Some(format);
+        let r = check_rules(&req, &WriteSettings::default(), &Speller::default()).unwrap();
+        r.findings
+            .into_iter()
+            .flat_map(|f| {
+                let quotes: Vec<_> = f.places.iter().map(|p| p.quote.clone()).collect();
+                quotes
+                    .into_iter()
+                    .map(move |q| (f.rule.clone(), q, f.paragraph, f.heading.clone()))
+            })
+            .collect()
+    };
+    let (a, b) = (of(md, Format::Markdown), of(org, Format::Org));
+    assert_eq!(a, b);
+    assert_eq!(a.iter().filter(|f| f.1 == "utilize").count(), 2, "{a:#?}");
+}
+
+/// 011 FR-014: raw OCR output is named in the summary, and only there.
+#[test]
+fn raw_text_is_named_in_the_summary() {
+    let check = |text: &str| {
+        let req = CheckRequest::new(text.to_owned());
+        check_rules(&req, &WriteSettings::default(), &Speller::default()).unwrap()
+    };
+    let raw = "The ferry leaves the small harbour at six in the morn-\ning, long before the first buses arrive.\n".repeat(5);
+    assert!(check(&raw).summary.looks_raw);
+    let r = check("The ferry leaves the harbour at six.\n\nIt is always on time.");
+    assert!(!r.summary.looks_raw);
+    assert!(!serde_json::to_string(&r).unwrap().contains("looks_raw"));
+}
+
+/// 011 FR-008 (T046): the summary says how many paragraphs are only assumed, and findings
+/// name them.
+#[test]
+fn assumed_paragraphs_are_named_in_the_summary() {
+    let check = |text: &str| {
+        let req = CheckRequest::new(text.to_owned());
+        check_rules(&req, &WriteSettings::default(), &Speller::default()).unwrap()
+    };
+    let source = include_str!("fixtures/structure/en.txt").trim();
+    let solid = source.replace("\n\n", " ") + " We utilize the boat.";
+    let r = check(&solid);
+    let n = r.summary.assumed_paragraphs;
+    assert!(n > 5, "{n}");
+    let f = r.findings.iter().find(|f| f.places[0].quote == "utilize");
+    assert_eq!(f.unwrap().paragraph, Some(n));
+    let r = check(source);
+    assert_eq!(r.summary.assumed_paragraphs, 0);
+    assert!(!serde_json::to_string(&r).unwrap().contains("assumed"));
 }

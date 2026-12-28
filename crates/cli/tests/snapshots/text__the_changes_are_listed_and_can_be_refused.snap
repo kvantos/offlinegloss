@@ -1,0 +1,13 @@
+---
+source: crates/cli/tests/text.rs
+expression: out
+---
+ID  LINE  CHANGE           WORDS                      REASON
+c1  1     join_word        morn- / ing → morning      The word was split at the end of a line.
+c2  2     join_lines       and / before → and before  The sentence goes on in the next line.
+c3  4     page_number      17                         A number alone on its line.
+c4  6     noise            | ~                        The line has no words.
+c5  8     keep_hyphen   ?  well- / said → well-said   Words of this kind are written with a hyphen.
+c6  9     join_lines       winter / the → winter the  The sentence goes on in the next line.
+c7  11    move_caption  ?  Fig. 2. The deck.          The caption cuts a sentence in two; it now stands behind the paragraph.
+-   15    kept          ?  sto kn                     The line may be noise. It stays in the text.

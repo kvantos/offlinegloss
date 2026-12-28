@@ -1,0 +1,67 @@
+{
+ "common_words": [
+  "a", "about", "after", "again", "against", "all", "almost", "also", "always", "an", "and",
+  "another", "any", "are", "around", "as", "asked", "at", "away", "back", "be", "because",
+  "been", "before", "being", "better", "between", "both", "business", "but", "by", "called",
+  "came", "can", "city", "come", "could", "course", "day", "did", "didn", "do", "does", "don",
+  "down", "during", "each", "end", "enough", "even", "every", "eyes", "fact", "far", "few",
+  "find", "first", "for", "found", "from", "general", "get", "give", "go", "going", "good",
+  "got", "government", "great", "group", "had", "hand", "has", "have", "he", "head", "her",
+  "here", "high", "him", "himself", "his", "home", "house", "how", "however", "if", "in",
+  "into", "is", "it", "its", "just", "knew", "know", "last", "later", "left", "less", "let",
+  "life", "like", "little", "long", "look", "made", "make", "man", "many", "may", "me", "men",
+  "might", "more", "most", "mr", "much", "must", "my", "never", "new", "next", "night", "no",
+  "not", "nothing", "now", "number", "of", "off", "often", "on", "once", "one", "only", "or",
+  "other", "our", "out", "over", "own", "part", "people", "place", "point", "public", "put",
+  "right", "room", "said", "same", "say", "school", "see", "set", "she", "should", "since",
+  "small", "so", "some", "something", "state", "still", "such", "system", "take", "than",
+  "that", "the", "their", "them", "then", "there", "these", "they", "think", "this", "those",
+  "though", "thought", "three", "through", "time", "to", "told", "too", "took", "toward", "two",
+  "under", "united", "until", "up", "upon", "us", "use", "used", "very", "war", "was", "water",
+  "way", "we", "well", "went", "were", "what", "when", "where", "which", "while", "who", "why",
+  "will", "with", "within", "without", "work", "world", "would", "year", "years", "yet", "you",
+  "young", "your"
+ ],
+ "abbreviations": [
+  "e.g", "i.e", "mr", "mrs", "ms", "dr", "prof", "st", "vs", "no", "nos", "approx", "dept",
+  "est", "fig", "figs", "vol", "jr", "sr", "mt", "sec", "cf", "al", "tel", "ext", "resp",
+  "incl", "excl", "max", "min", "ca"
+ ],
+ "abbreviations_mid": [
+  "etc", "inc", "ltd", "co", "corp", "a.m", "p.m", "jan", "feb", "mar", "apr", "jun", "jul",
+  "aug", "sep", "sept", "oct", "nov", "dec"
+ ],
+ "after_initial": [
+  "the", "a", "an", "to", "of", "and", "is", "in", "it", "that", "you", "for", "on", "with",
+  "this", "be", "are", "was", "we", "i", "at", "as", "or", "if", "not", "have", "has", "will",
+  "your", "our", "can", "please", "from", "by", "but", "my", "they", "he", "she", "do", "what",
+  "when", "where", "there"
+ ],
+ "hyphen_starts": [
+  "all", "anti", "co", "cross", "eight", "ex", "five", "four", "full", "half", "hand", "high",
+  "long", "low", "mid", "multi", "nine", "non", "off", "on", "one", "part", "post", "pre",
+  "self", "semi", "seven", "short", "six", "so", "ten", "three", "two", "well"
+ ],
+ "hyphen_ends": [
+
+ ],
+ "caption_words": [
+  "Fig.", "Figure", "Table"
+ ],
+ "empty_words": [
+  "able", "according", "across", "along", "already", "although", "among", "amount", "apart",
+  "became", "become", "becomes", "began", "begin", "beside", "besides", "big", "bring", "brought",
+  "cause", "certain", "clear", "clearly", "common", "complete", "contain", "contains",
+  "described", "different", "done", "early", "easily", "either", "else", "especially", "example",
+  "examples", "except", "few", "following", "form", "full", "further", "gave", "generally",
+  "given", "gives", "half", "hard", "however", "important", "include", "included", "includes",
+  "including", "instead", "keep", "kept", "kind", "known", "large", "larger", "largest", "late",
+  "least", "likely", "longer", "main", "mainly", "making", "means", "mostly", "near", "nearly",
+  "need", "needed", "needs", "order", "others", "particular", "parts", "perhaps", "possible",
+  "produce", "provide", "quite", "rather", "really", "reason", "recent", "related", "result",
+  "resulting", "results", "second", "several", "show", "shown", "similar", "simple", "simply",
+  "single", "sometimes", "soon", "special", "start", "taken", "takes", "thing", "things", "today",
+  "together", "towards", "type", "types", "usual", "usually", "various", "whether", "whole",
+  "whose", "wide", "yes"
+ ]
+}

@@ -16,6 +16,8 @@ Privacy-first offline dictionary and translator for **Chinese, English and Russi
 - **History and favorites** stored locally; history can be turned off.
 - **Writing check** for your own English texts: long sentences, simpler words, spelling, missing
   parts and tone, each with the reason. It suggests; you decide.
+- **Paragraphs and raw text** in all three languages, without a model: repair text from a scan
+  (broken lines, split words, page numbers) and see where a new paragraph could start.
 - **Phrase finder**: other ways to say a word or an idea. Synonyms by sense and polite phrases
   for asking, thanking or refusing work offline; with the local model also phrasings, idioms,
   phrasal verbs and sayings, each with its meaning, register and an example.
@@ -24,8 +26,8 @@ Privacy-first offline dictionary and translator for **Chinese, English and Russi
   GitHub Copilot) the dictionaries, translation and writing check as MCP tools. Ollama can be its engine.
 
 Status: dictionary lookup (001), local AI translation and explanations (002), home server, HTTP API
-and MCP (003), the choice of models (007), the writing check (008) and the phrase finder (009) are
-implemented, on the command line. The desktop GUI and the Android app follow — see [docs/roadmap.md](docs/roadmap.md).
+and MCP (003), the choice of models (007), the writing check (008, 010), the phrase finder (009) and
+text structure (011) are implemented, on the command line. The desktop GUI and the Android app follow — see [docs/roadmap.md](docs/roadmap.md).
 
 ## Quick start
 
@@ -100,6 +102,18 @@ one sentence. A small model misses things and is sometimes wrong, so read its fi
 ([details](docs/cli.md#checking-your-own-english-text)). Reports of up to 30,000 characters are
 read part by part, which takes minutes; `--only spelling,grammar` or `--section 3` (see
 `write sections`) make it shorter.
+
+### Repair raw text and find paragraphs
+
+```sh
+offlinegloss text repair --file scan.txt --out clean.txt   # joins lines and split words
+offlinegloss text breaks --file clean.txt --review         # decide on each new paragraph
+offlinegloss text structure --file clean.txt               # numbered paragraphs
+offlinegloss write check --file clean.txt --paragraph 3-5  # check only these
+```
+
+For English, Russian and Chinese; plain text, Markdown and Org files. No word is changed, and every
+change has a reason ([details](docs/cli.md#paragraphs-and-raw-text)).
 
 ### Find another way to say it
 

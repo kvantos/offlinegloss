@@ -1,0 +1,49 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1/text/structure",
+    "body": {
+      "text": "* Costs\n\nWe paid more. It hurt.\n\n- one\n- two\n",
+      "format": "org"
+    }
+  },
+  "status": 200,
+  "response": {
+    "chars": 45,
+    "lang": "en",
+    "looks_raw": false,
+    "headings": [
+      {
+        "text": "Costs",
+        "start": 2,
+        "end": 7
+      }
+    ],
+    "paragraphs": [
+      {
+        "number": 1,
+        "kind": "paragraph",
+        "start": 9,
+        "end": 31,
+        "chars": 22,
+        "sentences": 2,
+        "first_words": "We paid more. It hurt.",
+        "heading": "Costs",
+        "lang": "en",
+        "assumed": false
+      },
+      {
+        "number": 2,
+        "kind": "list",
+        "start": 35,
+        "end": 44,
+        "chars": 9,
+        "sentences": 2,
+        "first_words": "one",
+        "heading": "Costs",
+        "lang": "en",
+        "assumed": false
+      }
+    ]
+  }
+}

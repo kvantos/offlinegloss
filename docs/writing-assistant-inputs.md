@@ -28,7 +28,7 @@ prompts small and fast on a laptop CPU.
 
 | Color | Category | Rule (first version, English) | Source |
 |---|---|---|---|
-| yellow | long sentence | > 20 words; a paragraph > 5 sentences | N "Simplify", "Readability" |
+| yellow | long sentence | > 20 words; a paragraph > 5 sentences in an email, > 200 words in any other text (maintainer, 2026-12-26) | N "Simplify", "Readability" |
 | red | hard to read | > 30 words, or ≥ 3 clauses (counts of commas + subordinators: after, before, since, while, because, which, that…), or high grade on a readability formula (Flesch–Kincaid grade per sentence) | N "Simplify: third-grade reading level is better" |
 | purple | simpler word | word list: utilize → use, commence → start, in order to → to, very important → critical, very often → frequently… | N "remove unnecessary words", I SA 4.2 |
 | blue | adverb / filler | filler list: just, very, basically, actually, really, obviously, honestly…; `-ly` adverbs (with an exception list) | N "remove words like" |
@@ -50,7 +50,8 @@ is a rule, but sometimes rules need to be broken". So:
 - the reason says what the rule is for ("long sentences are harder to scan in email"), so the
   user can decide whether it applies;
 - limits come in **profiles**, which the user can change: *email* (sentence 20 words, body 5
-  sentences, grade ≈ 8) and *document* (sentence 25 words, no body limit, grade ≈ 10). The
+  sentences, paragraph 5 sentences, grade ≈ 8) and *document* (sentence 25 words, paragraph 200
+  words, no body limit, grade ≈ 10). The
   numbers are starting values to be tuned with the eval set.
 
 ## 3. Structure checks (all text types)

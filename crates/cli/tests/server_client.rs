@@ -410,6 +410,30 @@ fn only_the_model_part_uses_the_server() {
     s.lines.wait_for("write_wordings 200");
 }
 
+/// 011: chosen paragraphs and an Org file are checked by the server's model.
+#[test]
+fn chosen_paragraphs_on_the_server() {
+    let mut s = Served::start(&write_script(), &[]);
+    let c = client(Some(&s));
+    let text = format!("We left early.\n\n{WRITE_TEXT}");
+    let args = [
+        "write",
+        "check",
+        &text,
+        "--ai",
+        "--paragraph",
+        "1",
+        "--format",
+        "org",
+    ];
+    let (code, v) = c.json(&args);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["model"]["error"], serde_json::Value::Null, "{v}");
+    let findings = v["findings"].as_array().unwrap();
+    assert!(findings.iter().all(|f| f["paragraph"] == 1), "{v}");
+    s.lines.wait_for("write_check 200");
+}
+
 /// FR-032: without `--ai` nothing connects to the configured server.
 #[test]
 fn rules_do_not_contact_the_server() {
@@ -424,6 +448,10 @@ fn rules_do_not_contact_the_server() {
     let (code, out, _) = c.run(&["write", "check", WRITE_TEXT]);
     assert_eq!(code, 0);
     assert!(out.contains("utilize"));
+    // 011: nor do the `text` commands, which are instant here.
+    for cmd in ["structure", "repair", "breaks"] {
+        assert_eq!(c.run(&["text", cmd, WRITE_TEXT]).0, 0, "{cmd}");
+    }
     assert_eq!(
         l.accept().unwrap_err().kind(),
         std::io::ErrorKind::WouldBlock

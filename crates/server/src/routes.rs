@@ -13,14 +13,15 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use offlinegloss_core::api::{
-    API_VERSION, ApiError, ErrorBody, ErrorCode, ExplainApiRequest, Health, LookupParams,
-    MAX_BODY_BYTES, ServerInfo, SuggestParams, SuggestResult, TranslateApiRequest, WordingsRequest,
-    core_api_error,
+    API_VERSION, ApiError, BreaksResult, ErrorBody, ErrorCode, ExplainApiRequest, Health,
+    LookupParams, MAX_BODY_BYTES, ServerInfo, StructureResult, SuggestParams, SuggestResult,
+    TranslateApiRequest, WordingsRequest, core_api_error,
 };
 use offlinegloss_core::dict::LookupResult;
 use offlinegloss_core::llm::{explain, translate};
 use offlinegloss_core::paths::Paths;
 use offlinegloss_core::phrase::{self, PhraseQuery};
+use offlinegloss_core::structure::repair::RepairResult;
 use offlinegloss_core::write::{CheckRequest, Part, WriteSettings};
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
@@ -66,6 +67,9 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/write/check", post(write_check_handler))
         .route("/v1/write/wordings", post(wordings_handler))
         .route("/v1/write/sections", post(sections_handler))
+        .route("/v1/text/structure", post(text_structure_handler))
+        .route("/v1/text/repair", post(text_repair_handler))
+        .route("/v1/text/breaks", post(text_breaks_handler))
         .route("/v1/phrase", post(phrase_handler))
         .route("/v1/phrase/functions", get(phrase_functions_handler))
         .route_service("/mcp", mcp_service(&state))
@@ -346,6 +350,34 @@ async fn sections_handler(
     let req: offlinegloss_core::write::parts::SectionsRequest = json_body(&headers, body)?;
     let list = ops::sections(&req)?;
     Ok(axum::Json(list).into_response())
+}
+
+/// `POST /v1/text/…` (specs/011-text-structure contracts/http-api.md): instant, without the
+/// model or the generation permit.
+async fn text_structure_handler(
+    headers: HeaderMap,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<axum::Json<StructureResult>, Failure> {
+    let found = ops::text_structure(json_body(&headers, body)?).await?;
+    Ok(axum::Json(found))
+}
+
+async fn text_repair_handler(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<axum::Json<RepairResult>, Failure> {
+    let done = ops::text_repair(st.paths, json_body(&headers, body)?).await?;
+    Ok(axum::Json(done))
+}
+
+async fn text_breaks_handler(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<axum::Json<BreaksResult>, Failure> {
+    let found = ops::text_breaks(st.write, json_body(&headers, body)?).await?;
+    Ok(axum::Json(found))
 }
 
 async fn wordings_handler(

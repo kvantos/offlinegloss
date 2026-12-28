@@ -8,26 +8,36 @@ use std::time::Instant;
 
 use super::analyze::{
     Analysis, Check, Checked, Findings, Runner, Step, ToneAnswer, contractions_finding,
-    grammar_batch, has_digit, intent_of, overlap_finding, parse_rude, parts_findings,
-    tone_findings,
+    grammar_batch, has_digit, intent_of, parse_rude, parts_findings, repeat_finding, tone_findings,
 };
 use super::intent::Intent;
-use super::parts::{self, FRAME_END_CHARS, OPENING_CHARS, Piece, SectionInfo, TONE_PART_CHARS};
+use super::parts::{
+    self, FRAME_END_CHARS, GROUP_CHARS, OPENING_CHARS, Piece, PlaceRead, SectionInfo,
+    TONE_PART_CHARS,
+};
 use super::plan::{Kind, Plan};
 use super::profile::Profile;
 use super::prompt;
 use super::rules::Raw;
-use super::text::{BlockKind, CharMap, Document, Span};
-use super::{Category, CheckRequest, Finding, NotRead, NotRun, SectionRead, Tone, WriteSettings};
+use super::text::{self, BlockKind, Document, Span};
+use super::{
+    Category, CheckRequest, Finding, MainMessage, NotRead, NotRun, SectionRead, Tone, WriteSettings,
+};
 use crate::cancel::CancelFlag;
 use crate::llm::{GenRequest, LlmEngine, LlmError};
+use crate::structure::paragraphs;
 
-/// What is read: the whole text or the chosen sections.
+/// What is read: the whole text, or the chosen sections or paragraphs.
 pub(super) struct Region {
     /// All sections of the text.
     pub all: Vec<SectionInfo>,
     /// The ones to read.
     pub sections: Vec<SectionInfo>,
+    /// What the model reads of them: whole sections, or paragraphs where headings are missing
+    /// or far apart (specs/011-text-structure R8).
+    pub units: Vec<SectionInfo>,
+    /// Whether the text is divided by headings.
+    pub headings: bool,
     pub chars: usize,
     /// Read in parts (long text or chosen sections).
     pub long: bool,
@@ -38,13 +48,29 @@ impl Region {
     pub(super) fn of(req: &CheckRequest, settings: &WriteSettings) -> Result<Self, LlmError> {
         let text = req.text.as_str();
         let email = settings.profile_for(req.profile, req.intent, text) == Profile::Email;
-        let doc = Document::parse(text, email);
+        let doc = Document::parse(text, req.shape(email));
         let all = parts::sections(&doc);
-        if req.sections.is_empty() {
-            let chars = text.chars().count();
+        let headings = parts::has_headings(&all);
+        let numbered = text::numbered(text, doc.shape.format).paragraphs();
+        let chars = super::analyze::read_chars(req)?;
+        if !req.paragraphs.is_empty() {
+            let chosen = paragraphs::choose(&numbered, &req.paragraphs)?;
             return Ok(Self {
+                units: parts::chosen_paragraphs(&doc, &all, &chosen),
+                sections: Vec::new(),
+                all,
+                headings,
+                chars,
+                long: true,
+                chosen: true,
+            });
+        }
+        if req.sections.is_empty() {
+            return Ok(Self {
+                units: parts::reading(&doc, &all, headings, &numbered),
                 sections: all.clone(),
                 all,
+                headings,
                 chars,
                 long: chars > super::analyze::SINGLE_REQUEST_CHARS,
                 chosen: false,
@@ -56,10 +82,11 @@ impl Region {
             .filter(|s| numbers.contains(&s.number))
             .cloned()
             .collect();
-        let chars = sections.iter().map(|s| parts::chars(text, &s.span)).sum();
         Ok(Self {
+            units: parts::reading(&doc, &sections, headings, &numbered),
             all,
             sections,
+            headings,
             chars,
             long: true,
             chosen: true,
@@ -67,7 +94,13 @@ impl Region {
     }
 
     fn contains(&self, at: usize) -> bool {
-        self.sections.iter().any(|s| s.span.contains(&at))
+        self.units.iter().any(|s| s.span.contains(&at))
+    }
+
+    /// The section around `at`, and the paragraph where the text is read by paragraph.
+    fn place_at(&self, at: usize) -> Option<PlaceRead> {
+        let unit = self.units.iter().find(|s| s.span.contains(&at))?;
+        Some((unit.number, unit.paragraph))
     }
 
     fn section_at(&self, at: usize) -> Option<&SectionInfo> {
@@ -97,11 +130,12 @@ impl Long<'_, '_> {
             .unwrap_or_default()
     }
 
-    fn not_read(&mut self, sections: &[usize], check: Kind, reason: &str) {
-        for &n in sections {
+    fn not_read(&mut self, places: &[PlaceRead], check: Kind, reason: &str) {
+        for &(n, paragraph) in places {
             self.not_read.push(NotRead {
                 number: n,
                 heading: self.heading(n),
+                paragraph,
                 check: check.as_str().into(),
                 reason: reason.into(),
             });
@@ -115,36 +149,38 @@ impl Long<'_, '_> {
         kind: Kind,
         check: Check,
         req: GenRequest,
-        sections: &[usize],
+        places: &[PlaceRead],
         sized: bool,
         parse: impl Fn(&str) -> Option<T>,
     ) -> Result<Option<T>, LlmError> {
         let started = Instant::now();
+        let known = self.not_read.len();
         let out = match prompt::fits(self.engine, &req) {
             Err(e @ LlmError::ContextFull { .. }) if sized => return Err(e),
             Err(_) => {
-                self.not_read(sections, kind, "too_long");
+                self.not_read(places, kind, "too_long");
                 Ok(None)
             }
             Ok(()) => match self.run.ask(check, req, parse) {
                 // The model counts its tokens exactly; the estimate was too low.
                 Err(LlmError::ContextFull { .. }) => {
-                    self.not_read(sections, kind, "too_long");
+                    self.not_read(places, kind, "too_long");
                     Ok(None)
                 }
                 r => r,
             },
         }?;
-        if out.is_none() && !self.not_read.iter().any(|n| sections.contains(&n.number)) {
-            self.not_read(sections, kind, "unreadable");
+        if out.is_none() && self.not_read.len() == known {
+            self.not_read(places, kind, "unreadable");
         }
         self.plan.finish(started.elapsed().as_secs_f32());
-        let section = sections.first().copied();
+        let first = places.first();
         (self.on_step)(Step::Progress {
             done: self.plan.done(),
             requests: self.plan.len(),
             check: kind.as_str(),
-            section,
+            section: first.map(|p| p.0),
+            paragraph: first.and_then(|p| p.1),
             remaining_secs: self.plan.remaining_secs(),
         });
         Ok(out)
@@ -182,7 +218,7 @@ pub(super) fn analyze(
     let is_off = |c: Category| off.contains(&c);
     let audience = req.audience.unwrap_or(settings.audience);
     let email = settings.profile_for(req.profile, req.intent, text) == Profile::Email;
-    let doc = Document::parse(text, email);
+    let doc = Document::parse(text, req.shape(email));
     let mut not_run = Vec::new();
     if region.chosen {
         for c in [Category::MissingPart, Category::MainMessage] {
@@ -207,25 +243,32 @@ pub(super) fn analyze(
     if req.intent.is_some() || proposed {
         on_step(Step::Intent { intent, proposed });
     }
-    let checked = Checked::new(text, intent.profile() == Profile::Email);
+    let checked = Checked::new(text, req.shape(intent.profile() == Profile::Email));
 
     // Plan every request before the first one (FR-020).
     let mut plan = Plan::default();
-    let frame: Option<Piece> = (!region.chosen && Kind::Frame.needed(off))
-        .then(|| parts::frame(&doc, &region.all, FRAME_END_CHARS));
+    let frame: Option<Piece> = (!region.chosen && Kind::Frame.needed(off)).then(|| {
+        let read = if region.headings {
+            &region.all
+        } else {
+            &region.units
+        };
+        parts::frame(&doc, read, FRAME_END_CHARS)
+    });
     if let Some(f) = &frame {
         plan.push(Kind::Frame, f.chars(text), f.sections.first().copied());
     }
     let tones = if is_off(Category::Tone) {
         Vec::new()
     } else {
-        parts::tone_parts(&doc, &region.sections, TONE_PART_CHARS)
+        parts::tone_parts(&doc, &region.units, TONE_PART_CHARS)
     };
     for t in &tones {
         plan.push(Kind::Tone, t.chars(text), t.sections.first().copied());
     }
+    let compared = parts::groups(text, &region.units, GROUP_CHARS);
     let pairs = if intent == Intent::Report && !is_off(Category::Report) {
-        parts::pairs(text, &region.sections)
+        parts::pairs(text, &compared)
     } else {
         if !is_off(Category::Report)
             && req
@@ -241,7 +284,7 @@ pub(super) fn analyze(
         Vec::new()
     };
     for p in &pairs {
-        plan.push(Kind::Pair, 0, Some(region.sections[p.first].number));
+        plan.push(Kind::Pair, 0, Some(compared[p.first].number));
     }
     let sentences: Vec<Span> = if is_off(Category::Grammar) {
         Vec::new()
@@ -271,12 +314,7 @@ pub(super) fn analyze(
         region,
         engine,
         run,
-        to: Findings {
-            text,
-            map: CharMap::new(text),
-            off,
-            count: 0,
-        },
+        to: Findings::new(req, off),
         plan,
         findings: Vec::new(),
         not_read: Vec::new(),
@@ -290,7 +328,7 @@ pub(super) fn analyze(
             Kind::Frame,
             Check::Parts,
             prompt::parts(intent, &f.text(text)),
-            &f.sections,
+            &f.places,
             true,
             |raw| checked.parts(intent, raw),
         )?;
@@ -301,7 +339,10 @@ pub(super) fn analyze(
                     a.missing.retain(|p| *p != "evidence");
                 }
                 let (found, m) = parts_findings(intent, req.indirect, a, text, &long.to.map);
-                main_message = m;
+                main_message = m.map(|m| MainMessage {
+                    uncertain: !region.headings,
+                    ..m
+                });
                 let found = long.add(found);
                 (long.on_step)(Step::Parts {
                     main_message: main_message.clone(),
@@ -330,7 +371,7 @@ pub(super) fn analyze(
             Kind::Tone,
             Check::Tone,
             prompt::harsh(audience, &t.text(text)),
-            &t.sections,
+            &t.places,
             false,
             |raw| checked.harsh_in(raw, |p| t.contains(p.start)),
         )?;
@@ -372,33 +413,26 @@ pub(super) fn analyze(
 
     // Repeated sections: the most similar pairs (R4).
     for p in &pairs {
-        let (a, b) = (&region.sections[p.first], &region.sections[p.second]);
-        let pair_text = format!(
-            "{}\n\n{}",
-            text[a.span.clone()].trim(),
-            text[b.span.clone()].trim()
-        );
+        let (a, b) = (&compared[p.first], &compared[p.second]);
+        let pair_text = format!("{}\n\n{}", a.text(text), b.text(text));
         let answer = long.ask(
             Kind::Pair,
             Check::Overlap,
             prompt::overlap(&pair_text),
-            &[a.number, b.number],
+            &[a, b].map(|s| (s.number, s.paragraph)),
             false,
             |raw| checked.pair(raw, a, b, p.sure()),
         )?;
         if let Some(found) = answer {
-            let found = long.add(found.map(|o| overlap_finding(&o)).into_iter().collect());
+            let found = found.map(|o| repeat_finding(&o, [a, b], &long.to.places));
+            let found = long.add(found.into_iter().collect());
             (long.on_step)(Step::Overlap { findings: found });
         }
     }
 
     // Grammar, five sentences at a time, as in 008.
     for batch in &batches {
-        let section: Vec<usize> = region
-            .section_at(batch[0].start)
-            .map(|s| s.number)
-            .into_iter()
-            .collect();
+        let place: Vec<PlaceRead> = region.place_at(batch[0].start).into_iter().collect();
         let started = Instant::now();
         let found = grammar_batch(&mut long.run, text, batch);
         let found = match found {
@@ -406,7 +440,7 @@ pub(super) fn analyze(
             r => r?,
         };
         if found.is_none() {
-            long.not_read(&section, Kind::Grammar, "unreadable");
+            long.not_read(&place, Kind::Grammar, "unreadable");
         }
         long.plan.finish(started.elapsed().as_secs_f32());
         if let Some(found) = found {
@@ -417,7 +451,8 @@ pub(super) fn analyze(
             done: long.plan.done(),
             requests: long.plan.len(),
             check: Kind::Grammar.as_str(),
-            section: section.first().copied(),
+            section: place.first().map(|p| p.0),
+            paragraph: place.first().and_then(|p| p.1),
             remaining_secs: long.plan.remaining_secs(),
         });
     }

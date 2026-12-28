@@ -109,3 +109,30 @@ fn overlap_cases_name_sections_of_their_text() {
         }
     }
 }
+
+/// 011 T029: the long texts without headings are the same texts.
+#[test]
+fn long_texts_without_headings() {
+    use offlinegloss_core::write::eval::without_headings;
+    for t in eval_set().texts.iter().filter(|t| t.set == Set::Long) {
+        let (plain, sections) = without_headings(t);
+        assert!(plain.text.lines().all(|l| !l.starts_with('#')), "{}", t.id);
+        let sentences = |s: &str| {
+            let mut s = s.lines().filter(|l| !l.starts_with('#') && !l.is_empty());
+            s.by_ref().map(str::to_owned).collect::<Vec<_>>()
+        };
+        assert_eq!(sentences(&plain.text), sentences(&t.text), "{}", t.id);
+        let chars: Vec<char> = plain.text.chars().collect();
+        assert_eq!(sections.last().unwrap().0.end, chars.len());
+        for (r, h) in &sections {
+            let part: String = chars[r.clone()].iter().collect();
+            assert!(!part.starts_with('\n') && !part.is_empty(), "{h}");
+        }
+        for h in t.overlaps.iter().flatten() {
+            assert!(sections.iter().any(|(_, s)| s == h), "{}: {h}", t.id);
+        }
+        for p in &t.planted_tone {
+            assert!(plain.text.contains(p.as_str()), "{}: {p}", t.id);
+        }
+    }
+}

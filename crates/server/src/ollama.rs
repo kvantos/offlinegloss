@@ -684,7 +684,12 @@ impl Backend for OllamaBackend {
         cancel: &CancelFlag,
         on_event: &mut dyn FnMut(StreamEvent),
     ) -> Result<WordingsResult, LlmError> {
-        let place = wording::place(&req.text, req.start, req.end)?;
+        let place = wording::place_in(
+            &req.text,
+            req.format.unwrap_or_default(),
+            req.start,
+            req.end,
+        )?;
         if let Some(p) = &req.problem {
             wording::validate_problem(p)?;
         }

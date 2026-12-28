@@ -1,0 +1,6 @@
+---
+source: crates/cli/tests/text.rs
+expression: err
+---
+2 lines joined · 1 split word joined · 1 word joined at its hyphen · 1 page number and 1 noise line taken out · 1 caption moved
+2 changes are doubtful, 1 line may be noise and was kept. See them with --list

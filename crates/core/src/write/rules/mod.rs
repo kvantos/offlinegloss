@@ -2,6 +2,7 @@
 
 mod consistency;
 mod lists;
+pub mod paragraphs;
 mod passive;
 mod sentences;
 pub mod spelling;
@@ -10,8 +11,9 @@ mod words;
 
 use super::en::LanguageRules;
 use super::text::{CharMap, Document, Sentence, Span, Word, WordKind};
-use super::{Category, Finding, Limits, Origin, Place, Priority, Profile, Skipped};
+use super::{Category, Finding, Limits, Origin, ParagraphBreak, Place, Priority, Profile, Skipped};
 use crate::Result;
+use crate::structure::breaks::Proposal;
 use spelling::Speller;
 
 /// What every rule gets.
@@ -33,7 +35,7 @@ impl Context<'_> {
 }
 
 /// A finding with byte positions, before numbering.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct Raw {
     pub category: Category,
     pub rule: &'static str,
@@ -42,6 +44,8 @@ pub struct Raw {
     pub places: Vec<Span>,
     pub reason: String,
     pub suggestions: Vec<String>,
+    /// Places for new paragraphs, the best one first.
+    pub breaks: Vec<Proposal>,
 }
 
 impl Raw {
@@ -56,6 +60,16 @@ impl Raw {
             places,
             reason,
             suggestions: Vec::new(),
+            breaks: Vec::new(),
+        }
+    }
+
+    /// The name that switches it on and off.
+    pub fn check(&self) -> Category {
+        if self.rule == paragraphs::RULE {
+            Category::LongParagraph
+        } else {
+            self.category
         }
     }
 
@@ -83,7 +97,18 @@ impl Raw {
                 .collect(),
             reason: self.reason,
             suggestions: self.suggestions,
+            breaks: self
+                .breaks
+                .into_iter()
+                .map(|b| ParagraphBreak {
+                    at: map.char_at(b.at),
+                    quote: b.quote,
+                    reason: b.reason,
+                })
+                .collect(),
             section: None,
+            paragraph: None,
+            heading: None,
             hidden: false,
         }
     }
@@ -93,6 +118,7 @@ impl Raw {
 pub fn run(cx: &Context, speller: &Speller) -> Result<(Vec<Raw>, Vec<Skipped>)> {
     let mut out = Vec::new();
     sentences::check(cx, &mut out);
+    paragraphs::check(cx, &mut out);
     words::check(cx, &mut out);
     passive::check(cx, &mut out);
     consistency::check(cx, &mut out);

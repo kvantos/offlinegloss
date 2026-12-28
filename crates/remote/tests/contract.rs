@@ -243,6 +243,7 @@ fn wordings_req() -> WordingsRequest {
         end: start + 7,
         problem: Some("A simpler word.".into()),
         needs_fact: false,
+        format: None,
         audience: None,
         model: None,
         stream: false,
@@ -349,6 +350,42 @@ fn same_results_and_events(engine: Engine) {
     let (l, r) = (run(local.as_ref()), run(&remote));
     assert_eq!(r.0.suggestions, ["We use the new contract."]);
     assert_eq!(l, r);
+
+    // 011: chosen paragraphs of an Org text, and the sentence in it.
+    let text = format!("* Notes\n\nWe left early.\n\n{WRITE_TEXT}");
+    let run = |b: &dyn Backend| {
+        let req = CheckRequest {
+            paragraphs: vec!["1".parse().unwrap()],
+            format: Some(offlinegloss_core::structure::Format::Org),
+            only: Some(vec![
+                offlinegloss_core::write::Category::LongParagraph,
+                offlinegloss_core::write::Category::Grammar,
+            ]),
+            ..CheckRequest::new(text.clone())
+        };
+        let mut a = b
+            .write_analyze(&req, &CancelFlag::new(), &mut |_| {})
+            .unwrap()
+            .0;
+        a.answers.clear();
+        a
+    };
+    assert_eq!(run(local.as_ref()), run(&remote));
+    let at = text.chars().position(|c| c == 'l').unwrap();
+    let run = |b: &dyn Backend| {
+        let req = WordingsRequest {
+            text: text.clone(),
+            start: at,
+            end: at + 4,
+            format: Some(offlinegloss_core::structure::Format::Org),
+            ..wordings_req()
+        };
+        b.write_wordings(&req, &CancelFlag::new(), &mut |_| {})
+            .unwrap()
+            .place
+    };
+    assert_eq!(run(&remote).quote, "We left early.");
+    assert_eq!(run(local.as_ref()), run(&remote));
 
     // 009: the model part of a phrase search, checked where the model runs.
     let run = |b: &dyn Backend| {
@@ -542,6 +579,17 @@ fn server_of(
     info_ok: bool,
     operations: &'static [&'static str],
 ) -> (String, std::thread::JoinHandle<()>) {
+    server_with(info_ok, operations, None, Arc::default())
+}
+
+/// As [`server_of`], with `features`. It has no path for a check: `bodies` keeps what it was
+/// asked.
+fn server_with(
+    info_ok: bool,
+    operations: &'static [&'static str],
+    features: Option<&'static [&'static str]>,
+    bodies: Arc<Mutex<Vec<String>>>,
+) -> (String, std::thread::JoinHandle<()>) {
     use axum::Json;
     use axum::http::StatusCode;
     use axum::response::IntoResponse;
@@ -565,15 +613,19 @@ fn server_of(
                     )
                         .into_response();
                 }
-                Json(serde_json::json!({
+                let mut info = serde_json::json!({
                     "server_version": "0.0.9", "api_version": 1,
                     "engine": {"kind": "local"}, "models": [], "languages": ["zh", "en", "ru"],
                     "dictionaries": [], "operations": operations
-                }))
-                .into_response()
+                });
+                if let Some(f) = features {
+                    info["features"] = serde_json::json!(f);
+                }
+                Json(info).into_response()
             }),
         )
-        .fallback(|| async {
+        .fallback(move |body: String| async move {
+            bodies.lock().unwrap().push(body);
             (
                 StatusCode::NOT_FOUND,
                 Json(
@@ -664,4 +716,64 @@ fn an_008_server_is_not_asked_for_long_texts_or_choices() {
         .write_analyze(&CheckRequest::new(WRITE_TEXT), &never, &mut |_| {})
         .unwrap_err();
     assert!(!matches!(e, LlmError::ServerTooOld(_)), "{e:?}");
+}
+
+/// 011: a server of 010 is not asked for paragraphs or Org files, and still does the rest. It
+/// is not sent the name `long_paragraph`, which it does not know.
+#[test]
+fn a_010_server_keeps_what_it_can_do() {
+    use offlinegloss_core::structure::Format;
+    use offlinegloss_core::write::Category;
+    let bodies: Arc<Mutex<Vec<String>>> = Arc::default();
+    let (base, _t) = server_with(
+        true,
+        &["write_check", "write_wordings", "write_sections"],
+        Some(&["write_long", "write_only", "write_sections"]),
+        bodies.clone(),
+    );
+    let remote = RemoteBackend::new(&base, Some(TOKEN)).unwrap();
+    let never = CancelFlag::new();
+    let paragraphs = CheckRequest {
+        paragraphs: vec!["2-3".parse().unwrap()],
+        ..CheckRequest::new(WRITE_TEXT)
+    };
+    let org = CheckRequest {
+        format: Some(Format::Org),
+        ..CheckRequest::new(WRITE_TEXT)
+    };
+    let wordings = WordingsRequest {
+        format: Some(Format::Org),
+        ..wordings_req()
+    };
+    for e in [
+        remote
+            .write_analyze(&paragraphs, &never, &mut |_| {})
+            .unwrap_err(),
+        remote.write_analyze(&org, &never, &mut |_| {}).unwrap_err(),
+        remote
+            .write_wordings(&wordings, &never, &mut |_| {})
+            .unwrap_err(),
+    ] {
+        assert!(matches!(e, LlmError::ServerTooOld(_)), "{e:?}");
+        assert!(e.to_string().contains("older than this client"), "{e}");
+    }
+    assert!(bodies.lock().unwrap().is_empty(), "nothing was sent");
+
+    let only = CheckRequest {
+        only: Some(vec![Category::LongParagraph, Category::Tone]),
+        ..CheckRequest::new(WRITE_TEXT)
+    };
+    let e = remote
+        .write_analyze(&only, &never, &mut |_| {})
+        .unwrap_err();
+    assert!(!matches!(e, LlmError::ServerTooOld(_)), "{e:?}");
+    let _ = remote.write_wordings(&wordings_req(), &never, &mut |_| {});
+    let bodies = bodies.lock().unwrap();
+    assert_eq!(bodies.len(), 2, "{bodies:?}");
+    let v: serde_json::Value = serde_json::from_str(&bodies[0]).unwrap();
+    assert_eq!(v["only"], serde_json::json!(["long_sentence", "tone"]));
+    assert!(
+        v.get("paragraphs").is_none() && v.get("format").is_none(),
+        "{v}"
+    );
 }

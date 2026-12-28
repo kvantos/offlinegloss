@@ -585,9 +585,11 @@ mod tests {
         let d = w.limits(Profile::Document);
         assert_eq!(
             (d.sentence_words, d.hard_words, d.paragraph_sentences),
-            (25, 35, 5)
+            (25, 35, 0)
         );
         assert_eq!((d.body_sentences, d.grade), (0, 10));
+        // 011 FR-018: sentences count in emails, words elsewhere.
+        assert_eq!((e.paragraph_words, d.paragraph_words), (0, 200));
         w.validate().unwrap();
     }
 
@@ -631,7 +633,7 @@ mod tests {
         let keys: [(Set, u32, u32); 5] = [
             (|l, v| l.sentence_words = Some(v), 5, 100),
             (|l, v| l.hard_words = Some(v), 5, 200),
-            (|l, v| l.paragraph_sentences = Some(v), 1, 50),
+            (|l, v| l.paragraph_sentences = Some(v), 0, 50),
             (|l, v| l.body_sentences = Some(v), 0, 200),
             (|l, v| l.grade = Some(v), 1, 20),
         ];
@@ -649,6 +651,18 @@ mod tests {
                 set(&mut w.document, min - 1);
                 assert!(w.validate().is_err());
             }
+        }
+        for (v, ok) in [
+            (0, true),
+            (1, false),
+            (19, false),
+            (20, true),
+            (2000, true),
+            (2001, false),
+        ] {
+            let mut w = WriteSettings::default();
+            w.document.paragraph_words = Some(v);
+            assert_eq!(w.validate().is_ok(), ok, "{v}");
         }
     }
 }

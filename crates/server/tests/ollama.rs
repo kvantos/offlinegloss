@@ -453,6 +453,7 @@ fn writing_check_and_wordings() {
                 end: start + 7,
                 problem: None,
                 needs_fact: false,
+                format: None,
                 audience: None,
                 model: None,
                 stream: false,

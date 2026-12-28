@@ -19,7 +19,7 @@ model.catalog_url, model.idle_unload_secs, model.threads, model.context, \
 model.by_language.<zh|en|ru>, translate.target, translate.model, explain.lang, server.listen, \
 server.engine, server.ollama_url, server.ollama_model, server.ollama_translate_model, \
 server.queue_wait_secs, remote.url, remote.token, write.profile, write.audience, write.off, \
-write.<email|document>.<sentence_words|hard_words|paragraph_sentences|body_sentences|grade>";
+write.<email|document>.<sentence_words|hard_words|paragraph_sentences|paragraph_words|body_sentences|grade>";
 
 #[derive(Debug, Args)]
 pub struct ConfigArgs {

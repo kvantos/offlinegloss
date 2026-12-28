@@ -13,8 +13,9 @@ use std::future::Future;
 use std::time::{Duration, Instant};
 
 use offlinegloss_core::api::{
-    ApiError, ErrorBody, ErrorCode, ExplainApiRequest, ExplainResult, LoadState, LookupParams,
-    ServerInfo, StreamEvent, SuggestResult, TranslateApiRequest, TranslateResult, WordingsRequest,
+    ApiError, BreaksRequest, BreaksResult, ErrorBody, ErrorCode, ExplainApiRequest, ExplainResult,
+    LoadState, LookupParams, RepairRequest, ServerInfo, StreamEvent, StructureResult,
+    SuggestResult, TextRequest, TranslateApiRequest, TranslateResult, WordingsRequest,
     WordingsResult,
 };
 use offlinegloss_core::dict::render::entry_to_text;
@@ -24,9 +25,11 @@ use offlinegloss_core::llm::explain::{self, ExplanationBody};
 use offlinegloss_core::llm::translate;
 use offlinegloss_core::paths::Paths;
 use offlinegloss_core::phrase::{self, PhraseQuery, PhraseResult};
+use offlinegloss_core::structure::repair::RepairResult;
+use offlinegloss_core::structure::{Format, ParagraphChoice, ParagraphKind};
 use offlinegloss_core::write::{
-    Category, CheckRequest, CheckResult, Part, WriteSettings, parts::SectionRef, validate_text,
-    wording,
+    Category, CheckRequest, CheckResult, PARAGRAPHS_ONLY, Part, WriteSettings, language_of,
+    parts::SectionRef, validate_text, wording,
 };
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
@@ -95,8 +98,9 @@ pub struct ExplainArgs {
 /// `check_text` arguments.
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct CheckArgs {
-    /// The English text (at most 100,000 characters; 30,000 with `ai`, or 30,000 in the
-    /// chosen sections). An email may start with a line "Subject: …".
+    /// The text (at most 100,000 characters; 30,000 with `ai`, or 30,000 in the chosen sections
+    /// or paragraphs). English; without `ai` also Russian or Chinese, where only the paragraphs
+    /// are checked. An email may start with a line "Subject: …".
     pub text: String,
     /// What the text is for (default: proposed by the model when `ai` is true).
     #[schemars(extend("enum" = ["email", "request", "introduction", "announcement", "apology", "reply", "out_of_office", "report"]))]
@@ -118,6 +122,13 @@ pub struct CheckArgs {
     pub only: Option<Vec<String>>,
     /// Check only these sections, by number or heading, as list_sections gives them.
     pub sections: Option<Vec<SectionArg>>,
+    /// Check only these paragraphs, by number or range such as "3-5", as text_structure gives
+    /// them. Not together with `sections`.
+    pub paragraphs: Option<Vec<ParagraphArg>>,
+    /// How the text is written (default: markdown, which also fits plain text). Needed for Org
+    /// text: a tool call has no file name.
+    #[schemars(extend("enum" = ["plain", "markdown", "org"]))]
+    pub format: Option<String>,
 }
 
 /// A section by its number or its heading.
@@ -128,11 +139,63 @@ pub enum SectionArg {
     Heading(String),
 }
 
+/// A paragraph by its number, or a range such as "3-5".
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(untagged)]
+pub enum ParagraphArg {
+    Number(usize),
+    Range(String),
+}
+
+/// `text_structure` arguments (specs/011-text-structure contracts/mcp-tools.md).
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct StructureArgs {
+    /// The English, Russian or Chinese text (at most 100,000 characters).
+    pub text: String,
+    /// How the text is written (default: markdown, which also fits plain text). Needed for Org
+    /// text: a tool call has no file name.
+    #[schemars(extend("enum" = ["plain", "markdown", "org"]))]
+    pub format: Option<String>,
+}
+
+/// `repair_text` arguments.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct RepairArgs {
+    /// The raw English, Russian or Chinese text (at most 100,000 characters), with its line
+    /// breaks as they are.
+    pub text: String,
+    /// How the text is written (default: markdown, which also fits plain text). Needed for Org
+    /// text: a tool call has no file name.
+    #[schemars(extend("enum" = ["plain", "markdown", "org"]))]
+    pub format: Option<String>,
+    /// Changes to leave out: ids from an earlier answer for the same text (e.g. "c12"), or
+    /// kinds (e.g. "move_caption").
+    pub refuse: Option<Vec<String>>,
+}
+
+/// `suggest_breaks` arguments.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct BreaksArgs {
+    /// The English, Russian or Chinese text (at most 100,000 characters).
+    pub text: String,
+    /// How the text is written (default: markdown, which also fits plain text). Needed for Org
+    /// text: a tool call has no file name.
+    #[schemars(extend("enum" = ["plain", "markdown", "org"]))]
+    pub format: Option<String>,
+    /// Only the places in these paragraphs, by number or range such as "3-5", as
+    /// text_structure gives them.
+    pub paragraphs: Option<Vec<ParagraphArg>>,
+}
+
 /// `list_sections` arguments.
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct SectionsArgs {
-    /// The English text.
+    /// The English, Russian or Chinese text.
     pub text: String,
+    /// How the text is written (default: markdown, which also fits plain text). Needed for Org
+    /// text: a tool call has no file name.
+    #[schemars(extend("enum" = ["plain", "markdown", "org"]))]
+    pub format: Option<String>,
 }
 
 /// `suggest_wordings` arguments.
@@ -148,6 +211,10 @@ pub struct WordingsArgs {
     /// Who reads the text (default: the user's setting).
     #[schemars(extend("enum" = ["co_worker", "manager", "external", "general"]))]
     pub audience: Option<String>,
+    /// How the text is written (default: markdown, which also fits plain text). Needed for Org
+    /// text: a tool call has no file name.
+    #[schemars(extend("enum" = ["plain", "markdown", "org"]))]
+    pub format: Option<String>,
     /// An installed model id to use instead of the configured one.
     pub model: Option<String>,
 }
@@ -283,10 +350,11 @@ impl Tools {
         description = "Checks the user's own English text and explains what could be better: \
                        long or hard sentences, simpler words, fillers, passive, vague and harsh \
                        words, spelling and, with ai=true, missing parts, the main message, tone \
-                       and grammar. It gives advice for the user to decide on; do not apply it \
+                       and grammar. In Russian and Chinese texts only too long paragraphs are \
+                       found. It gives advice for the user to decide on; do not apply it \
                        without asking. Instant without ai. Long texts take minutes with ai; use \
-                       only (for example [\"spelling\", \"grammar\"]) or sections from \
-                       list_sections to make it shorter.",
+                       only (for example [\"spelling\", \"grammar\"]), sections from \
+                       list_sections or paragraphs from text_structure to make it shorter.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn check_text(
@@ -313,16 +381,92 @@ impl Tools {
     }
 
     #[tool(
-        description = "Lists the sections of the user's own English text: number, heading and \
-                       length, for the sections argument of check_text. Instant.",
+        description = "Lists the sections of the user's own text: number, heading and length, \
+                       for the sections argument of check_text. Instant.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn list_sections(
         &self,
         Parameters(a): Parameters<SectionsArgs>,
     ) -> Result<CallToolResult, McpError> {
-        let req = offlinegloss_core::write::parts::SectionsRequest { text: a.text };
-        Ok(answer(ops::sections(&req), sections_text))
+        let r = parsed("format", a.format).and_then(|format| {
+            ops::sections(&offlinegloss_core::write::parts::SectionsRequest {
+                text: a.text,
+                format,
+            })
+        });
+        Ok(answer(r, sections_text))
+    }
+
+    #[tool(
+        description = "Lists the paragraphs of an English, Russian or Chinese text: number, \
+                       length, first words and the heading above, for the paragraphs argument of \
+                       check_text and suggest_breaks. Works without headings; where a text has \
+                       no paragraphs they are assumed. Changes nothing. For Org text give \
+                       format=org, because a tool call has no file name. Instant; no model.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn text_structure(
+        &self,
+        Parameters(a): Parameters<StructureArgs>,
+    ) -> Result<CallToolResult, McpError> {
+        let r = match parsed("format", a.format) {
+            Ok(format) => {
+                ops::text_structure(TextRequest {
+                    text: a.text,
+                    format,
+                })
+                .await
+            }
+            Err(e) => Err(e),
+        };
+        Ok(answer(r, structure_text))
+    }
+
+    #[tool(
+        description = "Suggests a repaired version of raw English, Russian or Chinese text, such \
+                       as OCR output: puts lines and split words together and takes out page \
+                       numbers and noise. Changes no word; every change has an id and a reason, \
+                       and refuse leaves changes out. It returns a suggestion and never changes a \
+                       file: show the user what is doubtful before the text is used. For Org text \
+                       give format=org, because a tool call has no file name. Instant; no model.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn repair_text(
+        &self,
+        Parameters(a): Parameters<RepairArgs>,
+    ) -> Result<CallToolResult, McpError> {
+        let r = match parsed("format", a.format) {
+            Ok(format) => {
+                let req = RepairRequest {
+                    text: a.text,
+                    format,
+                    refuse: a.refuse.unwrap_or_default(),
+                };
+                ops::text_repair(self.paths.clone(), req).await
+            }
+            Err(e) => Err(e),
+        };
+        Ok(answer(r, repair_text))
+    }
+
+    #[tool(
+        description = "Suggests where new paragraphs could start in an English, Russian or \
+                       Chinese text: in text without blank lines and in paragraphs that are too \
+                       long, each place with its reason. They are suggestions for the user to \
+                       accept or skip; no text or file is changed. For Org text give format=org, \
+                       because a tool call has no file name. Instant; no model.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn suggest_breaks(
+        &self,
+        Parameters(a): Parameters<BreaksArgs>,
+    ) -> Result<CallToolResult, McpError> {
+        let r = match breaks_request(a) {
+            Ok(req) => ops::text_breaks(self.write.clone(), req).await,
+            Err(e) => Err(e),
+        };
+        Ok(answer(r, breaks_text))
     }
 
     #[tool(
@@ -402,8 +546,10 @@ impl ServerHandler for Tools {
             .with_instructions(
                 "OfflineGloss: the user's offline dictionaries (Chinese, English, Russian) and \
                  their own language model for translations and word explanations, and advice on \
-                 the user's own English texts, and other ways to say something in English. Use \
-                 lookup, suggest, check_text and find_phrases freely; translate, explain, \
+                 the user's own English texts, and other ways to say something in English. For \
+                 texts in all three languages: their paragraphs, repair of raw OCR text, and \
+                 places for new paragraphs. Use lookup, suggest, check_text, find_phrases, \
+                 text_structure, repair_text and suggest_breaks freely; translate, explain, \
                  suggest_wordings, and check_text and find_phrases with ai take seconds or \
                  longer.",
             )
@@ -474,6 +620,7 @@ impl Tools {
             needs_fact: false,
             // The model may run on a server with other settings.
             audience: Some(parsed("audience", a.audience)?.unwrap_or(self.write.audience)),
+            format: parsed("format", a.format)?,
             model: a.model,
             stream: false,
             text: a.text,
@@ -618,8 +765,35 @@ fn parsed<T: std::str::FromStr<Err = String>>(
         .transpose()
 }
 
+/// Paragraphs by number or range.
+fn paragraph_choices(v: Option<Vec<ParagraphArg>>) -> Result<Vec<ParagraphChoice>, ApiError> {
+    v.unwrap_or_default()
+        .into_iter()
+        .map(|p| match p {
+            ParagraphArg::Number(n) => Ok(ParagraphChoice { first: n, last: n }),
+            ParagraphArg::Range(s) => s
+                .parse()
+                .map_err(|e| ApiError::new(ErrorCode::InvalidInput, format!("paragraphs: {e}"))),
+        })
+        .collect()
+}
+
+fn breaks_request(a: BreaksArgs) -> Result<BreaksRequest, ApiError> {
+    Ok(BreaksRequest {
+        text: a.text,
+        format: parsed("format", a.format)?,
+        paragraphs: paragraph_choices(a.paragraphs)?,
+    })
+}
+
 fn check_request(a: CheckArgs) -> Result<CheckRequest, ApiError> {
-    validate_text(&a.text).map_err(|e| prefixed("text", &e))?;
+    let format: Option<Format> = parsed("format", a.format)?;
+    let ok = if a.ai.unwrap_or_default() {
+        validate_text(&a.text)
+    } else {
+        language_of(&a.text, format.unwrap_or_default()).map(|_| ())
+    };
+    ok.map_err(|e| prefixed("text", &e))?;
     let mut parts = vec![Part::Rules];
     if a.ai.unwrap_or_default() {
         parts.push(Part::Model);
@@ -651,6 +825,8 @@ fn check_request(a: CheckArgs) -> Result<CheckRequest, ApiError> {
         model: a.model,
         only,
         sections,
+        paragraphs: paragraph_choices(a.paragraphs)?,
+        format,
         ..CheckRequest::new(a.text)
     })
 }
@@ -839,6 +1015,102 @@ fn explain_text(r: &ExplainResult) -> String {
     out.trim_end().to_owned()
 }
 
+const RAW_NOTE: &str =
+    "This looks like raw OCR text; repair_text can put its lines and words together.\n";
+
+/// One line per paragraph, with the headings between them.
+fn structure_text(r: &StructureResult) -> String {
+    let mut out = String::new();
+    let mut headings = r.headings.iter().peekable();
+    for p in &r.paragraphs {
+        while let Some(h) = headings.next_if(|h| h.start < p.start) {
+            out.push_str(&format!("{}\n", h.text));
+        }
+        let size = match p.kind {
+            ParagraphKind::Paragraph => format!("{} characters", p.chars),
+            ParagraphKind::List => format!("list, {} items", p.sentences),
+            ParagraphKind::Quotation => "quotation".into(),
+        };
+        let mark = if p.assumed { " ~" } else { "" };
+        out.push_str(&format!(
+            "  {}{mark}  {size}  {}\n",
+            p.number, p.first_words
+        ));
+    }
+    headings.for_each(|h| out.push_str(&format!("{}\n", h.text)));
+    if r.paragraphs.iter().any(|p| p.assumed) {
+        out.push_str("~ no blank lines in this part; the paragraphs are assumed\n");
+    }
+    if r.looks_raw {
+        out.push_str(RAW_NOTE);
+    }
+    out.push_str(&format!(
+        "\nParagraphs: {} · headings: {} · language: {}",
+        r.paragraphs.len(),
+        r.headings.len(),
+        r.lang
+    ));
+    out
+}
+
+/// The repaired text, then the counts and the doubtful places.
+fn repair_text(r: &RepairResult) -> String {
+    let mut out = r.text.trim_end().to_owned();
+    out.push_str("\n\n---\n");
+    if r.nothing_to_do {
+        out.push_str("This text needs no repair.");
+        return out;
+    }
+    let counts: Vec<String> = r
+        .counts
+        .iter()
+        .map(|(k, n)| format!("{}: {n}", k.as_str()))
+        .collect();
+    out.push_str(&match counts.is_empty() {
+        true => "No changes: all of them were refused.".to_owned(),
+        false => format!("Changes: {}", counts.join(", ")),
+    });
+    for c in r.changes.iter().filter(|c| !c.certain) {
+        out.push_str(&format!(
+            "\nDoubtful: {} (line {}, {}) “{}”",
+            c.id,
+            c.line,
+            c.kind.as_str(),
+            c.before
+        ));
+        if !c.after.is_empty() && c.after != c.before {
+            out.push_str(&format!(" → “{}”", c.after));
+        }
+        out.push_str(&format!(": {}", c.reason));
+    }
+    for d in &r.doubtful_lines {
+        out.push_str(&format!(
+            "\nIn doubt, kept: line {} “{}”: {}",
+            d.line, d.text, d.reason
+        ));
+    }
+    out
+}
+
+fn breaks_text(r: &BreaksResult) -> String {
+    if r.breaks.is_empty() {
+        return "No place for a new paragraph: every paragraph is short enough.".to_owned();
+    }
+    r.breaks
+        .iter()
+        .map(|b| {
+            format!(
+                "{}  before “{}” (paragraph {}): {}",
+                b.id, b.quote, b.paragraph, b.reason
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Characters shown of a paragraph that is quoted as a whole.
+const PARAGRAPH_QUOTE: usize = 80;
+
 /// The numbered findings and the summary line.
 fn check_text(r: &CheckResult) -> String {
     let mut out = String::new();
@@ -849,10 +1121,23 @@ fn check_text(r: &CheckResult) -> String {
                 1 => String::new(),
                 n => format!(" (+{} more)", n - 1),
             };
-            let quote = p.quote.split_whitespace().collect::<Vec<_>>().join(" ");
+            let mut quote = p.quote.split_whitespace().collect::<Vec<_>>().join(" ");
+            // Of a whole paragraph the beginning says which one it is.
+            if f.rule == "long_paragraph" && quote.chars().count() > PARAGRAPH_QUOTE {
+                quote = quote.chars().take(PARAGRAPH_QUOTE).collect::<String>() + "…";
+            }
             out.push_str(&format!(" “{quote}”{more}"));
         }
+        if let Some(n) = f.paragraph {
+            out.push_str(&match &f.heading {
+                Some(h) => format!(" (paragraph {n}, under “{h}”)"),
+                None => format!(" (paragraph {n})"),
+            });
+        }
         out.push_str(&format!(": {}", f.reason));
+        for b in &f.breaks {
+            out.push_str(&format!(" {}", b.advice()));
+        }
         if !f.suggestions.is_empty() {
             out.push_str(&format!(" Suggestions: {}", f.suggestions.join(" | ")));
         }
@@ -864,30 +1149,43 @@ fn check_text(r: &CheckResult) -> String {
     for s in &r.summary.skipped {
         out.push_str(&format!("Not checked: {} ({})\n", s.check, s.reason));
     }
-    for n in &r.summary.not_run {
+    for n in r.summary.not_run.iter().filter(|n| n.reason != "language") {
         out.push_str(&format!("Not run: {} ({})\n", n.check, n.reason));
     }
     for n in &r.summary.not_read {
+        let place = match n.paragraph {
+            Some(p) => format!("paragraph {p}"),
+            None => format!("section {} \"{}\"", n.number, n.heading),
+        };
         out.push_str(&format!(
-            "Not read: {} in section {} \"{}\" ({})\n",
-            n.check, n.number, n.heading, n.reason
+            "Not read: {} in {place} ({})\n",
+            n.check, n.reason
         ));
+    }
+    if r.summary.lang.is_some() {
+        out.push_str(&format!("{PARAGRAPHS_ONLY}\n"));
+    }
+    if r.summary.looks_raw {
+        out.push_str(RAW_NOTE);
     }
     if let Some(e) = r.model.as_ref().and_then(|m| m.error.as_ref()) {
         out.push_str(&format!("The AI check failed: {}\n", e.message));
     }
     let s = &r.summary;
     out.push_str(&format!(
-        "\nFindings: {} · sentences: {} · words: {} · grade: {:.0} · profile: {}",
+        "\nFindings: {} · sentences: {} · words: {}",
         r.findings.len(),
         s.sentences,
         s.words,
-        s.grade,
-        r.profile.as_str()
     ));
+    // The grade is a formula for English.
+    match &s.lang {
+        Some(l) => out.push_str(&format!(" · language: {l}")),
+        None => out.push_str(&format!(" · grade: {:.0}", s.grade)),
+    }
+    out.push_str(&format!(" · profile: {}", r.profile.as_str()));
     if !s.off.is_empty() {
-        let off: Vec<String> = s.off.iter().map(|c| c.label()).collect();
-        out.push_str(&format!(" · off: {}", off.join(", ")));
+        out.push_str(&format!(" · off: {}", Category::labels(&s.off)));
     }
     out
 }

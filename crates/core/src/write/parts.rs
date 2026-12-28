@@ -1,7 +1,9 @@
 //! Dividing long texts (specs/010-long-texts research R3–R6): sections for people, parts of
 //! whole sections for the tone, the frame for the parts and the main message, and the pairs of
-//! sections most likely to repeat each other. Pure functions; every span is a byte range of
-//! the whole text, so answers are looked up and placed in the whole text (FR-004).
+//! sections most likely to repeat each other. Where headings are missing, or a section is too
+//! long, paragraphs take the place of sections (specs/011-text-structure R8). Pure functions;
+//! every span is a byte range of the whole text, so answers are looked up and placed in the
+//! whole text (FR-004).
 
 use std::collections::BTreeSet;
 
@@ -9,7 +11,8 @@ use serde::{Deserialize, Serialize};
 
 use super::analyze::{same_words, tokens};
 use super::en;
-use super::text::{Document, Span};
+use super::text::{Document, Shape, Span};
+use crate::structure::{Format, Paragraph};
 use crate::{CoreError, Result};
 
 /// Largest tone part, in characters (R5).
@@ -27,6 +30,8 @@ pub const PAIR_SURE: f32 = 0.5;
 /// Sections that share this many figures are asked, and are sure, whatever their words: a
 /// repeat in other words keeps its figures (research F2).
 pub const PAIR_FIGURES: usize = 3;
+/// Neighbouring paragraphs without a heading are compared as one up to this size (011 R8).
+pub const GROUP_CHARS: usize = 600;
 
 /// Words that say nothing about what a section is about.
 const STOP_WORDS: &[&str] = &[
@@ -49,6 +54,42 @@ pub struct SectionInfo {
     pub span: Span,
     /// A summary or conclusion: it repeats the others on purpose.
     pub summary: bool,
+    /// The paragraph it is or begins with, when a section is read by paragraph.
+    pub paragraph: Option<usize>,
+    /// The model reads `## Part 7` above it, because it has no heading. The number is never
+    /// shown to the user.
+    pub numbered: bool,
+}
+
+impl SectionInfo {
+    fn label(&self) -> Option<usize> {
+        self.paragraph.filter(|_| self.numbered)
+    }
+
+    /// The text the model gets.
+    pub fn text(&self, full: &str) -> String {
+        labelled(full[self.span.clone()].trim(), self.label())
+    }
+}
+
+fn labelled(text: &str, label: Option<usize>) -> String {
+    match label {
+        Some(n) => format!("## Part {n}\n\n{text}"),
+        None => text.to_owned(),
+    }
+}
+
+/// Characters the label takes in the text the model gets; they count for its limits.
+fn label_chars(label: Option<usize>) -> usize {
+    label.map_or(0, |_| labelled("", label).len())
+}
+
+/// `quote` without a label from [`SectionInfo::text`] at its start, which a model may copy.
+pub(super) fn without_label(quote: &str) -> Option<&str> {
+    let rest = quote.trim_start().trim_start_matches('#').trim_start();
+    let rest = rest.strip_prefix("Part ")?;
+    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+    (digits > 0).then(|| rest[digits..].trim_start())
 }
 
 /// Sections as they are listed and chosen.
@@ -68,9 +109,117 @@ pub fn sections(doc: &Document) -> Vec<SectionInfo> {
                 heading_span: s.heading,
                 span: s.span,
                 summary,
+                paragraph: None,
+                numbered: false,
             }
         })
         .collect()
+}
+
+/// The start of its first line, with the mark of a list item; an assumed paragraph begins
+/// inside a line.
+fn own_start(text: &str, p: &Paragraph) -> usize {
+    if p.assumed {
+        return p.span.start;
+    }
+    text[..p.span.start].rfind('\n').map_or(0, |i| i + 1)
+}
+
+/// One entry per paragraph of `section`. Together they cover it: what stands between two
+/// paragraphs (tables, code) belongs to the first of them.
+fn by_paragraph(doc: &Document, section: &SectionInfo, all: &[Paragraph]) -> Vec<SectionInfo> {
+    let inside: Vec<&Paragraph> = all
+        .iter()
+        .filter(|p| section.span.contains(&p.span.start))
+        .collect();
+    inside
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let start = if i == 0 {
+                section.span.start
+            } else {
+                own_start(doc.text, p)
+            };
+            let end = inside
+                .get(i + 1)
+                .map_or(section.span.end, |n| own_start(doc.text, n));
+            SectionInfo {
+                span: start..end,
+                paragraph: Some(p.number),
+                // The first one has the heading of the section, if there is one.
+                numbered: i > 0 || section.number == 0,
+                ..section.clone()
+            }
+        })
+        .collect()
+}
+
+/// `sections` as the model reads them (011 R8): a text without headings, and a section too
+/// long for one part, by paragraph; the others as they are.
+pub fn reading(
+    doc: &Document,
+    sections: &[SectionInfo],
+    headings: bool,
+    paragraphs: &[Paragraph],
+) -> Vec<SectionInfo> {
+    let mut out = Vec::new();
+    for s in sections {
+        if !headings || chars(doc.text, &s.span) > TONE_PART_CHARS {
+            let units = by_paragraph(doc, s, paragraphs);
+            if units.len() > 1 {
+                out.extend(units);
+                continue;
+            }
+        }
+        out.push(s.clone());
+    }
+    out
+}
+
+/// The chosen paragraphs as the model reads them: only their own lines.
+pub fn chosen_paragraphs(
+    doc: &Document,
+    sections: &[SectionInfo],
+    chosen: &[&Paragraph],
+) -> Vec<SectionInfo> {
+    chosen
+        .iter()
+        .filter_map(|p| {
+            let section = sections.iter().find(|s| s.span.contains(&p.span.start))?;
+            Some(SectionInfo {
+                span: own_start(doc.text, p)..p.span.end,
+                paragraph: Some(p.number),
+                numbered: true,
+                ..section.clone()
+            })
+        })
+        .collect()
+}
+
+/// Neighbouring paragraphs of one section joined up to `max` characters, to compare them: a
+/// single paragraph is too short to tell a repeat from the same subject (011 R8).
+pub fn groups(text: &str, units: &[SectionInfo], max: usize) -> Vec<SectionInfo> {
+    let mut out: Vec<SectionInfo> = Vec::new();
+    for u in units {
+        if u.numbered
+            && let Some(last) = out.last_mut()
+            && last.paragraph.is_some()
+            && last.number == u.number
+            && text[last.span.end..u.span.start].trim().is_empty()
+            && chars(text, &(last.span.start..u.span.end)) <= max
+        {
+            last.span.end = u.span.end;
+            continue;
+        }
+        out.push(u.clone());
+    }
+    out
+}
+
+/// Whether the text has headings besides a title, so that its sections mean something.
+pub fn has_headings(sections: &[SectionInfo]) -> bool {
+    sections.iter().filter(|s| s.number > 0).count() > 1
 }
 
 /// One section as `write sections` and `/v1/write/sections` list it; positions in characters.
@@ -94,12 +243,15 @@ pub struct SectionsResult {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SectionsRequest {
     pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<Format>,
 }
 
 /// The sections of `text`, instantly and without a model (FR-016).
-pub fn list(text: &str, email: bool) -> crate::Result<SectionsResult> {
-    super::validate_text(text)?;
-    let doc = Document::parse(text, email);
+pub fn list(text: &str, shape: impl Into<Shape>) -> crate::Result<SectionsResult> {
+    let shape = shape.into();
+    super::language_of(text, shape.format)?;
+    let doc = Document::parse(text, shape);
     let map = super::text::CharMap::new(text);
     Ok(SectionsResult {
         chars: text.chars().count(),
@@ -212,17 +364,35 @@ pub fn chars(text: &str, span: &Span) -> usize {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Piece {
     pub spans: Vec<Span>,
+    /// Per span the number the model reads above it.
+    labels: Vec<Option<usize>>,
     /// Numbers of the sections it touches.
     pub sections: Vec<usize>,
+    /// The same, each with the first paragraph the model reads by its number.
+    pub places: Vec<PlaceRead>,
 }
 
+/// A section, or a paragraph of it, that a request reads.
+pub type PlaceRead = (usize, Option<usize>);
+
 impl Piece {
+    fn empty() -> Self {
+        Piece {
+            spans: Vec::new(),
+            labels: Vec::new(),
+            sections: Vec::new(),
+            places: Vec::new(),
+        }
+    }
+
     /// The text the model gets: the pieces, a blank line between them.
     pub fn text(&self, full: &str) -> String {
         self.spans
             .iter()
-            .map(|s| full[s.clone()].trim())
-            .filter(|s| !s.is_empty())
+            .zip(&self.labels)
+            .map(|(s, label)| (full[s.clone()].trim(), *label))
+            .filter(|(s, _)| !s.is_empty())
+            .map(|(s, label)| labelled(s, label))
             .collect::<Vec<_>>()
             .join("\n\n")
     }
@@ -236,13 +406,17 @@ impl Piece {
         self.spans.iter().any(|s| s.contains(&at))
     }
 
-    fn push(&mut self, span: Span, section: usize) {
+    fn push(&mut self, span: Span, section: usize, label: Option<usize>) {
         match self.spans.last_mut() {
-            Some(last) if last.end == span.start => last.end = span.end,
-            _ => self.spans.push(span),
+            Some(last) if last.end == span.start && label.is_none() => last.end = span.end,
+            _ => {
+                self.spans.push(span);
+                self.labels.push(label);
+            }
         }
         if self.sections.last() != Some(&section) {
             self.sections.push(section);
+            self.places.push((section, label));
         }
     }
 }
@@ -312,18 +486,16 @@ pub fn tone_parts(doc: &Document, sections: &[SectionInfo], max: usize) -> Vec<P
     let mut size = 0;
     for s in sections {
         for u in units(doc, &s.span, max) {
-            let n = chars(text, &u);
+            let label = s.label().filter(|_| u.start == s.span.start);
+            let n = chars(text, &u) + label_chars(label);
             match out.last_mut() {
                 Some(p) if size + n <= max => {
-                    p.push(u, s.number);
+                    p.push(u, s.number, label);
                     size += n;
                 }
                 _ => {
-                    let mut p = Piece {
-                        spans: Vec::new(),
-                        sections: Vec::new(),
-                    };
-                    p.push(u, s.number);
+                    let mut p = Piece::empty();
+                    p.push(u, s.number, label);
                     out.push(p);
                     size = n;
                 }
@@ -337,18 +509,16 @@ pub fn tone_parts(doc: &Document, sections: &[SectionInfo], max: usize) -> Vec<P
 /// Units from the start of `sections` while they fit in `max` (at least one) and end
 /// before `until`.
 fn leading(doc: &Document, sections: &[SectionInfo], max: usize, until: usize) -> Piece {
-    let mut p = Piece {
-        spans: Vec::new(),
-        sections: Vec::new(),
-    };
+    let mut p = Piece::empty();
     let mut size = 0;
     'outer: for s in sections {
         for u in units(doc, &s.span, max) {
-            let n = chars(doc.text, &u);
+            let label = s.label().filter(|_| u.start == s.span.start);
+            let n = chars(doc.text, &u) + label_chars(label);
             if u.end > until || (size + n > max && !p.spans.is_empty()) {
                 break 'outer;
             }
-            p.push(u, s.number);
+            p.push(u, s.number, label);
             size += n;
         }
     }
@@ -386,10 +556,10 @@ pub fn frame(doc: &Document, sections: &[SectionInfo], end_max: usize) -> Piece 
     } else {
         sections
     };
-    let mut ending: Vec<(Span, usize)> = Vec::new();
+    let mut ending: Vec<(Span, &SectionInfo)> = Vec::new();
     let mut size = 0;
     for s in last_ones.iter().rev() {
-        let n = chars(text, &s.span);
+        let n = chars(text, &s.span) + label_chars(s.label());
         if size + n > end_max {
             if ending.is_empty() {
                 for u in units(doc, &s.span, end_max).into_iter().rev() {
@@ -397,19 +567,20 @@ pub fn frame(doc: &Document, sections: &[SectionInfo], end_max: usize) -> Piece 
                     if size + n > end_max && !ending.is_empty() {
                         break;
                     }
-                    ending.push((u, s.number));
+                    ending.push((u, s));
                     size += n;
                 }
             }
             break;
         }
-        ending.push((s.span.clone(), s.number));
+        ending.push((s.span.clone(), s));
         size += n;
     }
     let until = ending.last().map_or(text.len(), |(s, _)| s.start);
     let mut p = opening_until(doc, sections, OPENING_CHARS, until);
-    for (span, number) in ending.into_iter().rev() {
-        p.push(span, number);
+    for (span, s) in ending.into_iter().rev() {
+        let label = s.label().filter(|_| span.start == s.span.start);
+        p.push(span, s.number, label);
     }
     p
 }
@@ -466,15 +637,16 @@ fn words_of(text: &str, span: &Span, heading: &str) -> BTreeSet<String> {
     words
 }
 
-/// The [`PAIRS`] pairs of own sections (no summary, not section 0) with the most in common:
+/// The [`PAIRS`] pairs of own sections (no summary, not an introduction) with the most in common:
 /// at least [`PAIR_MIN`] of their words or [`PAIR_FIGURES`] figures; ties in text order (R4, F2).
 pub fn pairs(text: &str, sections: &[SectionInfo]) -> Vec<Pair> {
     let own: Vec<(usize, BTreeSet<String>, BTreeSet<String>)> = sections
         .iter()
         .enumerate()
-        .filter(|(_, s)| s.number > 0 && !s.summary)
+        .filter(|(_, s)| (s.number > 0 || s.numbered) && !s.summary)
         .map(|(i, s)| {
-            let words = words_of(text, &s.span, &s.heading);
+            let heading = if s.numbered { "" } else { &s.heading };
+            let words = words_of(text, &s.span, heading);
             (i, words, figures_of(text, &s.span))
         })
         .collect();
@@ -628,6 +800,81 @@ mod tests {
             f.iter().collect::<Vec<_>>(),
             ["12", "120", "19", "1900", "310"]
         );
+    }
+
+    fn paragraphs_of(text: &str) -> Vec<Paragraph> {
+        crate::write::text::numbered(text, Format::default()).paragraphs()
+    }
+
+    /// 011 R8: without headings, paragraphs take the place of sections.
+    #[test]
+    fn paragraphs_are_read_where_headings_are_missing() {
+        let t = report();
+        let plain: String = t
+            .split("\n\n")
+            .filter(|b| !b.starts_with('#'))
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        let d = doc(&plain);
+        let s = sections(&d);
+        assert!(!has_headings(&s));
+        let units = reading(&d, &s, false, &paragraphs_of(&plain));
+        assert_eq!(units.len(), 19);
+        assert!(units.iter().all(|u| u.numbered));
+        // They cover the text, and tone parts are whole paragraphs up to the limit.
+        assert_eq!(units[0].span.start, 0);
+        assert_eq!(units[18].span.end, plain.len());
+        assert!(units.windows(2).all(|w| w[0].span.end == w[1].span.start));
+        let parts = tone_parts(&d, &units, 400);
+        assert!(parts.len() > 2);
+        for p in &parts {
+            assert!(p.chars(&plain) <= 400);
+            assert!(p.text(&plain).starts_with("## Part "));
+            assert_eq!(p.text(&plain).matches("## Part ").count(), p.spans.len());
+        }
+        // Groups are whole neighbouring paragraphs up to the limit, with one number.
+        let groups = groups(&plain, &units, GROUP_CHARS);
+        assert!(groups.len() < units.len());
+        for g in &groups {
+            assert!(chars(&plain, &g.span) <= GROUP_CHARS);
+            assert_eq!(g.text(&plain).matches("## Part ").count(), 1);
+        }
+        let joined: usize = groups.iter().map(|g| g.span.len()).sum();
+        assert_eq!(joined, plain.len());
+    }
+
+    #[test]
+    fn with_headings_only_long_sections_are_read_by_paragraph() {
+        let t = report();
+        let d = doc(&t);
+        let s = sections(&d);
+        let all = paragraphs_of(&t);
+        assert_eq!(reading(&d, &s, true, &all), s, "as in 010");
+        assert_eq!(groups(&t, &s, GROUP_CHARS), s);
+
+        let para = "We wrote this sentence to fill the long section of the text. ".repeat(9);
+        let long = format!(
+            "# R\n\nIntro.\n\n## Costs\n\n{para}\n\n{para}\n\n{para}\n\n{para}\n\n## Team\n\nWords."
+        );
+        let d = doc(&long);
+        let s = sections(&d);
+        let units = reading(&d, &s, true, &paragraphs_of(&long));
+        assert_eq!(units.len(), s.len() + 3);
+        let costs: Vec<_> = units.iter().filter(|u| u.heading == "Costs").collect();
+        assert!(!costs[0].numbered && costs[0].text(&long).starts_with("## Costs"));
+        assert!(costs[1].text(&long).starts_with("## Part 3"));
+        // No group goes over a heading.
+        for g in groups(&long, &units, 5_000) {
+            assert!(g.text(&long).matches("\n## ").count() == 0);
+        }
+    }
+
+    #[test]
+    fn labels_are_taken_off_quotes() {
+        assert_eq!(without_label("## Part 7\n\nWe met."), Some("We met."));
+        assert_eq!(without_label("Part 12: We met."), Some(": We met."));
+        assert_eq!(without_label("We met in Part 7"), None);
+        assert_eq!(without_label("Part of it"), None);
     }
 
     #[test]

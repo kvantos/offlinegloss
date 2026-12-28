@@ -1,0 +1,24 @@
+---
+source: crates/cli/tests/text.rs
+expression: out
+---
+b1  before “Every spring the hull is cleaned, …”
+    The text turns from “engine, boat” to “dark, bread, daughter”.
+b2  before “She has bought a second-hand machine …”
+    The text turns from “dark, bread, daughter” to “orders”.
+b3  before “The school has only thirty-one pupils, …”
+    Up to here the text is about “orders”.
+b4  before “The older ones measure the depth …”
+    Here the text turns to “count, birds, rocks”.
+b5  before “In a good year they find …”
+    The text turns from “count, birds, rocks” to “storm”.
+b6  before “When the power fails, a generator …”
+    The text turns from “storm” to “keeper”.
+b7  before “Now the rooms are rented to …”
+    The text turns from “keeper” to “visitors”.
+b8  before “Signs in the hotel rooms ask …”
+    Up to here the text is about “visitors”.
+b9  before “Its seven members have discussed the …”
+    Here the text turns to “bridge”.
+b10  before “The library is open three afternoons …”
+    The text turns from “bridge” to “book, library”.

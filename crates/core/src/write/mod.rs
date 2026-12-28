@@ -28,10 +28,14 @@ pub use intent::{Audience, Intent};
 pub use profile::{Limits, Profile, WriteSettings};
 pub use rules::spelling::Speller;
 
-use text::{CharMap, Document};
+use crate::structure::repair::looks_raw;
+use crate::structure::{
+    self, Format, Language, Languages, Paragraph, ParagraphChoice, breaks, paragraphs,
+};
+use text::{BlockKind, CharMap, Document, Shape};
 
 /// Longest text the rules accept, in characters (data-model.md §1).
-pub const MAX_CHARS: usize = 100_000;
+pub const MAX_CHARS: usize = crate::structure::MAX_CHARS;
 
 /// What to check; lives only while the check runs (data-model.md §1).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -58,6 +62,12 @@ pub struct CheckRequest {
     /// Only these sections are checked (010 FR-017).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sections: Vec<parts::SectionRef>,
+    /// The kind of file; without it the text is read as Markdown (011 FR-025).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<Format>,
+    /// Only these paragraphs are checked; not together with `sections` (011 FR-004).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paragraphs: Vec<ParagraphChoice>,
 }
 
 fn rules_only() -> Vec<Part> {
@@ -78,7 +88,32 @@ impl CheckRequest {
             stream: false,
             only: None,
             sections: Vec::new(),
+            format: None,
+            paragraphs: Vec::new(),
         }
+    }
+
+    /// How the text is read when it is, or is not, an email.
+    pub fn shape(&self, email: bool) -> Shape {
+        Shape {
+            email,
+            format: self.format.unwrap_or_default(),
+        }
+    }
+
+    /// Whether only a part of the text is checked.
+    pub fn is_partial(&self) -> bool {
+        !self.sections.is_empty() || !self.paragraphs.is_empty()
+    }
+
+    /// Sections and paragraphs are two ways to choose the same thing.
+    fn validate_choice(&self) -> Result<()> {
+        if !self.sections.is_empty() && !self.paragraphs.is_empty() {
+            return Err(CoreError::InvalidInput(
+                "choose sections or paragraphs, not both".into(),
+            ));
+        }
+        Ok(())
     }
 
     /// The settings of this run: with `only`, every other category is off.
@@ -88,8 +123,17 @@ impl CheckRequest {
             s.off = Category::ALL
                 .iter()
                 .copied()
-                .filter(|c| !only.contains(c))
+                .filter(|c| {
+                    !only.contains(c)
+                        && !(*c == Category::LongParagraph
+                            && only.contains(&Category::LongSentence))
+                })
                 .collect();
+        } else if s.off.contains(&Category::LongSentence)
+            && !s.off.contains(&Category::LongParagraph)
+        {
+            s.off.push(Category::LongParagraph);
+            s.off.sort();
         }
         s
     }
@@ -122,6 +166,9 @@ macro_rules! categories {
 
 categories! {
     LongSentence => "long_sentence",
+    // Only a name for `only` and `write.off`: its findings have the category `long_sentence`,
+    // which also switches it (specs/011-text-structure FR-018).
+    LongParagraph => "long_paragraph",
     HardToRead => "hard_to_read",
     SimplerWord => "simpler_word",
     Filler => "filler",
@@ -145,6 +192,16 @@ impl Category {
     /// The name for people: `simpler word`.
     pub fn label(self) -> String {
         self.as_str().replace('_', " ")
+    }
+
+    /// The names of `all` for people: `long sentence` covers `long paragraph`.
+    pub fn labels(all: &[Category]) -> String {
+        let covered = all.contains(&Category::LongSentence);
+        all.iter()
+            .filter(|c| !(covered && **c == Category::LongParagraph))
+            .map(|c| c.label())
+            .collect::<Vec<_>>()
+            .join(", ")
     }
 }
 
@@ -187,6 +244,33 @@ pub struct Place {
     pub quote: String,
 }
 
+/// A place where a new paragraph could start; `at`: characters from 0.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ParagraphBreak {
+    pub at: usize,
+    /// The first words of the sentence that would begin it.
+    pub quote: String,
+    pub reason: String,
+}
+
+impl ParagraphBreak {
+    /// `A new paragraph could start at “The developer must …”: the text turns from …`
+    pub fn advice(&self) -> String {
+        let mut reason = self.reason.chars();
+        let first = reason.next().map(char::to_lowercase);
+        format!(
+            "A new paragraph could start at “{}”: {}{}",
+            self.quote,
+            first.into_iter().flatten().collect::<String>(),
+            reason.as_str()
+        )
+    }
+}
+
+/// Said with every check of a text that is not English (011 FR-020).
+pub const PARAGRAPHS_ONLY: &str = "Only the paragraphs were checked. Style, spelling and grammar are \
+                                   checked in English texts only.";
+
 /// One piece of advice (data-model.md §2).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Finding {
@@ -202,6 +286,10 @@ pub struct Finding {
     pub reason: String,
     /// At most three replacements for the place, or phrases to add.
     pub suggestions: Vec<String>,
+    /// Where new paragraphs could start in a too long one, at most three, the best one first
+    /// (011 FR-018).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub breaks: Vec<ParagraphBreak>,
     /// A dismissed finding that is shown on request (CLI only).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
@@ -209,6 +297,57 @@ pub struct Finding {
     /// in several parts (specs/010-long-texts data-model §2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub section: Option<usize>,
+    /// The number of the paragraph of its first place, in a text of more than one paragraph
+    /// (011 FR-003).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paragraph: Option<usize>,
+    /// The heading above its first place.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heading: Option<String>,
+}
+
+/// Finds the paragraph and the heading of a place (011 FR-003).
+pub(crate) struct Whereabouts {
+    paragraphs: Vec<Paragraph>,
+    headings: Vec<(text::Span, String)>,
+}
+
+impl Whereabouts {
+    pub(crate) fn of(text: &str, format: Format) -> Self {
+        let doc = &text::numbered(text, format);
+        Self {
+            paragraphs: doc.paragraphs(),
+            headings: doc
+                .blocks
+                .iter()
+                .filter(|b| b.kind == BlockKind::Heading)
+                .map(|b| (b.span.clone(), doc.text[b.span.clone()].to_owned()))
+                .filter(|(_, h)| h.contains(char::is_alphanumeric))
+                .collect(),
+        }
+    }
+
+    fn assumed(&self) -> usize {
+        self.paragraphs.iter().filter(|p| p.assumed).count()
+    }
+
+    pub(crate) fn paragraph_at(&self, at: usize) -> Option<&Paragraph> {
+        self.paragraphs.iter().find(|p| p.span.contains(&at))
+    }
+
+    /// Names the place of `f`, whose first place begins at byte `at`.
+    pub(crate) fn name(&self, f: &mut Finding, at: usize) {
+        if self.paragraphs.len() < 2 {
+            return;
+        }
+        f.paragraph = self.paragraph_at(at).map(|p| p.number);
+        f.heading = self
+            .headings
+            .iter()
+            .rev()
+            .find(|(s, _)| s.start <= at)
+            .map(|(_, h)| h.clone());
+    }
 }
 
 /// A check that did not run.
@@ -219,7 +358,7 @@ pub struct Skipped {
 }
 
 /// A chosen check that did not run, and why (010 data-model §4 Summary.not_run): `needs_ai`,
-/// `whole_text`, `not_report`, `unreadable`, `cancelled`.
+/// `whole_text`, `not_report`, `unreadable`, `cancelled`, `language`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NotRun {
     pub check: String,
@@ -241,12 +380,19 @@ pub struct SectionRead {
 pub struct NotRead {
     pub number: usize,
     pub heading: String,
+    /// The first paragraph of the part, where the text is read by paragraph.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paragraph: Option<usize>,
     pub check: String,
     pub reason: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Summary {
+    /// The language of a text that is not English, of which only the paragraphs are checked
+    /// (011 FR-020).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lang: Option<String>,
     pub sentences: usize,
     pub words: usize,
     /// Flesch–Kincaid grade over the text, one decimal.
@@ -255,6 +401,7 @@ pub struct Summary {
     pub reading_secs: u32,
     #[serde(deserialize_with = "known_counts")]
     pub by_category: BTreeMap<Category, usize>,
+    #[serde(serialize_with = "without_long_paragraph")]
     pub off: Vec<Category>,
     pub skipped: Vec<Skipped>,
     /// Dismissed findings left out (CLI only).
@@ -266,6 +413,24 @@ pub struct Summary {
     pub sections: Vec<SectionRead>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub not_read: Vec<NotRead>,
+    /// The text looks like raw OCR output (specs/011-text-structure FR-014).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub looks_raw: bool,
+    /// Paragraphs whose borders are not in the text, because a block has none (011 FR-008).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub assumed_paragraphs: usize,
+}
+
+/// Clients before 011 cannot read a list with a name they do not know.
+fn without_long_paragraph<S: serde::Serializer>(
+    off: &[Category],
+    s: S,
+) -> std::result::Result<S::Ok, S::Error> {
+    s.collect_seq(off.iter().filter(|c| **c != Category::LongParagraph))
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -274,6 +439,9 @@ pub struct MainMessage {
     pub start: usize,
     pub end: usize,
     pub early: bool,
+    /// A long text without headings: a message near the end is often not found (011 R8).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub uncertain: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -372,6 +540,14 @@ fn by_category(findings: &[Finding]) -> BTreeMap<Category, usize> {
 }
 
 impl CheckResult {
+    /// Names the chosen checks that need the model, when it is not asked. A text that is not
+    /// English has them among those of its language already.
+    pub fn without_model(&mut self, req: &CheckRequest) {
+        if self.summary.lang.is_none() {
+            self.summary.not_run.extend(needs_ai(req));
+        }
+    }
+
     /// Adds the model part after the rule findings.
     pub fn add_analysis(&mut self, a: Analysis, model: ModelRun) {
         self.intent = Some(a.intent);
@@ -389,24 +565,38 @@ impl CheckResult {
     }
 }
 
-/// Declines texts that cannot be checked: empty, too long, or not English (FR-006).
+/// Declines texts that the model cannot check: empty, too long, or not English (FR-006).
 pub fn validate_text(text: &str) -> Result<()> {
-    if text.trim().is_empty() {
-        return Err(CoreError::InvalidInput("the text is empty".into()));
+    if is_english(language_of(text, Format::default())?) {
+        return Ok(());
     }
-    let chars = text.chars().count();
-    if chars > MAX_CHARS {
-        return Err(CoreError::InvalidInput(format!(
-            "the text has {chars} characters; at most {MAX_CHARS} can be checked"
-        )));
-    }
+    Err(CoreError::InvalidInput(
+        "the AI check reads English texts; for this text there are: write check without --ai, \
+         text structure, text repair, text breaks"
+            .into(),
+    ))
+}
+
+fn is_english(l: &Language) -> bool {
+    l.code == Lang::En.as_str()
+}
+
+/// The language a text is checked in without a model; in others than English only its
+/// paragraphs (011 FR-020). Declines texts that are empty, too long or in another language.
+pub fn language_of(text: &str, format: Format) -> Result<&'static Language> {
+    structure::validate(text)?;
+    let languages = Languages::builtin();
     let letters = LetterCounts::of(text);
-    if letters.of_lang(Lang::En) * 2 <= letters.total() || en::rules().is_other_language(text) {
-        return Err(CoreError::InvalidInput(
-            "only English texts can be checked".into(),
-        ));
-    }
-    Ok(())
+    let english =
+        letters.of_lang(Lang::En) * 2 > letters.total() && !en::rules().is_other_language(text);
+    let found = if english {
+        languages.get(Lang::En.as_str())
+    } else {
+        languages
+            .recognise_file(text, format)
+            .filter(|l| !is_english(l))
+    };
+    found.ok_or_else(|| languages.not_supported())
 }
 
 /// The result of a check before anything was checked: the kind of text and its figures. For
@@ -415,8 +605,12 @@ pub fn empty_result(req: &CheckRequest, settings: &WriteSettings) -> Result<Chec
     validate_text(&req.text)?;
     let settings = &req.settings(settings);
     let profile = settings.profile_for(req.profile, req.intent, &req.text);
-    let doc = Document::parse(&req.text, profile == Profile::Email);
-    Ok(result_of(&doc, profile, req, settings))
+    let doc = Document::parse(&req.text, req.shape(profile == Profile::Email));
+    let mut result = result_of(&doc, profile, req, settings);
+    let format = req.shape(false).format;
+    result.summary.looks_raw = looks_raw(&req.text, format, Languages::builtin());
+    result.summary.assumed_paragraphs = Whereabouts::of(&req.text, format).assumed();
+    Ok(result)
 }
 
 fn result_of(
@@ -446,9 +640,42 @@ fn result_of(
     }
 }
 
-/// Runs the rules over `req.text`. Needs no model and no network; the same text, settings
+/// The figures of a text that is not English, and the checks that cannot read it (011 FR-020):
+/// the rules and grammar, or the ones that were chosen.
+fn other_language(
+    s: &mut Summary,
+    doc: &Document,
+    lang: &Language,
+    req: &CheckRequest,
+    settings: &WriteSettings,
+) {
+    s.lang = Some(lang.code.to_owned());
+    let words = breaks::words(doc.text, lang).round() as usize;
+    s.sentences = doc
+        .blocks
+        .iter()
+        .flat_map(|b| &b.sentences)
+        .filter(|x| doc.text[x.span.clone()].contains(char::is_alphanumeric))
+        .count();
+    s.words = words;
+    s.reading_secs = text::reading_secs(words);
+    // There is no formula for them.
+    s.grade = 0.0;
+    s.not_run = Category::ALL
+        .iter()
+        .filter(|c| **c != Category::LongParagraph && !settings.off.contains(c))
+        .filter(|c| {
+            req.only.is_some() || **c == Category::Grammar || !plan::MODEL_CATEGORIES.contains(c)
+        })
+        .map(|c| NotRun {
+            check: c.as_str().into(),
+            reason: "language".into(),
+        })
+        .collect();
+}
+
 /// Chosen checks that need the model when the model part does not run (FR-014).
-pub fn needs_ai(req: &CheckRequest) -> Vec<NotRun> {
+fn needs_ai(req: &CheckRequest) -> Vec<NotRun> {
     req.only
         .iter()
         .flatten()
@@ -460,20 +687,29 @@ pub fn needs_ai(req: &CheckRequest) -> Vec<NotRun> {
         .collect()
 }
 
+/// Runs the rules over `req.text`. Needs no model and no network; the same text, settings
 /// and dictionaries give the same result (FR-007).
 pub fn check_rules(
     req: &CheckRequest,
     settings: &WriteSettings,
     speller: &Speller,
 ) -> Result<CheckResult> {
-    validate_text(&req.text)?;
+    let format = req.shape(false).format;
+    let lang = language_of(&req.text, format)?;
+    let english = is_english(lang);
+    req.validate_choice()?;
     let settings = &req.settings(settings);
     let text = req.text.as_str();
     let profile = settings.profile_for(req.profile, req.intent, text);
-    let doc = Document::parse(text, profile == Profile::Email);
-    // Chosen sections: only findings inside them (specs/010-long-texts FR-017).
-    let chosen: Option<Vec<text::Span>> = if req.sections.is_empty() {
+    let doc = Document::parse(text, req.shape(profile == Profile::Email));
+    let places = Whereabouts::of(text, format);
+    // Chosen sections or paragraphs: only findings inside them (specs/010-long-texts FR-017,
+    // specs/011-text-structure FR-004).
+    let chosen: Option<Vec<text::Span>> = if !req.is_partial() {
         None
+    } else if !req.paragraphs.is_empty() {
+        let chosen = paragraphs::choose(&places.paragraphs, &req.paragraphs)?;
+        Some(chosen.into_iter().map(|p| p.span.clone()).collect())
     } else {
         let all = parts::sections(&doc);
         let numbers = parts::choose(&all, text, &req.sections)?;
@@ -491,8 +727,14 @@ pub fn check_rules(
         limits: settings.limits(profile),
         lang: en::rules(),
     };
-    let (mut raw, skipped) = rules::run(&cx, speller)?;
-    raw.retain(|f| !settings.off.contains(&f.category));
+    let (mut raw, skipped) = if english {
+        rules::run(&cx, speller)?
+    } else {
+        let mut raw = Vec::new();
+        rules::paragraphs::check(&cx, &mut raw);
+        (raw, Vec::new())
+    };
+    raw.retain(|f| !settings.off.contains(&f.check()));
     if let Some(chosen) = &chosen {
         raw.retain(|f| {
             f.places
@@ -500,15 +742,28 @@ pub fn check_rules(
                 .is_some_and(|p| chosen.iter().any(|s| s.contains(&p.start)))
         });
     }
+    rules::paragraphs::resolve_body(&cx, &mut raw);
     rules::resolve_overlaps(&mut raw);
     rules::sort(&mut raw);
 
     let map = CharMap::new(text);
     let mut result = result_of(&doc, profile, req, settings);
+    if !english {
+        other_language(&mut result.summary, &doc, lang, req, settings);
+    }
+    result.summary.looks_raw = looks_raw(text, format, Languages::builtin());
+    result.summary.assumed_paragraphs = places.assumed();
     result.findings = raw
         .into_iter()
         .enumerate()
-        .map(|(i, f)| f.finding(format!("r{}", i + 1), Origin::Rule, text, &map))
+        .map(|(i, f)| {
+            let at = f.places.first().map(|p| p.start);
+            let mut f = f.finding(format!("r{}", i + 1), Origin::Rule, text, &map);
+            if let Some(at) = at {
+                places.name(&mut f, at);
+            }
+            f
+        })
         .collect();
     result.summary.by_category = by_category(&result.findings);
     // A check that is off was not missed.

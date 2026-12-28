@@ -370,3 +370,82 @@ fn review_with_only_and_sections() {
     assert_eq!(code, 2, "{err}");
     assert!(err.contains("Costs") && err.contains("Plans"), "{err}");
 }
+
+/// 011 US1: `--paragraph` and Org files in the review.
+#[test]
+fn review_of_chosen_paragraphs() {
+    let mut e = env();
+    let f = e.t.dir.path().join("p.org");
+    let org =
+        "* Costs\n:PROPERTIES:\n:NOTE: utilize\n:END:\nWe utilize the tool.\n\nWe commence it.\n";
+    std::fs::write(&f, org).unwrap();
+    let path = f.to_str().unwrap().to_owned();
+    let run = |e: &mut Env, extra: &[&str], answers: &str| {
+        e.run_with_stdin(
+            &[&["write", "review", "--file", &path][..], extra].concat(),
+            answers,
+        )
+    };
+    let (code, _, err) = run(&mut e, &["--paragraph", "7"], "");
+    assert_eq!(code, 2, "{err}");
+    assert!(err.contains("there is no paragraph 7"), "{err}");
+    let (code, out, err) = run(&mut e, &["--paragraph", "2"], "1\ny\n");
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        out.contains("“Costs” · paragraph 2 “We commence it.”"),
+        "{out}"
+    );
+    assert!(!out.contains("utilize"), "{out}");
+    assert_eq!(
+        std::fs::read_to_string(&f).unwrap(),
+        org.replace("commence", "start")
+    );
+}
+
+/// An edit that removes the chosen paragraph does not end the review.
+#[test]
+fn a_chosen_paragraph_can_disappear() {
+    let e = env();
+    let f = e.t.dir.path().join("p.md");
+    std::fs::write(&f, "It is good.\n\nUtilize.\n").unwrap();
+    let path = f.to_str().unwrap();
+    let args = ["write", "review", "--file", path, "--paragraph", "2"];
+    let (code, out, err) = e.run_with_stdin(&args, "e\n-\ny\n");
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("Saved 1 change"), "{out}");
+    let left = std::fs::read_to_string(&f).unwrap();
+    assert!(!left.contains("Utilize"), "{left}");
+}
+
+/// 011 US4: a number puts a blank line into the file and changes nothing else.
+#[test]
+fn a_long_paragraph_is_divided_by_number() {
+    let e = env();
+    let long = "Склад открылся в июле. Все товары лежат на складе. На складе есть надписи. Водители \
+                выбирают смену. Первая смена начинается в шесть. Водители любят раннюю смену.";
+    let before = format!("Прочитайте это.\n\n{long}\n");
+    std::fs::write(file(&e), &before).unwrap();
+    let args = ["--profile", "email"];
+    // Skipped: nothing to save.
+    let (code, out, err) = review(&e, &args, "s\n");
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains("Only the paragraphs were checked."), "{out}");
+    assert!(out.contains("1) A new paragraph could start at “"), "{out}");
+    assert!(out.contains("[1] new paragraph"), "{out}");
+    assert!(!out.contains("[w]ordings"), "{out}");
+    assert_eq!(text(&e), before);
+
+    let (code, out, err) = review(&e, &args, "1\ny\n");
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("new paragraph at “Водители"), "{out}");
+    let new = before.replace("надписи. Водители", "надписи.\n\nВодители");
+    assert_eq!(text(&e), new);
+
+    // Dismissed: hidden from later checks.
+    std::fs::write(file(&e), &before).unwrap();
+    assert_eq!(review(&e, &args, "d\n").0, 0);
+    let f = file(&e);
+    let (_, v) = e.json(&["write", "check", "--file", &f, "--profile", "email"]);
+    assert_eq!(v["summary"]["hidden"], 1, "{v}");
+    assert!(v["findings"].as_array().unwrap().is_empty());
+}

@@ -1,0 +1,50 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1/text/repair",
+    "body": {
+      "text": "Мастер пришёл рано утром и сразу начал рабо-\nту в подвале старого дома, где было холодно\nи темно, но света хватало для всех.\n\n42\n\nПотом он закрыл дверь и ушёл домой.\n"
+    }
+  },
+  "status": 200,
+  "response": {
+    "text": "Мастер пришёл рано утром и сразу начал работу в подвале старого дома, где было холодно и темно, но света хватало для всех.\n\nПотом он закрыл дверь и ушёл домой.\n",
+    "lang": "ru",
+    "nothing_to_do": false,
+    "counts": {
+      "join_lines": 1,
+      "join_word": 1,
+      "page_number": 1
+    },
+    "changes": [
+      {
+        "id": "c1",
+        "kind": "join_word",
+        "certain": true,
+        "line": 1,
+        "before": "рабо- / ту",
+        "after": "работу",
+        "reason": "The word was split at the end of a line."
+      },
+      {
+        "id": "c2",
+        "kind": "join_lines",
+        "certain": true,
+        "line": 2,
+        "before": "холодно / и",
+        "after": "холодно и",
+        "reason": "The sentence goes on in the next line."
+      },
+      {
+        "id": "c3",
+        "kind": "page_number",
+        "certain": true,
+        "line": 5,
+        "before": "42",
+        "after": "",
+        "reason": "A number alone on its line."
+      }
+    ],
+    "doubtful_lines": []
+  }
+}

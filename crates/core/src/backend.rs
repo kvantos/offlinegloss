@@ -145,6 +145,7 @@ pub fn findings_event(step: Step) -> StreamEvent {
             requests,
             check,
             section,
+            paragraph,
             remaining_secs,
         } => {
             return StreamEvent::Progress(crate::api::ProgressEvent {
@@ -152,6 +153,7 @@ pub fn findings_event(step: Step) -> StreamEvent {
                 requests,
                 check: check.into(),
                 section,
+                paragraph,
                 remaining_secs,
             });
         }

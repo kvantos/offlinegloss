@@ -1,6 +1,7 @@
 //! A checked text with numbered highlights, the table of findings and the summary
 //! (specs/008-writing-assistant contracts/cli.md `write check`).
 
+use offlinegloss_core::structure::{Languages, Paragraph, ParagraphKind};
 use offlinegloss_core::write::text::CharMap;
 use offlinegloss_core::write::{Category, CheckResult, Finding, MainMessage, Place};
 use owo_colors::{AnsiColors, OwoColorize};
@@ -122,8 +123,24 @@ fn pad(s: &str, width: usize) -> String {
     format!("{s}{}", " ".repeat(width.saturating_sub(display_width(s))))
 }
 
-/// Rows of a table: number, category, quote and reason.
-struct Rows(Vec<(String, Category, String, String)>);
+/// `“Costs” · paragraph 7 “The busiest month …”`; `None` in a text of one paragraph.
+fn place_line(f: &Finding, paragraphs: &[Paragraph]) -> Option<String> {
+    let mut parts = Vec::new();
+    // The reason already names the section of findings that have one.
+    if let Some(h) = f.heading.as_ref().filter(|_| f.section.is_none()) {
+        let h = h.split_whitespace().collect::<Vec<_>>().join(" ");
+        parts.push(format!("“{}”", visible(&h)));
+    }
+    if let Some(n) = f.paragraph {
+        let p = paragraphs.get(n.wrapping_sub(1));
+        let first = p.map(|p| format!(" “{}”", visible(&p.beginning())));
+        parts.push(format!("paragraph {n}{}", first.unwrap_or_default()));
+    }
+    (!parts.is_empty()).then(|| parts.join(" · "))
+}
+
+/// Rows of a table: number, category, quote, reason and place.
+struct Rows(Vec<(String, Category, String, String, Option<String>)>);
 
 /// Column widths.
 #[derive(Clone, Copy)]
@@ -135,7 +152,7 @@ struct Widths {
 
 impl Rows {
     /// `first`: the number of the first finding.
-    fn of(findings: &[Finding], first: usize) -> Self {
+    fn of(findings: &[Finding], first: usize, paragraphs: &[Paragraph]) -> Self {
         let row = |(i, f): (usize, &Finding)| {
             let (no, quote) = match f.places.as_slice() {
                 [] => ("–".to_owned(), "(whole text)".to_owned()),
@@ -146,6 +163,9 @@ impl Rows {
                 ),
             };
             let mut why = f.reason.clone();
+            if let Some(b) = f.breaks.first() {
+                why.push_str(&format!(" {}", b.advice()));
+            }
             if !f.suggestions.is_empty() {
                 why.push_str(" → ");
                 why.push_str(&f.suggestions.join(" / "));
@@ -153,7 +173,13 @@ impl Rows {
             if f.hidden {
                 why.insert_str(0, "(hidden) ");
             }
-            (no, f.category, quote, visible(&why))
+            (
+                no,
+                f.category,
+                quote,
+                visible(&why),
+                place_line(f, paragraphs),
+            )
         };
         Self(findings.iter().enumerate().map(row).collect())
     }
@@ -170,7 +196,7 @@ impl Rows {
     fn render(&self, out: &Output, w: Widths) -> String {
         let left = w.no + w.category + w.quote + 6;
         let mut s = String::new();
-        for (no, category, quote, why) in &self.0 {
+        for (no, category, quote, why, place) in &self.0 {
             let no = format!("{}{no}", " ".repeat(w.no.saturating_sub(display_width(no))));
             let label = paint(out, &pad(&category.label(), w.category), *category);
             let mut lines = wrap(why, WIDTH.saturating_sub(left).max(30)).into_iter();
@@ -182,13 +208,19 @@ impl Rows {
             for l in lines {
                 s.push_str(&format!("{}{l}\n", " ".repeat(left)));
             }
+            for l in place
+                .iter()
+                .flat_map(|p| wrap(p, WIDTH.saturating_sub(left).max(30)))
+            {
+                s.push_str(&format!("{}{}\n", " ".repeat(left), out.dim(&l)));
+            }
         }
         s
     }
 }
 
-fn table(out: &Output, findings: &[Finding]) -> String {
-    let rows = Rows::of(findings, 1);
+fn table(out: &Output, findings: &[Finding], paragraphs: &[Paragraph]) -> String {
+    let rows = Rows::of(findings, 1, paragraphs);
     let w = rows.widths();
     let head = format!(
         "{}  {}  {}  WHY",
@@ -207,6 +239,7 @@ pub fn card(
     sentence: Option<&Place>,
     choices: &[String],
     left: usize,
+    paragraphs: &[Paragraph],
 ) -> String {
     let mut head = paint(out, &f.category.label(), f.category);
     if f.hidden {
@@ -238,6 +271,9 @@ pub fn card(
         );
     }
     lines(&visible(&f.reason), "  ");
+    if let Some(p) = place_line(f, paragraphs) {
+        lines(&p, "  ");
+    }
     if f.places.is_empty() && !f.suggestions.is_empty() {
         lines(
             &format!("For example: {}", visible(&f.suggestions.join(" / "))),
@@ -252,18 +288,23 @@ pub fn card(
 
 /// Findings of one finished model request. Nothing is known about those that follow, so the
 /// columns have fixed widths; numbers go on after the `before` findings shown so far.
-pub fn rows(out: &Output, findings: &[Finding], before: usize) -> String {
+pub fn rows(out: &Output, findings: &[Finding], before: usize, paragraphs: &[Paragraph]) -> String {
     let w = Widths {
         no: 2,
         category: Category::MissingPart.as_str().len(),
         quote: QUOTE_WIDTH,
     };
-    Rows::of(findings, before + 1).render(out, w)
+    Rows::of(findings, before + 1, paragraphs).render(out, w)
 }
 
 pub fn main_message(m: &MainMessage) -> String {
     let quote = m.quote.split_whitespace().collect::<Vec<_>>().join(" ");
-    format!("Main message: “{}”\n", visible(&quote))
+    let note = if m.uncertain {
+        " (uncertain: the text has no headings)"
+    } else {
+        ""
+    };
+    format!("Main message: “{}”{note}\n", visible(&quote))
 }
 
 pub fn count(n: usize, one: &str) -> String {
@@ -277,27 +318,35 @@ fn duration(secs: u32) -> String {
     }
 }
 
-fn summary(r: &CheckResult) -> String {
+fn summary(text: &str, r: &CheckResult) -> String {
     let m = &r.summary;
+    let lang = m.lang.as_deref().and_then(|l| Languages::builtin().get(l));
+    let length = match lang {
+        Some(l) if !l.space_between_sentences => count(text.trim().chars().count(), "character"),
+        _ => count(m.words, "word"),
+    };
     let mut parts = vec![
         count(r.findings.len(), "finding"),
         count(m.sentences, "sentence"),
-        count(m.words, "word"),
-        format!("grade {}", m.grade.round()),
+        length,
         format!("reads in {}", duration(m.reading_secs)),
         format!("profile {}", r.profile.as_str()),
     ];
+    match lang {
+        // The grade is a formula for one language.
+        Some(l) => parts.push(l.name.to_owned()),
+        None => parts.insert(3, format!("grade {}", m.grade.round())),
+    }
     if m.off.len() * 2 > Category::ALL.len() {
         // `--only`: the shorter side.
         let only: Vec<_> = Category::ALL
             .iter()
             .filter(|c| !m.off.contains(c))
-            .map(|c| c.label())
+            .copied()
             .collect();
-        parts.push(format!("only: {}", only.join(", ")));
+        parts.push(format!("only: {}", Category::labels(&only)));
     } else if !m.off.is_empty() {
-        let off: Vec<_> = m.off.iter().map(|c| c.label()).collect();
-        parts.push(format!("off: {}", off.join(", ")));
+        parts.push(format!("off: {}", Category::labels(&m.off)));
     }
     parts.join(" · ")
 }
@@ -312,19 +361,42 @@ fn per_category(r: &CheckResult) -> String {
         .join(" · ")
 }
 
-pub fn render(out: &Output, text: &str, r: &CheckResult) -> String {
+/// Says that a block without paragraphs was divided for the check (011 FR-008).
+pub fn assumed(paragraphs: &[Paragraph]) -> Option<String> {
+    let n = paragraphs.iter().filter(|p| p.assumed).count();
+    let real = paragraphs
+        .iter()
+        .any(|p| !p.assumed && p.kind == ParagraphKind::Paragraph);
+    let what = if real {
+        "Part of this text"
+    } else {
+        "This text"
+    };
+    (n > 0).then(|| {
+        format!(
+            "{what} has no paragraphs; it was read in {n} assumed ones. The text itself is \
+             unchanged."
+        )
+    })
+}
+
+pub fn render(out: &Output, text: &str, r: &CheckResult, paragraphs: &[Paragraph]) -> String {
     let mut s = highlighted(out, text.trim_end(), &r.findings);
     s.push_str("\n\n");
     if r.findings.is_empty() {
         s.push_str("Nothing found.\n\n");
     } else {
-        s.push_str(&table(out, &r.findings));
+        s.push_str(&table(out, &r.findings, paragraphs));
         s.push('\n');
     }
-    s.push_str(&out.bold(&summary(r)));
+    s.push_str(&out.bold(&summary(text, r)));
     s.push('\n');
     if r.summary.by_category.len() > 1 {
         s.push_str(&out.dim(&per_category(r)));
+        s.push('\n');
+    }
+    if let Some(line) = assumed(paragraphs) {
+        s.push_str(&line);
         s.push('\n');
     }
     s

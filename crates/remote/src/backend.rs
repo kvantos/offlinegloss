@@ -20,7 +20,10 @@ use offlinegloss_core::cancel::CancelFlag;
 use offlinegloss_core::llm::LlmError;
 use offlinegloss_core::phrase::{self, PhraseModelResult, PhraseQuery, PhraseResult};
 use offlinegloss_core::settings::{MAX_QUEUE_WAIT_SECS, check_http_url};
-use offlinegloss_core::write::{Analysis, CheckRequest, CheckResult, ModelRun, Part, Skipped};
+use offlinegloss_core::structure::Format;
+use offlinegloss_core::write::{
+    Analysis, Category, CheckRequest, CheckResult, ModelRun, Part, Skipped,
+};
 use serde::de::DeserializeOwned;
 
 use crate::RemoteError;
@@ -340,11 +343,18 @@ impl Backend for RemoteBackend {
         on_event: &mut dyn FnMut(StreamEvent),
     ) -> Result<(Analysis, ModelRun), LlmError> {
         self.has_features(req)?;
-        let body = CheckRequest {
+        let mut body = CheckRequest {
             parts: vec![Part::Model],
             stream: true,
             ..req.clone()
         };
+        // Servers before 011 do not know this name. It is a rule, so the model part does the
+        // same with the category it belongs to.
+        for c in body.only.iter_mut().flatten() {
+            if *c == Category::LongParagraph {
+                *c = Category::LongSentence;
+            }
+        }
         self.stream::<serde_json::Value>("/v1/write/check", &body, cancel, on_event)
             .and_then(analysis)
             .map_err(|e| self.llm_error(e, Operation::WriteCheck))
@@ -356,6 +366,10 @@ impl Backend for RemoteBackend {
         cancel: &CancelFlag,
         on_event: &mut dyn FnMut(StreamEvent),
     ) -> Result<WordingsResult, LlmError> {
+        // An older server would read the marks of an Org file as words.
+        if req.format == Some(Format::Org) {
+            self.needs(&["write_paragraphs"])?;
+        }
         let body = WordingsRequest {
             stream: true,
             ..req.clone()
@@ -406,6 +420,14 @@ impl RemoteBackend {
         if !req.sections.is_empty() {
             needed.push("write_sections");
         }
+        if !req.paragraphs.is_empty() || req.format == Some(Format::Org) {
+            needed.push("write_paragraphs");
+        }
+        self.needs(&needed)
+    }
+
+    /// Whether the server names all of these features.
+    fn needs(&self, needed: &[&str]) -> Result<(), LlmError> {
         if needed.is_empty() {
             return Ok(());
         }
@@ -420,8 +442,8 @@ impl RemoteBackend {
             return Ok(());
         }
         Err(LlmError::ServerTooOld(
-            "the server is older than this client; update it to check long texts, choose \
-             checks or sections"
+            "the server is older than this client; update it to check long texts or Org \
+             files, or to choose checks, sections or paragraphs"
                 .into(),
         ))
     }

@@ -1,6 +1,8 @@
 {
  "long_sentence": "This sentence has {n} words. Up to {limit} are easier to read in one go; split it if you can.",
  "long_paragraph": "This paragraph has {n} sentences. Shorter ones, up to {limit}, are easier to scan.",
+ "long_paragraph_words": "This paragraph has {n} words. Shorter ones, up to {limit}, are easier to scan.",
+ "long_paragraph_chars": "This paragraph has {n} characters. Shorter ones, up to {limit}, are easier to scan.",
  "hard_words": "This sentence has {n} words and is hard to follow. Split it into two or three.",
  "hard_clauses": "This sentence has many parts joined by commas or linking words. Give each idea its own sentence.",
  "hard_grade": "Long words in a long sentence make this hard to read. Use shorter words or split it.",
@@ -47,5 +49,6 @@
 "grammar_extra": "Grammar: \"{from}\" is not needed here.",
 "grammar_sentence": "This sentence has grammar mistakes.",
 "overlap": "The sections \"{first}\" and \"{second}\" seem to say the same. Keep it in one of them, or say what is different.",
+"overlap_parts": "{first} and {second} seem to say the same. Keep it in one of them, or say what is different.",
 "model_unreadable": "the model's answer could not be read"
 }

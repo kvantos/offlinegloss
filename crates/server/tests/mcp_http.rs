@@ -181,8 +181,11 @@ async fn same_tools_and_results_as_the_api() {
             "info",
             "list_sections",
             "lookup",
+            "repair_text",
             "suggest",
+            "suggest_breaks",
             "suggest_wordings",
+            "text_structure",
             "translate"
         ]
     );
@@ -385,4 +388,161 @@ async fn sections_and_choices_equal_the_api() {
         .map(|f| f["places"][0]["quote"].as_str().unwrap())
         .collect();
     assert_eq!(quotes, ["utilize"]);
+}
+
+/// 011 (contracts/mcp-tools.md): the three tools for any text, and the new arguments of the
+/// others, give what the API gives; the text for people says the same in words.
+#[tokio::test(flavor = "multi_thread")]
+async fn text_tools_equal_the_api() {
+    let env = Env::new(common::write_script());
+    let running = env.spawn(quick()).await;
+    let mut s = Session::open(&running).await;
+    let raw = "Мастер пришёл рано утром и сразу начал рабо-\nту в подвале старого дома, где было холодно\n\
+               и темно, но света хватало для всех.\n\n42\n\nПотом он закрыл дверь и ушёл домой.\n";
+    let long = "Склад открылся в июле. Все товары лежат на складе. На складе есть надписи. Водители \
+                выбирают смену. Первая смена начинается в шесть. Водители любят раннюю смену.";
+    let mail = format!("Subject: Новости\n\nПрочитайте это.\n\n{long}");
+    let org = "* Costs\n\nWe utilize the tool.\n\nWe utilize it again.\n";
+    let refuse = json!({"text": raw, "refuse": ["page_number"]});
+    let chosen = json!({"text": org, "format": "org", "paragraphs": ["2-2"]});
+    for (tool, path, args, says) in [
+        (
+            "text_structure",
+            "text/structure",
+            json!({"text": org, "format": "org"}),
+            &[
+                "Costs\n  1  20 characters  We utilize the tool.",
+                "Paragraphs: 2 · headings: 1 · language: en",
+            ][..],
+        ),
+        (
+            "text_structure",
+            "text/structure",
+            json!({"text": raw}),
+            &["language: ru"],
+        ),
+        (
+            "repair_text",
+            "text/repair",
+            json!({"text": raw}),
+            &["начал работу в подвале", "join_word: 1", "page_number: 1"],
+        ),
+        (
+            "repair_text",
+            "text/repair",
+            refuse,
+            &["\n42\n", "join_word: 1"],
+        ),
+        (
+            "repair_text",
+            "text/repair",
+            json!({"text": "We left."}),
+            &["This text needs no repair."],
+        ),
+        (
+            "suggest_breaks",
+            "text/breaks",
+            json!({"text": mail}),
+            &["b1  before “Водители выбирают смену", "(paragraph 2)"],
+        ),
+        (
+            "suggest_breaks",
+            "text/breaks",
+            json!({"text": mail, "paragraphs": [1]}),
+            &["No place for a new paragraph"],
+        ),
+        (
+            "list_sections",
+            "write/sections",
+            json!({"text": org, "format": "org"}),
+            &["1  Costs"],
+        ),
+        (
+            "check_text",
+            "write/check",
+            chosen,
+            &["(paragraph 2, under “Costs”): A shorter word"],
+        ),
+        (
+            "check_text",
+            "write/check",
+            json!({"text": mail}),
+            &[
+                "“Склад открылся в июле.",
+                "…” (paragraph 2): This paragraph has 6 sentences.",
+                "A new paragraph could start at “Водители",
+                "Only the paragraphs were checked.",
+                "language: ru · profile: email",
+            ],
+        ),
+    ] {
+        let got = s.call(tool, args.clone()).await;
+        assert_ne!(got["isError"], true, "{got}");
+        let want: Value = Running::client()
+            .post(running.url(&format!("/v1/{path}")))
+            .json(&args)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(got["structuredContent"], want, "{tool} {args}");
+        let text = got["content"][0]["text"].as_str().unwrap();
+        for part in says {
+            assert!(text.contains(part), "{tool}: {part}\n{text}");
+        }
+        assert!(
+            !text.contains("(language)") && !(text.contains("grade") && text.contains("language:")),
+            "{text}"
+        );
+    }
+    // Org marks are not part of the sentence.
+    let args = json!({"text": org, "format": "org", "quote": "utilize the tool"});
+    let r = s.call("suggest_wordings", args).await;
+    assert_eq!(
+        r["structuredContent"]["place"]["quote"], "We utilize the tool.",
+        "{r}"
+    );
+
+    for (tool, args, why) in [
+        (
+            "text_structure",
+            json!({"text": org, "format": "word"}),
+            "format: unknown format 'word'",
+        ),
+        (
+            "suggest_breaks",
+            json!({"text": org, "paragraphs": ["x"]}),
+            "paragraphs: 'x' is not",
+        ),
+        (
+            "suggest_breaks",
+            json!({"text": org, "paragraphs": [9]}),
+            "there is no paragraph 9",
+        ),
+        (
+            "repair_text",
+            json!({"text": raw, "refuse": ["c99"]}),
+            "c99",
+        ),
+        (
+            "check_text",
+            json!({"text": mail, "ai": true}),
+            "the AI check reads English texts",
+        ),
+        (
+            "check_text",
+            json!({"text": org, "paragraphs": [1], "sections": [1]}),
+            "not both",
+        ),
+    ] {
+        let r = s.call(tool, args).await;
+        assert_eq!(r["isError"], true, "{r}");
+        assert_eq!(r["structuredContent"]["error"]["code"], "invalid_input");
+        assert!(
+            r["content"][0]["text"].as_str().unwrap().contains(why),
+            "{r}"
+        );
+    }
 }

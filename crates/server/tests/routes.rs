@@ -85,7 +85,10 @@ async fn info_lists_engine_models_dictionaries_operations() {
             "write_check",
             "write_wordings",
             "write_sections",
-            "phrase"
+            "phrase",
+            "text_structure",
+            "text_repair",
+            "text_breaks"
         ])
     );
 }
@@ -409,9 +412,9 @@ async fn no_cors_headers_anywhere() {
 }
 
 #[tokio::test]
-async fn body_over_256_kib_is_413() {
+async fn body_over_1_mib_is_413() {
     let e = Env::new(script());
-    let text = "a".repeat(260 * 1024);
+    let text = "a".repeat(1030 * 1024);
     let r = send(
         &e.router(),
         post("/v1/translate", &json!({"text": text, "to": "zh"})),
@@ -648,7 +651,11 @@ async fn write_input_is_checked() {
     let wordings = "/v1/write/wordings";
     for (path, body) in [
         (check, json!({"text": "  "})),
-        (check, json!({"text": "Я читаю книгу."})),
+        // Without a model its paragraphs are checked (011 FR-020).
+        (
+            check,
+            json!({"text": "Я читаю книгу.", "parts": ["rules", "model"]}),
+        ),
         (check, json!({"text": "We left. ".repeat(12_000)})),
         (check, json!({"text": long, "parts": ["model"]})),
         (check, json!({"text": long, "parts": ["rules", "model"]})),
@@ -762,7 +769,320 @@ async fn write_sections_and_choices() {
     );
     assert_eq!(
         info["features"],
-        json!(["write_long", "write_only", "write_sections"])
+        json!([
+            "write_long",
+            "write_only",
+            "write_sections",
+            "write_paragraphs",
+            "write_languages",
+            "text"
+        ])
+    );
+    for o in ["text_structure", "text_repair", "text_breaks"] {
+        assert!(
+            info["operations"].as_array().unwrap().contains(&json!(o)),
+            "{info}"
+        );
+    }
+}
+
+// ------------------------------------------------------------------ 011: any text
+
+/// Raw text: a split word, a page number and lines that break inside sentences.
+const RAW: &str = "Мастер пришёл рано утром и сразу начал рабо-\nту в подвале старого дома, где было холодно\n\
+                   и темно, но света хватало для всех.\n\n42\n\nПотом он закрыл дверь и ушёл домой.\n";
+
+#[tokio::test]
+async fn text_structure_gives_paragraphs_in_every_format() {
+    let e = Env::without_model(script());
+    let router = e.router();
+    let ask = |body: serde_json::Value| {
+        let router = router.clone();
+        async move { send(&router, post("/v1/text/structure", &body)).await }
+    };
+    let text = "* Costs\n\nWe paid more. It hurt.\n\n- one\n- two\n";
+    let v = ask(json!({"text": text, "format": "org"})).await.json();
+    assert_eq!(v["chars"], text.chars().count());
+    assert_eq!((&v["lang"], &v["looks_raw"]), (&json!("en"), &json!(false)));
+    assert_eq!(
+        v["headings"],
+        json!([{"text": "Costs", "start": 2, "end": 7}])
+    );
+    let p = &v["paragraphs"][0];
+    assert_eq!(
+        (&p["number"], &p["kind"], &p["start"], &p["sentences"]),
+        (&json!(1), &json!("paragraph"), &json!(9), &json!(2))
+    );
+    assert_eq!(
+        (&p["heading"], &p["assumed"]),
+        (&json!("Costs"), &json!(false))
+    );
+    assert_eq!(v["paragraphs"][1]["kind"], "list");
+    // The same text as Markdown has a list item there.
+    let v = ask(json!({"text": text})).await.json();
+    assert_eq!(v["headings"], json!([]));
+
+    for (body, why) in [
+        (
+            json!({"text": text, "format": "word"}),
+            "unknown format 'word' (known: plain, markdown, org)",
+        ),
+        (json!({"text": " "}), "empty"),
+        (
+            json!({"text": "El informe no está listo y los datos son de ayer."}),
+            "supported are English, Russian and Chinese",
+        ),
+        (
+            json!({"text": "We left. ".repeat(12_000)}),
+            "at most 100000",
+        ),
+        (json!({}), "text"),
+    ] {
+        let r = ask(body).await;
+        assert_eq!(
+            (r.status, r.code().as_str()),
+            (StatusCode::BAD_REQUEST, "invalid_input")
+        );
+        assert!(r.text().contains(why), "{}", r.text());
+    }
+}
+
+/// The longest text fits, also in Chinese and when a client escapes every letter.
+#[tokio::test]
+async fn text_of_100_000_characters_in_every_language() {
+    let e = Env::without_model(script());
+    let router = e.router();
+    for sentence in ["We left. ", "Мы ушли. ", "我们走了。"] {
+        let mut text = sentence.repeat(100_000 / sentence.chars().count());
+        text.truncate(text.trim_end().len());
+        let r = send(&router, post("/v1/text/structure", &json!({"text": text}))).await;
+        assert_eq!(r.status, StatusCode::OK, "{sentence}");
+        let escaped: String = text
+            .chars()
+            .map(|c| format!("\\u{:04x}", c as u32))
+            .collect();
+        let body = format!(r#"{{"text":"{escaped}"}}"#);
+        let r = send(&router, post_raw("/v1/text/structure", body)).await;
+        assert_eq!(r.status, StatusCode::OK, "{sentence} escaped");
+    }
+}
+
+#[tokio::test]
+async fn text_repair_with_refused_changes() {
+    let e = Env::without_model(script());
+    let router = e.router();
+    let ask = |refuse: serde_json::Value| {
+        let router = router.clone();
+        async move {
+            let body = json!({"text": RAW, "format": "plain", "refuse": refuse});
+            send(&router, post("/v1/text/repair", &body)).await
+        }
+    };
+    let v = ask(json!([])).await.json();
+    let text = v["text"].as_str().unwrap();
+    assert!(
+        text.contains("начал работу в подвале старого дома, где было холодно и темно"),
+        "{text}"
+    );
+    assert!(!text.contains("42"), "{text}");
+    assert_eq!(
+        (&v["lang"], &v["nothing_to_do"]),
+        (&json!("ru"), &json!(false))
+    );
+    let c = &v["changes"][0];
+    assert_eq!(
+        (&c["id"], &c["kind"], &c["line"]),
+        (&json!("c1"), &json!("join_word"), &json!(1))
+    );
+    assert!(c["certain"].is_boolean() && !c["reason"].as_str().unwrap().is_empty());
+    assert_eq!(
+        (&v["counts"]["join_word"], &v["counts"]["page_number"]),
+        (&json!(1), &json!(1))
+    );
+
+    // By id and by kind.
+    let v = ask(json!(["c1", "page_number"])).await.json();
+    let text = v["text"].as_str().unwrap();
+    assert!(text.contains("рабо-") && text.contains("42"), "{text}");
+    assert_eq!(v["counts"]["page_number"], serde_json::Value::Null);
+    let r = ask(json!(["c99"])).await;
+    assert_eq!(r.code(), "invalid_input");
+    assert!(r.text().contains("c99"), "{}", r.text());
+
+    let clean = json!({"text": "We left early.\n"});
+    let v = send(&router, post("/v1/text/repair", &clean)).await.json();
+    assert_eq!(
+        (&v["nothing_to_do"], &v["text"]),
+        (&json!(true), &clean["text"])
+    );
+}
+
+/// Two emails' worth of paragraphs that are too long, in an email.
+fn long_mail() -> String {
+    let long = "The warehouse opened in July. All goods lie in the warehouse. The warehouse has labels. \
+                Drivers choose a shift. The first shift starts at six. Drivers like the early shift.";
+    format!("Subject: News\n\nPlease read this.\n\n{long}\n\n{long}\n")
+}
+
+#[tokio::test]
+async fn text_breaks_in_chosen_paragraphs_with_the_servers_limits() {
+    let e = Env::without_model(script());
+    let ask = |router: axum::Router, body: serde_json::Value| async move {
+        send(&router, post("/v1/text/breaks", &body)).await
+    };
+    let text = long_mail();
+    let v = ask(e.router(), json!({"text": text})).await.json();
+    let all = v["breaks"].as_array().unwrap().clone();
+    assert_eq!((all.len(), &v["lang"]), (2, &json!("en")), "{v}");
+    let at = all[0]["at"].as_u64().unwrap() as usize;
+    assert!(text[at..].starts_with("Drivers choose a shift."), "{v}");
+    assert_eq!(
+        (&all[0]["id"], &all[0]["paragraph"]),
+        (&json!("b1"), &json!(2))
+    );
+    assert!(all[0]["reason"].as_str().unwrap().contains("warehouse"));
+    for (chosen, want) in [
+        (json!([3]), &all[1..]),
+        (json!(["2-3"]), &all[..]),
+        (json!([1]), &all[..0]),
+    ] {
+        let v = ask(e.router(), json!({"text": text, "paragraphs": chosen}))
+            .await
+            .json();
+        assert_eq!(v["breaks"].as_array().unwrap(), want, "{chosen}");
+    }
+    let r = ask(e.router(), json!({"text": text, "paragraphs": [12]})).await;
+    assert_eq!(r.code(), "invalid_input");
+    assert!(
+        r.text()
+            .contains("there is no paragraph 12; the text has 3"),
+        "{}",
+        r.text()
+    );
+
+    // Not an email: five sentences are no limit. The server's settings count.
+    let doc = text.split_once("\n\n").unwrap().1;
+    let v = ask(e.router(), json!({"text": doc})).await.json();
+    assert_eq!(v["breaks"], json!([]));
+    e.set(|s| s.write.document.paragraph_sentences = Some(4));
+    let v = ask(e.router(), json!({"text": doc})).await.json();
+    assert_eq!(v["breaks"].as_array().unwrap().len(), 2);
+}
+
+/// Nothing here waits for the model.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn text_paths_answer_while_the_model_works() {
+    let e = Env::new(slow_script(200, 25));
+    let s = e.spawn(quick()).await;
+    let url = s.url("/v1/translate");
+    let job = tokio::spawn(async move {
+        let body = json!({"text": "Я читаю книгу.", "to": "zh"});
+        Running::client()
+            .post(url)
+            .json(&body)
+            .send()
+            .await
+            .unwrap()
+            .status()
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    for path in ["structure", "repair", "breaks"] {
+        let r = Running::client()
+            .post(s.url(&format!("/v1/text/{path}")))
+            .json(&json!({"text": RAW}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 200, "{path}");
+    }
+    assert!(!job.is_finished(), "the model is still busy");
+    job.abort();
+}
+
+/// 011 FR-004, FR-018, FR-020 in a check: chosen paragraphs, Org, Russian, breaks.
+#[tokio::test]
+async fn write_check_takes_paragraphs_formats_and_languages() {
+    let e = Env::without_model(script());
+    let router = e.router();
+    let ask = |body: serde_json::Value| {
+        let router = router.clone();
+        async move { send(&router, post("/v1/write/check", &body)).await }
+    };
+    let text = "We utilize one.\n\nWe utilize two.\n\nWe utilize three.\n\nWe utilize four.\n";
+    let v = ask(json!({"text": text, "paragraphs": [1, "3-4"]}))
+        .await
+        .json();
+    let mut numbers: Vec<u64> = v["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["paragraph"].as_u64().unwrap())
+        .collect();
+    numbers.dedup();
+    assert_eq!(numbers, [1, 3, 4]);
+    for (body, why) in [
+        (
+            json!({"text": text, "paragraphs": [1], "sections": [1]}),
+            "not both",
+        ),
+        (
+            json!({"text": text, "paragraphs": [12]}),
+            "there is no paragraph 12; the text has 4",
+        ),
+        (
+            json!({"text": text, "paragraphs": ["x"]}),
+            "not a paragraph number",
+        ),
+        (
+            json!({"text": text, "format": "word"}),
+            "unknown format 'word'",
+        ),
+    ] {
+        let r = ask(body).await;
+        assert_eq!(r.code(), "invalid_input");
+        assert!(r.text().contains(why), "{}", r.text());
+    }
+
+    let org = "* Costs\n\nWe utilize it.\n\nIt works.\n";
+    let v = ask(json!({"text": org, "format": "org"})).await.json();
+    assert_eq!(v["findings"][0]["heading"], "Costs");
+    let sections = post("/v1/write/sections", &json!({"text": org, "format": "org"}));
+    assert_eq!(
+        send(&router, sections).await.json()["sections"][0]["heading"],
+        "Costs"
+    );
+
+    let long = "Склад открылся в июле. Все товары лежат на складе. На складе есть надписи. Водители \
+                выбирают смену. Первая смена начинается в шесть. Водители любят раннюю смену.";
+    let body = json!({"text": format!("Прочитайте это.\n\n{long}"), "profile": "email", "only": ["long_paragraph"]});
+    let v = ask(body.clone()).await.json();
+    assert_eq!(v["summary"]["lang"], "ru");
+    let f = &v["findings"][0];
+    assert_eq!(
+        (&f["rule"], &f["category"], &f["paragraph"]),
+        (&json!("long_paragraph"), &json!("long_sentence"), &json!(2))
+    );
+    assert!(
+        f["breaks"][0]["quote"]
+            .as_str()
+            .unwrap()
+            .starts_with("Водители"),
+        "{v}"
+    );
+    let v = ask(json!({"text": long})).await.json();
+    let not_run = v["summary"]["not_run"].as_array().unwrap();
+    assert!(
+        not_run.contains(&json!({"check": "spelling", "reason": "language"})),
+        "{v}"
+    );
+    let mut with_model = body;
+    with_model["parts"] = json!(["rules", "model"]);
+    let r = ask(with_model).await;
+    assert_eq!(r.code(), "invalid_input");
+    assert!(
+        r.text().contains("the AI check reads English texts"),
+        "{}",
+        r.text()
     );
 }
 

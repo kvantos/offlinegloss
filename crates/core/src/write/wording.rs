@@ -10,10 +10,11 @@ use super::analyze::{
 use super::en::{self, LanguageRules};
 use super::intent::Audience;
 use super::prompt;
-use super::text::{CharMap, Document, Span};
+use super::text::{CharMap, Document, Shape, Span};
 use super::{Place, analyze, validate_text};
 use crate::cancel::CancelFlag;
 use crate::llm::{LlmEngine, LlmError};
+use crate::structure::Format;
 use crate::{CoreError, Result};
 
 /// Longest place that can be reworded, in characters.
@@ -29,9 +30,14 @@ pub struct Wordings {
     pub answers: Vec<Answer>,
 }
 
+/// [`place_in`] a text without a file name.
+pub fn place(text: &str, start: usize, end: usize) -> Result<Place> {
+    place_in(text, Format::default(), start, end)
+}
+
 /// The place that is replaced: `start..end` (characters) widened to whole sentences, because
 /// a wording for one word of a sentence often changes the words around it.
-pub fn place(text: &str, start: usize, end: usize) -> Result<Place> {
+pub fn place_in(text: &str, format: Format, start: usize, end: usize) -> Result<Place> {
     validate_text(text)?;
     analyze::validate_length(text)?;
     if start >= end || end > text.chars().count() {
@@ -41,7 +47,13 @@ pub fn place(text: &str, start: usize, end: usize) -> Result<Place> {
     }
     let map = CharMap::new(text);
     let mut span = map.byte_at(start)..map.byte_at(end);
-    let doc = Document::parse(text, true);
+    let doc = Document::parse(
+        text,
+        Shape {
+            email: true,
+            format,
+        },
+    );
     let touched: Vec<(&Span, &Span)> = doc
         .sentences()
         .map(|(b, s)| (&b.span, &s.span))

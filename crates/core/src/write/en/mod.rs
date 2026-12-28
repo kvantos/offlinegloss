@@ -12,6 +12,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
 use super::intent::Intent;
+use crate::structure::Languages;
 
 /// A word or phrase (lowercase) and what to use instead.
 #[derive(Debug, Clone, Deserialize)]
@@ -63,10 +64,6 @@ pub struct LanguageRules {
     pub subordinators: HashSet<String>,
     pub greetings: Vec<String>,
     pub closings: Vec<String>,
-    /// Never end a sentence.
-    pub abbreviations: HashSet<String>,
-    /// End a sentence when a capital letter follows.
-    pub abbreviations_mid: HashSet<String>,
     pub known_abbreviations: HashSet<String>,
     pub vague_subjects: HashSet<String>,
     pub spelling_pairs: Vec<(String, String)>,
@@ -87,7 +84,6 @@ pub struct LanguageRules {
     pub contraction_endings: Vec<String>,
     pub formal_greetings: Vec<String>,
     pub formal_closings: Vec<String>,
-    function_words: HashSet<String>,
     foreign_words: HashSet<String>,
 }
 
@@ -105,6 +101,15 @@ pub fn rules() -> &'static LanguageRules {
         r.reasons = json("reasons.json", include_str!("reasons.json"));
         r.intents = json("intents.json", include_str!("intents.json"));
         r
+    })
+}
+
+/// They also tell initials from the end of a sentence, so they are kept with the language.
+fn function_words() -> &'static HashSet<String> {
+    static WORDS: OnceLock<&HashSet<String>> = OnceLock::new();
+    WORDS.get_or_init(|| {
+        let en = Languages::builtin().get("en").expect("a built-in language");
+        &en.words.after_initial
     })
 }
 
@@ -128,7 +133,7 @@ impl LanguageRules {
 
     /// A very common word, which is never a family name.
     pub fn is_function_word(&self, lower: &str) -> bool {
-        self.function_words.contains(lower)
+        function_words().contains(lower)
     }
 
     /// Whether a text in Latin letters is clearly not English: many words that are common
@@ -143,7 +148,7 @@ impl LanguageRules {
             return false;
         }
         let count = |set: &HashSet<String>| words.iter().filter(|w| set.contains(*w)).count();
-        let (english, foreign) = (count(&self.function_words), count(&self.foreign_words));
+        let (english, foreign) = (count(function_words()), count(&self.foreign_words));
         foreign * 10 >= words.len() && foreign > english * 2
     }
 }

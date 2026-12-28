@@ -1,0 +1,86 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1/write/check",
+    "body": {
+      "text": "Прочитайте это.\n\nСклад открылся в июле. Все товары лежат на складе. На складе есть надписи. Водители выбирают смену. Первая смена начинается в шесть. Водители любят раннюю смену.",
+      "profile": "email",
+      "only": [
+        "long_paragraph",
+        "spelling"
+      ]
+    }
+  },
+  "status": 200,
+  "response": {
+    "profile": "email",
+    "intent": null,
+    "intent_proposed": false,
+    "audience": "general",
+    "summary": {
+      "lang": "ru",
+      "sentences": 7,
+      "words": 27,
+      "grade": 0.0,
+      "reading_secs": 9,
+      "by_category": {
+        "long_sentence": 1
+      },
+      "off": [
+        "long_sentence",
+        "hard_to_read",
+        "simpler_word",
+        "filler",
+        "passive",
+        "harsh",
+        "vague",
+        "mechanics",
+        "consistency",
+        "parallelism",
+        "redundant",
+        "structure",
+        "missing_part",
+        "main_message",
+        "tone",
+        "grammar",
+        "report"
+      ],
+      "skipped": [],
+      "not_run": [
+        {
+          "check": "spelling",
+          "reason": "language"
+        }
+      ]
+    },
+    "findings": [
+      {
+        "id": "r1",
+        "category": "long_sentence",
+        "rule": "long_paragraph",
+        "origin": "rule",
+        "priority": "normal",
+        "places": [
+          {
+            "start": 17,
+            "end": 178,
+            "quote": "Склад открылся в июле. Все товары лежат на складе. На складе есть надписи. Водители выбирают смену. Первая смена начинается в шесть. Водители любят раннюю смену."
+          }
+        ],
+        "reason": "This paragraph has 6 sentences. Shorter ones, up to 5, are easier to scan.",
+        "suggestions": [],
+        "breaks": [
+          {
+            "at": 92,
+            "quote": "Водители выбирают смену.",
+            "reason": "The text turns from “складе” to “Водители, смену”."
+          }
+        ],
+        "paragraph": 2
+      }
+    ],
+    "main_message": null,
+    "tone": null,
+    "model": null
+  }
+}

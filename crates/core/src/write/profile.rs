@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use super::Category;
 use super::intent::{Audience, Intent};
 use super::text;
+use crate::structure::Limit;
 use crate::{CoreError, Result};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,7 +74,10 @@ pub enum ProfileChoice {
 pub struct Limits {
     pub sentence_words: u32,
     pub hard_words: u32,
+    /// 0 = no limit.
     pub paragraph_sentences: u32,
+    /// 0 = no limit (specs/011-text-structure R6).
+    pub paragraph_words: u32,
     /// 0 = no limit.
     pub body_sentences: u32,
     pub grade: u32,
@@ -84,13 +88,15 @@ impl Limits {
         sentence_words: 20,
         hard_words: 30,
         paragraph_sentences: 5,
+        paragraph_words: 0,
         body_sentences: 5,
         grade: 8,
     };
     pub const DOCUMENT: Limits = Limits {
         sentence_words: 25,
         hard_words: 35,
-        paragraph_sentences: 5,
+        paragraph_sentences: 0,
+        paragraph_words: 200,
         body_sentences: 0,
         grade: 10,
     };
@@ -107,18 +113,29 @@ pub struct LimitSettings {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub paragraph_sentences: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub paragraph_words: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub body_sentences: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub grade: Option<u32>,
 }
 
 impl Limits {
+    /// How long a paragraph may be.
+    pub fn paragraph(self) -> Limit {
+        Limit {
+            sentences: self.paragraph_sentences as usize,
+            words: self.paragraph_words as usize,
+        }
+    }
+
     /// The limit called `name` in the settings.
     pub fn get(&self, name: &str) -> Option<u32> {
         Some(match name {
             "sentence_words" => self.sentence_words,
             "hard_words" => self.hard_words,
             "paragraph_sentences" => self.paragraph_sentences,
+            "paragraph_words" => self.paragraph_words,
             "body_sentences" => self.body_sentences,
             "grade" => self.grade,
             _ => return None,
@@ -133,6 +150,7 @@ impl LimitSettings {
             "sentence_words" => &mut self.sentence_words,
             "hard_words" => &mut self.hard_words,
             "paragraph_sentences" => &mut self.paragraph_sentences,
+            "paragraph_words" => &mut self.paragraph_words,
             "body_sentences" => &mut self.body_sentences,
             "grade" => &mut self.grade,
             _ => return None,
@@ -144,6 +162,7 @@ impl LimitSettings {
             sentence_words: self.sentence_words.unwrap_or(d.sentence_words),
             hard_words: self.hard_words.unwrap_or(d.hard_words),
             paragraph_sentences: self.paragraph_sentences.unwrap_or(d.paragraph_sentences),
+            paragraph_words: self.paragraph_words.unwrap_or(d.paragraph_words),
             body_sentences: self.body_sentences.unwrap_or(d.body_sentences),
             grade: self.grade.unwrap_or(d.grade),
         }
@@ -154,7 +173,7 @@ impl LimitSettings {
         for (key, value, min, max) in [
             ("sentence_words", self.sentence_words, 5, 100),
             ("hard_words", self.hard_words, 5, 200),
-            ("paragraph_sentences", self.paragraph_sentences, 1, 50),
+            ("paragraph_sentences", self.paragraph_sentences, 0, 50),
             ("body_sentences", self.body_sentences, 0, 200),
             ("grade", self.grade, 1, 20),
         ] {
@@ -163,6 +182,14 @@ impl LimitSettings {
                     "{section}.{key}: expected a number from {min} to {max}"
                 )));
             }
+        }
+        if self
+            .paragraph_words
+            .is_some_and(|v| v != 0 && !(20..=2000).contains(&v))
+        {
+            return Err(CoreError::Config(format!(
+                "{section}.paragraph_words: expected 0 (no limit) or a number from 20 to 2000"
+            )));
         }
         Ok(())
     }

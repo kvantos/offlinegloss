@@ -167,3 +167,60 @@ fn saving_is_safe() {
     });
     assert_eq!(left.count(), 0);
 }
+
+/// 011 US4: a break puts a blank line in place of the white space, and nothing else changes.
+#[test]
+fn accepting_a_break_changes_only_white_space() {
+    let settings = {
+        let mut s = WriteSettings::default();
+        s.document.paragraph_sentences = Some(4);
+        s
+    };
+    let found = |text: &str| {
+        check_rules(&CheckRequest::new(text), &settings, &Speller::default())
+            .unwrap()
+            .findings
+            .into_iter()
+            .filter(|f| f.rule == "long_paragraph")
+            .collect::<Vec<_>>()
+    };
+    let bare = |t: &str| t.split_whitespace().collect::<String>();
+    let en = "The warehouse opened in July. All goods lie in the warehouse. The warehouse has labels. \
+              Drivers choose a shift. The first shift starts at six. Drivers like the early shift. \
+              The budget is spent. The bank checks the budget. Next year the budget grows. \
+              Visitors like the park. The park has boats. The park closes at nine.";
+    let ru = "Склад открылся в июле. Все товары лежат на складе. На складе есть надписи. \
+              Водители выбирают смену. Первая смена начинается в шесть. Водители любят раннюю смену. \
+              Бюджет потрачен. Банк проверяет бюджет. В новом году бюджет вырастет. \
+              Гости любят парк. В парке есть лодки. Парк закрывают в девять.";
+    let zh = "仓库七月开放。货物都在仓库里。仓库有标签。司机选择班次。早班六点开始。司机喜欢早班。\
+              预算用完了。银行检查预算。明年预算增加。客人喜欢公园。公园里有船。公园九点关门。";
+    for (text, nl) in [(en, "\n"), (en, "\r\n"), (ru, "\n"), (zh, "\n")] {
+        let text = format!("{text}{nl}");
+        let first = &found(&text)[0];
+        assert_eq!(first.breaks.len(), 3, "{first:#?}");
+        for i in 0..first.breaks.len() {
+            let mut r = Review::new(text.clone(), found(&text));
+            let b = r.current().unwrap().breaks[i].clone();
+            r.break_at(&b);
+            r.refresh(found(r.text()));
+            consistent(&r);
+            assert_eq!(bare(r.text()), bare(&text));
+            let blank = format!("{nl}{nl}");
+            assert_eq!(r.text().matches(&blank).count(), 1, "{:?}", r.text());
+            let after = r.text().split_once(&blank).unwrap().1;
+            assert!(after.starts_with(b.quote.trim_end_matches([' ', '…'])));
+            assert_eq!(r.changes()[0].paragraph.as_deref(), Some(b.quote.as_str()));
+            // What is still too long is asked about again; in the end nothing is.
+            while let Some(b) = r.current().map(|f| f.breaks[0].clone()) {
+                r.break_at(&b);
+                r.refresh(found(r.text()));
+            }
+            assert!(found(r.text()).is_empty(), "{}", r.text());
+            assert_eq!(bare(r.text()), bare(&text));
+        }
+        let mut r = Review::new(text.clone(), found(&text));
+        r.skip();
+        assert_eq!((r.text(), r.current()), (text.as_str(), None));
+    }
+}

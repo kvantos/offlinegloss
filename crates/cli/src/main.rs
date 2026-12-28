@@ -72,6 +72,8 @@ enum Command {
     Translate(cmd::translate::TranslateArgs),
     /// Explain a word with the dictionary and the language model (local or on the home server)
     Explain(cmd::explain::ExplainArgs),
+    /// Show the paragraphs of a text (English, Russian or Chinese), without a model
+    Text(cmd::text::TextArgs),
     /// Check your own English text: what could be better, and why
     Write(cmd::write::WriteArgs),
     /// Find other ways to say a word or an idea: synonyms, phrases, idioms
@@ -123,6 +125,7 @@ fn run(cli: &Cli, out: &mut Output) -> CliResult {
         Command::Config(a) => cmd::config::run(&ctx, a),
         Command::Translate(a) => cmd::translate::run(&ctx, a),
         Command::Explain(a) => cmd::explain::run(&ctx, a),
+        Command::Text(a) => cmd::text::run(&ctx, a),
         Command::Write(a) => cmd::write::run(&ctx, a),
         Command::Phrase(a) => cmd::phrase::run(&ctx, a),
         Command::Eval(a) => cmd::eval::run(&ctx, a),

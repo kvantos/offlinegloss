@@ -4,6 +4,7 @@
 
 use std::collections::BTreeSet;
 use std::io::Write;
+use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
 
@@ -23,16 +24,20 @@ pub enum Set {
     HeldOut,
     /// Reports of 10,000 to 30,000 characters, read in parts (specs/010-long-texts FR-028).
     Long,
+    /// The same reports without their headings (specs/011-text-structure SC-001, SC-002).
+    /// Not in the file: made by [`without_headings`].
+    LongPlain,
 }
 
 impl Set {
-    pub const ALL: [Set; 3] = [Set::Dev, Set::HeldOut, Set::Long];
+    pub const ALL: [Set; 4] = [Set::Dev, Set::HeldOut, Set::Long, Set::LongPlain];
 
     pub fn label(self) -> &'static str {
         match self {
             Set::Dev => "dev",
             Set::HeldOut => "held out",
             Set::Long => "long",
+            Set::LongPlain => "long without headings",
         }
     }
 }
@@ -109,6 +114,40 @@ pub struct GrammarSentence {
 pub fn eval_set() -> WriteEvalSet {
     serde_json::from_str(include_str!("eval_write_v1.json")).expect("built-in writing set")
 }
+
+/// A long text without its headings, and what stood under each of them: the characters of
+/// the new text and the heading.
+pub fn without_headings(t: &EvalText) -> (EvalText, Sections) {
+    let mut out = String::new();
+    let mut sections: Sections = Vec::new();
+    let mut heading = String::new();
+    for block in t.text.split("\n\n").filter(|b| !b.trim().is_empty()) {
+        if let Some(h) = block.strip_prefix('#') {
+            heading = h.trim_start_matches('#').trim().to_owned();
+            continue;
+        }
+        if !out.is_empty() {
+            out.push_str("\n\n");
+        }
+        let start = out.chars().count();
+        out.push_str(block);
+        let end = out.chars().count();
+        match sections.last_mut() {
+            Some((r, h)) if *h == heading => r.end = end,
+            _ => sections.push((start..end, heading.clone())),
+        }
+    }
+    let plain = EvalText {
+        id: format!("{}-plain", t.id),
+        set: Set::LongPlain,
+        text: out,
+        ..t.clone()
+    };
+    (plain, sections)
+}
+
+/// Characters of a text and the heading they belong to.
+pub type Sections = Vec<(Range<usize>, String)>;
 
 // ------------------------------------------------------------------ running
 
@@ -278,10 +317,15 @@ pub fn run(
     on_item: &mut dyn FnMut(usize, usize, &WriteItem),
 ) -> std::io::Result<WriteReport> {
     let texts = first_of_each(&set.texts, |t| t.set, header.limit);
+    let plain: Vec<_> = texts
+        .iter()
+        .filter(|t| t.set == Set::Long)
+        .map(|t| without_headings(t))
+        .collect();
     let overlaps = first_of_each(&set.overlaps, |t| t.set, header.limit);
     let batches = batches(set, header.limit);
     let wordings = &set.wordings[..header.limit.unwrap_or(usize::MAX).min(set.wordings.len())];
-    let planned = texts.len() + overlaps.len() + batches.len() + wordings.len();
+    let planned = texts.len() + plain.len() + overlaps.len() + batches.len() + wordings.len();
     let mut report = WriteReport {
         header,
         items: Vec::new(),
@@ -291,6 +335,7 @@ pub fn run(
     let jobs = texts
         .into_iter()
         .map(Job::Text)
+        .chain(plain.iter().map(|(t, s)| Job::Plain(t, s)))
         .chain(overlaps.into_iter().map(Job::Overlap))
         .chain(batches.into_iter().map(Job::Grammar))
         .chain(wordings.iter().map(Job::Wording));
@@ -300,7 +345,8 @@ pub fn run(
             break;
         }
         let item = match job {
-            Job::Text(t) => WriteItem::Text(Box::new(run_text(engine, t))),
+            Job::Text(t) => WriteItem::Text(Box::new(run_text(engine, t, None))),
+            Job::Plain(t, s) => WriteItem::Text(Box::new(run_text(engine, t, Some(s)))),
             Job::Overlap(c) => run_overlap(engine, c),
             Job::Grammar(b) => run_grammar(engine, &b),
             Job::Wording(c) => run_wording(engine, c),
@@ -316,6 +362,7 @@ pub fn run(
 
 enum Job<'a> {
     Text(&'a EvalText),
+    Plain(&'a EvalText, &'a Sections),
     Overlap(&'a OverlapCase),
     Grammar(Vec<&'a GrammarSentence>),
     Wording(&'a WordingCase),
@@ -339,8 +386,10 @@ fn ask(
 }
 
 /// The intent is asked for, then the other checks run with the right one, so that a wrong
-/// proposal does not hide how well the parts are found.
-fn run_text(engine: &dyn LlmEngine, t: &EvalText) -> TextResult {
+/// proposal does not hide how well the parts are found. `sections`: of a text whose headings
+/// were taken out; its sentences are those of the text with headings, so grammar is not asked
+/// again.
+fn run_text(engine: &dyn LlmEngine, t: &EvalText, sections: Option<&Sections>) -> TextResult {
     let started = std::time::Instant::now();
     let mut r = TextResult {
         id: t.id.clone(),
@@ -375,6 +424,11 @@ fn run_text(engine: &dyn LlmEngine, t: &EvalText) -> TextResult {
     let req = CheckRequest {
         intent: Some(t.intent),
         audience: Some(t.audience),
+        only: sections.map(|_| {
+            let mut all = super::plan::MODEL_CATEGORIES.to_vec();
+            all.retain(|c| *c != Category::Grammar);
+            all
+        }),
         ..CheckRequest::new(t.text.clone())
     };
     let result = ask(engine, Check::Intent, &prompt::intent(&for_intent), |raw| {
@@ -411,6 +465,10 @@ fn run_text(engine: &dyn LlmEngine, t: &EvalText) -> TextResult {
                 .map(|f| format!("{} → {}", f.places[0].quote, f.suggestions[0]))
                 .collect();
             let heading_at = |at: usize| {
+                if let Some(s) = sections {
+                    let found = s.iter().find(|(r, _)| r.contains(&at));
+                    return found.map(|(_, h)| h.clone()).unwrap_or_default();
+                }
                 a.sections
                     .iter()
                     .find(|s| s.start <= at && at < s.end)
@@ -578,6 +636,9 @@ pub struct SetFigures {
     pub false_pairs: usize,
     #[serde(default)]
     pub tone_planted: Share,
+    /// Long texts whose main message comes late: found, and called late (011 R8).
+    #[serde(default)]
+    pub late_message: Share,
     pub median_ms: Option<u64>,
 }
 
@@ -637,6 +698,7 @@ fn set_figures(set: Set, results: &[&TextResult]) -> Option<SetFigures> {
         pairs: Share::default(),
         false_pairs: 0,
         tone_planted: Share::default(),
+        late_message: Share::default(),
         median_ms: median(results.iter().map(|t| t.ms as f64).collect()).map(|m| m as u64),
     };
     for t in results {
@@ -657,6 +719,9 @@ fn set_figures(set: Set, results: &[&TextResult]) -> Option<SetFigures> {
         f.tone.add(t.tone_fits == Some(t.tone_expected));
         if let Some(e) = t.early {
             f.main_message.add(e == t.early_expected);
+        }
+        if !t.early_expected {
+            f.late_message.add(t.early == Some(false));
         }
         f.intent.add(t.proposed == Some(t.intent));
         f.contractions
@@ -782,7 +847,8 @@ fn rows(s: &WriteSummary) -> Vec<(String, String)> {
         row("Wrong corrections in the texts", &|f| {
             f.false_grammar.to_string()
         });
-        if set == Set::Long {
+        if matches!(set, Set::Long | Set::LongPlain) {
+            row("Late main messages found", &|f| f.late_message.to_string());
             row("Planted tone problems found", &|f| {
                 f.tone_planted.to_string()
             });

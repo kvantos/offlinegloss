@@ -1196,3 +1196,319 @@ fn a_cut_answer_is_not_read() {
     assert!(cut.contains(&("tone", "unreadable")), "{cut:?}");
     assert!(a.tone.as_ref().is_some_and(|t| t.fits));
 }
+
+// ------------------------------------------------------------------ 011: paragraphs
+
+/// All requests as one number, to see that they stay the same.
+fn fingerprint(e: &ScriptedEngine) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for r in e.requests() {
+        for m in r.messages() {
+            for b in m.content.bytes().chain([0]) {
+                h = (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3);
+            }
+        }
+    }
+    h
+}
+
+/// 011 R8: with headings the model reads what it read in 010. The number was made with the
+/// code before 011.
+#[test]
+fn a_report_with_headings_is_read_as_before() {
+    let e = long_engine(&frame_answer(LONG_NEXT));
+    run(&e, &request(&long_report(true), None)).unwrap();
+    assert_eq!(
+        (e.requests().len(), fingerprint(&e)),
+        (122, 15_700_280_801_957_617_405)
+    );
+}
+
+/// [`long_report`] without headings: every paragraph has words of its own, as in real texts.
+fn headless_report() -> String {
+    let mut t = vec![LONG_GOAL.to_owned()];
+    for i in 0..110 {
+        // Three letters more, so that no word comes twice.
+        let w = |j: usize| {
+            let k = i * 3 + j;
+            let c = |n: usize| (b'a' + (n % 26) as u8) as char;
+            format!("{}{}{}", word(k), c(k), c(k / 26))
+        };
+        t.push(match i {
+            20 => "In the first six weeks we received 1,900 questions about invoices. The new \
+                   billing system sent invoices late, and customers called about late invoices."
+                .to_owned(),
+            60 => LONG_HARSH.to_owned(),
+            90 => "From October, questions about invoices grew to 1,900 in six weeks. Customers \
+                   called because the billing system sent invoices late."
+                .to_owned(),
+            _ => format!(
+                "The {a} of the {b} was in the {c} again. This time the {a} and the {b} came to \
+                 the {c} together. Nobody saw the {c} without the {a}, but the {b} was seen. We \
+                 like the {a}.",
+                a = w(0),
+                b = w(1),
+                c = w(2)
+            ),
+        });
+    }
+    t.push(LONG_NEXT.to_owned());
+    t.join("\n\n")
+}
+
+/// Quotes with the number the model saw above the paragraph, as models copy it.
+fn headless_script() -> Script {
+    let mut s = long_script(&frame_answer(LONG_NEXT));
+    for r in &mut s.rules {
+        let answer = match r.contains.as_str() {
+            "most alike" => {
+                r#"{"first":"Part 7: In the first six weeks we received 1,900 questions about invoices.","second":"From October, questions about invoices grew to 1,900 in six weeks.","same":"yes"}"#
+            }
+            "keep changing their wishes" => {
+                r###"{"words":"## Part 77\n\nIf the other departments keep changing their wishes every week","tone":"demanding","reason":"Part 77 sounds like a threat."}"###
+            }
+            _ => continue,
+        };
+        r.turn = ScriptedTurn::text(&[answer]);
+    }
+    s
+}
+
+/// 011 US1 (FR-003, FR-006, FR-007): without headings the model reads numbered paragraphs;
+/// the user never sees these numbers in quotes or reasons of the model, only the place.
+#[test]
+fn a_long_report_without_headings_is_read_by_paragraph() {
+    use offlinegloss_core::structure::{Format, Languages, Structure};
+    let text = headless_report();
+    let paragraphs = Structure::of(&text, Format::Markdown, Languages::builtin()).paragraphs;
+    assert!(paragraphs.len() > 100 && text.chars().count() > 20_000);
+    let e = ScriptedEngine::new(headless_script());
+    let mut steps = Vec::new();
+    let a = analyze(
+        &e,
+        &request(&text, None),
+        &WriteSettings::default(),
+        &CancelFlag::new(),
+        &mut |s| steps.push(s),
+    )
+    .unwrap();
+
+    let (k, r) = (kinds(&e), e.requests());
+    let of = |kind: &str| -> Vec<String> {
+        let texts = r.iter().zip(&k).filter(|(_, x)| **x == kind);
+        texts.map(|(q, _)| user_text(q)).collect()
+    };
+    // The kind of text is asked as before; the others see the numbers of the paragraphs.
+    assert!(!of("intent")[0].contains("Part "));
+    assert_eq!(
+        of("frame").len(),
+        1,
+        "goal, next steps and main message once"
+    );
+    assert!(of("frame")[0].contains("## Part 1\n\n"));
+    assert!(of("frame")[0].contains(&format!("## Part {}\n\n{LONG_NEXT}", paragraphs.len())));
+    for t in of("tone") {
+        assert!(t.contains("## Part ") && t.chars().count() < 3_000, "{t}");
+    }
+    assert!(!of("pair").is_empty());
+    for t in of("pair") {
+        assert_eq!(t.matches("## Part ").count(), 2, "{t}");
+    }
+    assert!(of("grammar").iter().all(|t| !t.contains("## Part ")));
+
+    // The harsh sentence and the repeat are found, with their paragraphs.
+    let number = |words: &str| {
+        let p = paragraphs
+            .iter()
+            .find(|p| text[p.span.clone()].contains(words));
+        p.unwrap().number
+    };
+    let harsh = a.findings.iter().find(|f| f.rule == "demanding").unwrap();
+    assert!(LONG_HARSH.contains(&harsh.places[0].quote), "{harsh:?}");
+    assert_eq!(harsh.paragraph, Some(number(LONG_HARSH)));
+    let repeats: Vec<_> = a.findings.iter().filter(|f| f.rule == "overlap").collect();
+    assert_eq!(repeats.len(), 1, "{repeats:?}");
+    let (x, y) = (number("In the first six weeks"), number("From October"));
+    let reason = &repeats[0].reason;
+    assert!(
+        reason.starts_with(&format!("Paragraph {x} “In the first"))
+            && reason.contains(&format!("paragraph {y} “From October")),
+        "{reason}"
+    );
+    assert_eq!(repeats[0].paragraph, Some(x));
+    assert!(
+        !a.findings
+            .iter()
+            .any(|f| f.category == Category::MissingPart)
+    );
+
+    // No number of the model anywhere.
+    for f in &a.findings {
+        assert!(!f.reason.contains("Part "), "{f:?}");
+        assert!(f.places.iter().all(|p| !p.quote.contains("Part ")), "{f:?}");
+        assert!(f.places.is_empty() || f.paragraph.is_some(), "{f:?}");
+    }
+    assert!(!a.tone.unwrap().reason.contains("Part "));
+    let m = a.main_message.unwrap();
+    assert!(m.uncertain && !m.quote.contains("Part "), "{m:?}");
+    assert!(
+        steps
+            .iter()
+            .any(|s| matches!(s, Step::Progress { paragraph: Some(n), .. } if *n > 100))
+    );
+
+    // With headings it is certain.
+    let e = long_engine(&frame_answer(LONG_NEXT));
+    let a = run(&e, &request(&long_report(true), None)).unwrap();
+    assert!(!a.main_message.unwrap().uncertain);
+}
+
+/// 011 US3.3 (FR-008): a long text in one block is read in assumed paragraphs, each once.
+#[test]
+fn a_solid_block_is_read_in_assumed_paragraphs() {
+    use offlinegloss_core::structure::{Format, Languages, Structure};
+    let text = headless_report().replace("\n\n", " ");
+    let s = Structure::of(&text, Format::Markdown, Languages::builtin());
+    assert!(s.paragraphs.len() > 50 && s.paragraphs.iter().all(|p| p.assumed));
+    let e = ScriptedEngine::new(headless_script());
+    let a = run(&e, &request(&text, None)).unwrap();
+    let r = e.requests();
+    let tone: Vec<String> = r
+        .iter()
+        .zip(kinds(&e))
+        .filter(|(_, k)| *k == "tone")
+        .map(|(q, _)| user_text(q))
+        .collect();
+    assert!(tone.len() > 5);
+    for t in &tone {
+        assert!(t.chars().count() < 3_000, "{t}");
+    }
+    for p in &s.paragraphs {
+        let own = format!("## Part {}\n\n{}", p.number, &text[p.span.clone()]);
+        let n = tone.iter().filter(|t| t.contains(&own)).count();
+        assert_eq!(n, 1, "{own}");
+    }
+    // Chosen assumed paragraphs are read alone.
+    let e = ScriptedEngine::new(headless_script());
+    let mut one = request(&text, None);
+    one.paragraphs = vec!["40".parse().unwrap()];
+    run(&e, &one).unwrap();
+    let own = &text[s.paragraphs[39].span.clone()];
+    let before = &text[s.paragraphs[38].span.clone()];
+    assert!(e.requests().iter().any(|q| user_text(q).contains(own)));
+    assert!(e.requests().iter().all(|q| !user_text(q).contains(before)));
+    // The harsh sentence has the number of its assumed paragraph.
+    let harsh = a.findings.iter().find(|f| f.rule == "demanding").unwrap();
+    let place = text.find(&harsh.places[0].quote).unwrap();
+    let p = s.paragraphs.iter().find(|p| p.span.contains(&place));
+    assert_eq!(harsh.paragraph, p.map(|p| p.number));
+}
+
+/// 011 US1 (SC-001): repeats are also found in a short report without headings.
+#[test]
+fn a_short_report_without_headings_is_compared_by_paragraph() {
+    let text = "This report explains our year.\n\nIn the first six weeks we received 1,900 \
+        questions about invoices. The new billing system sent invoices late, and customers called \
+        about late invoices.\n\nEleven agents worked in the team, and three of them were new. \
+        They learned their work from the older agents in the spring. In summer they took calls \
+        on their own, and by autumn nobody could tell who was new. Two agents left for other \
+        jobs, and we found new people for both desks before the winter came.\n\nFrom October, questions \
+        about invoices grew to 1,900 in six weeks. Customers called because the billing system \
+        sent invoices late.";
+    let e = ScriptedEngine::new(headless_script());
+    let a = run(&e, &request(text, Some(Intent::Report))).unwrap();
+    let k = kinds(&e);
+    assert_eq!(k.iter().filter(|x| **x == "pair").count(), 1, "{k:?}");
+    let repeats: Vec<_> = a.findings.iter().filter(|f| f.rule == "overlap").collect();
+    assert_eq!(repeats.len(), 1);
+    assert!(
+        repeats[0].reason.contains("paragraph 4 “From October"),
+        "{repeats:?}"
+    );
+    assert!(
+        !a.main_message.is_some_and(|m| m.uncertain),
+        "read as a whole"
+    );
+}
+
+/// 011 US1 (FR-004): chosen paragraphs.
+#[test]
+fn chosen_paragraphs_only() {
+    use offlinegloss_core::structure::{Format, Languages, Structure};
+    use offlinegloss_core::write::parts::SectionRef;
+    let text = headless_report();
+    let all = Structure::of(&text, Format::Markdown, Languages::builtin()).paragraphs;
+    let harsh = all
+        .iter()
+        .find(|p| text[p.span.clone()].contains(LONG_HARSH))
+        .unwrap()
+        .number;
+    let e = ScriptedEngine::new(headless_script());
+    let mut req = request(&text, None);
+    req.paragraphs = vec![
+        format!("{harsh}-{}", harsh + 1).parse().unwrap(),
+        "3".parse().unwrap(),
+    ];
+    let a = run(&e, &req).unwrap();
+    let k = kinds(&e);
+    assert_eq!(k[0], "intent");
+    assert!(!k.contains(&"frame"), "{k:?}");
+    let chosen = [3, harsh, harsh + 1];
+    let read: String = e.requests()[1..].iter().map(user_text).collect();
+    for n in chosen {
+        assert!(read.contains(&format!("## Part {n}\n\n")), "{n}");
+    }
+    assert!(!read.contains("## Part 4\n"));
+    assert!(a.findings.iter().any(|f| f.rule == "demanding"));
+    let chars: Vec<char> = text.chars().collect();
+    for f in &a.findings {
+        assert!(chosen.contains(&f.paragraph.unwrap()), "{f:?}");
+        for p in &f.places {
+            assert_eq!(chars[p.start..p.end].iter().collect::<String>(), p.quote);
+        }
+    }
+    let not_run: Vec<_> = a.not_run.iter().map(|n| n.reason.as_str()).collect();
+    assert_eq!(not_run, ["whole_text", "whole_text"]);
+
+    let err = |req: &CheckRequest| run(&long_engine(""), req).unwrap_err().to_string();
+    req.sections = vec![SectionRef::Number(0)];
+    assert!(err(&req).contains("sections or paragraphs"));
+    req.sections.clear();
+    req.paragraphs = vec!["999".parse().unwrap()];
+    assert!(err(&req).contains(&format!("the text has {}", all.len())));
+}
+
+/// A long text can still be checked by paragraph when it is too long as a whole.
+#[test]
+fn chosen_paragraphs_of_a_very_long_text() {
+    use offlinegloss_core::write::analyze::validate_request;
+    let t = headless_report();
+    let text = format!("{t}\n\n{t}");
+    let mut req = request(&text, Some(Intent::Report));
+    assert!(
+        validate_request(&req)
+            .unwrap_err()
+            .to_string()
+            .contains("paragraphs")
+    );
+    req.paragraphs = vec!["1-3".parse().unwrap()];
+    validate_request(&req).unwrap();
+}
+
+/// 011 E1: two sentences of the text joined by the model are still from the text; a few
+/// common words are not.
+#[test]
+fn a_part_joined_from_two_sentences_is_there() {
+    let text = "This report explains our year.\n\nWe propose that the board decide on the budget \
+                in its meeting on 20 February. Before that meeting, each head will send a plan.";
+    let missing = |next: &str| {
+        let raw = serde_json::json!({"goal": "This report explains our year.", "evidence": "",
+            "next_steps": next, "main_message": ""});
+        let a = Checked::new(text, false).parts(Intent::Report, &raw.to_string());
+        a.unwrap().missing.contains(&"next_steps")
+    };
+    assert!(!missing(
+        "the board decide on the budget in its meeting on 20 February, each head will send"
+    ));
+    assert!(missing("the board decide on new offices for all of us"));
+}

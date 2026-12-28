@@ -66,6 +66,29 @@ Two abstraction levels (key design point):
 
 Core has no UI, no HTTP, no C++ deps → builds and tests fast everywhere.
 
+### Text structure and languages (added in 011)
+
+`core::structure` divides a text into sentences and paragraphs, repairs raw text and proposes paragraph
+breaks, with fixed rules and no model. `core::write` and the `text …` commands use it. It does not know
+`write` or `llm`, and no language is named outside `structure/lang/`; a test checks both.
+
+**To add a language**, for example Spanish:
+
+1. Write `crates/core/src/structure/lang/es.json`: common words, abbreviations, caption words, word parts
+   that keep their hyphen. `lang/mod.rs` explains every field (`Words`).
+2. Write `lang/es.rs` with one `Language` value: script, end marks, letters it does not have, how topics
+   are compared, and the functions it supports. With `supports` a language can start with sentences
+   only; the program then names what is missing.
+3. Register it: `mod es;` and one entry in `Languages::builtin()` in `lang/mod.rs`.
+4. Add a text you may publish to `crates/core/tests/fixtures/structure/` and its name to the lists of the
+   tests `structure_repair.rs`, `structure_breaks.rs` and `structure_speed.rs`. They measure the same
+   targets for every language.
+
+`crates/core/tests/structure_made_up.rs` does steps 1 to 3 with a made-up language and shows that nothing
+else has to change. Two languages of one script are told apart by the share of common words
+(`common_share`) or by their letters (`other_letters`). Style, spelling and grammar are not part of this:
+their rules are in `write/en/`.
+
 ## 2. Key technology choices
 
 | Area | Choice | Why | Alternative |
